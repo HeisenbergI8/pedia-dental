@@ -18,9 +18,12 @@ plan's implementation log.
 
 1. Install the tools on your Mac:
    ```
-   brew install --cask google-cloud-sdk
-   brew install terraform cloud-sql-proxy mysql-client
+   brew install --cask gcloud-cli
+   brew tap hashicorp/tap
+   brew install hashicorp/tap/terraform cloud-sql-proxy mysql-client
    ```
+   - Homebrew's own `terraform` formula is gone (licence change): it comes from HashiCorp's tap.
+   - Skip `mysql-client` if `mysql --version` already works.
    - Terraform must be 1.9 or newer: `terraform version`.
    - Docker Desktop must be running (section 5 builds one image by hand).
    - Node 22 and pnpm 9, with `pnpm install` done.
@@ -32,6 +35,13 @@ plan's implementation log.
    gcloud auth application-default set-quota-project <project id>
    ```
    Check: `gcloud config list` shows your account and the project.
+
+   If `application-default login` keeps failing with "cloud-platform scope is required but not consented", skip it
+   (and `set-quota-project`). Terraform can use the `gcloud` sign-in instead, through a one-hour token. Run this in
+   the same Terminal tab before Terraform commands, and again when Terraform says the token expired:
+   ```
+   export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
+   ```
 3. Have these ready:
    - the project id,
    - the billing account id (Console → Billing → Account management, like `0X0X0X-0X0X0X-0X0X0X`),
@@ -142,19 +152,33 @@ image with your tag.
 
 **Where:** terraform folder.
 
+The API exits at start on a database without tables (its outbox worker reads one at once), so the release job and
+its migrations come first:
+
+```
+terraform apply -var initial_image_tag=<the tag from section 5> -target=google_cloud_run_v2_job.release
+gcloud run jobs execute primolar-release --region asia-southeast1 --wait
+```
+
+Worked when: the execution shows 1 succeeded, and its log lists `Applying migration ...` lines. Then everything else:
+
 ```
 terraform plan -var initial_image_tag=<the tag from section 5>
 ```
 
-Read the plan. It creates the database, the files bucket, the secrets, the API service `primolar-api`, the release
-job `primolar-release`, the alerts, the budget and the GitHub deploy identity. Nothing is destroyed. Then:
+Read the plan. It creates the files bucket, the secrets, the API service `primolar-api`, the alerts, the budget and
+the GitHub deploy identity. Nothing is destroyed. Then:
 
 ```
 terraform apply -var initial_image_tag=<the tag from section 5>
 ```
 
-- The service starts on the master database user, before the first migration. Its nightly jobs fail until section 8.
-  One `primolar-api-unhandled-errors` email is possible: ignore that one.
+- The service starts on the master database user. Section 8 moves it to its own user.
+- If the service was created before the migrations anyway ("failed the configured startup probe checks"), it is
+  protected from deletion, so don't let Terraform replace it: run the release job as above, then
+  `terraform untaint google_cloud_run_v2_service.api`, start a new revision
+  (`gcloud run services update primolar-api --region asia-southeast1 --update-labels=restarted=$(date +%s)`), and
+  apply again. (Seen on the first real setup, 2026-11-27.)
 - If Google refuses `db-f1-micro` with MySQL 8.4, set `database_tier = "db-g1-small"` and apply again. Never MySQL 8.0.
 - If an alert policy is refused because its log-based metric "does not exist" yet, wait a minute and apply again.
 - If Google sends a confirmation email to `alerts@primolar.ph`, confirm it. Without the email channel, no alert or
@@ -362,9 +386,9 @@ minutes of 403s between steps 1 and 2.
 
 ## 17. Next
 
-1. **Enrol the operator in two-step sign-in** (production refuses the console without it). Run the enrolment from
-   your own machine, through the Cloud SQL connector. This keeps the secret out of Cloud Logging, where one log line
-   cannot be deleted.
+1. **Create the operator, with two-step sign-in** (a new database has no operator, and production refuses the console
+   without two-step sign-in). Run it from your own machine, through the Cloud SQL connector. This keeps the secret out
+   of Cloud Logging, where one log line cannot be deleted.
    1. Terminal 1, terraform folder (leave it running):
       ```
       cloud-sql-proxy "$(terraform output -raw sql_connection_name)" --port 3310
@@ -372,11 +396,17 @@ minutes of 403s between steps 1 and 2.
    2. Terminal 2, repository root:
       ```
       DB_PASSWORD=$(gcloud secrets versions access latest --secret primolar-database)
-      DATABASE_URL="mysql://primolar:$DB_PASSWORD@127.0.0.1:3310/primolar" pnpm --filter api db:operator-totp <operator email>
+      DATABASE_URL="mysql://primolar:$DB_PASSWORD@127.0.0.1:3310/primolar" pnpm --filter api db:operator-totp <operator email> --create --name "<full name>"
       unset DB_PASSWORD
       ```
+      It asks for the password twice at a hidden prompt (at least 8 characters, not a common one, not the email).
+      Keep it in a password manager. For an operator that already exists, leave out `--create --name ...`: that only
+      sets up two-step sign-in.
    3. Add the printed `otpauth://` address to an authenticator app. Then clear the terminal (Cmd+K) and stop the
       proxy (Ctrl+C in terminal 1).
    4. A lost phone: the same command with `--replace` after the email. The old app stops working at once.
+   5. A forgotten password: the same command with `--new-password` after the email (no `--create --name`). It asks
+      for the new one twice, signs that operator out everywhere, and keeps their authenticator. Operators have no
+      reset link.
 2. Run the [restore drill](restore-drill.md) once.
 3. Work through the [go-live checklist](go-live-checklist.md).

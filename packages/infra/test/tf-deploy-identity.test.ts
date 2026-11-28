@@ -8,7 +8,8 @@ describe("deploy-identity.tf (I16)", () => {
     expect(tf).toContain("assertion.repository == '${var.github_repo}'");
     expect(tf).toContain("assertion.environment == '${local.names.github_env}'");
     expect(tf).toContain("assertion.ref == 'refs/heads/master'");
-    expect(tf).toMatch(/subject\/repo:\$\{var\.github_repo\}:environment:\$\{local\.names\.github_env\}/);
+    // The binding names the repository; the condition above narrows it to production on master.
+    expect(tf).toMatch(/principalSet:\/\/iam\.googleapis\.com\/\$\{google_iam_workload_identity_pool\.github\.name\}\/attribute\.repository\/\$\{var\.github_repo\}/);
   });
 
   it("stores no key", () => {

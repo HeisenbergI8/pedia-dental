@@ -31,7 +31,10 @@ resource "google_service_account" "deploy" {
 resource "google_service_account_iam_member" "deploy_from_github" {
   service_account_id = google_service_account.deploy.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/repo:${var.github_repo}:environment:${local.names.github_env}"
+  # By repository, not by GitHub's `sub`: its format can differ from repo:<owner>/<name>:environment:<env> (the first
+  # real deploy on 2026-11-27 was refused that way). The provider's attribute_condition above still admits only this
+  # repository's production environment on master, so nothing else reaches this binding.
+  member = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repo}"
 }
 
 # Push images (tags are immutable, registry.tf), and check that a rollback's tag exists.
