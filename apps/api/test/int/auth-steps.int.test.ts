@@ -136,6 +136,26 @@ describe("POST /auth/password and /auth/acknowledgement on MySQL", () => {
     expect((await http().get("/api/auth/acknowledgement").set("Cookie", own)).status).toBe(409);
   });
 
+  it("lets the Owner change an established password from the account menu: this device stays, others sign in again, the old one stops working", async () => {
+    const owner = { clinicId_accountId: { clinicId: "clinic_demo", accountId: "staff_villanueva" } };
+    const { passwordHash: demoHash } = await prisma.credential.findUniqueOrThrow({ where: owner, select: { passwordHash: true } });
+    await prisma.credential.update({ where: owner, data: { passwordHash: await hasher.hash(EXAMPLE_TEMPORARY), mustChange: false } });
+    try {
+      const login = (password: string) => http().post("/api/auth/login").send({ email: "owner@gmail.com", password, clinicId: "clinic_demo" });
+      const here = cookieOf(await login(EXAMPLE_TEMPORARY));
+      const elsewhere = cookieOf(await login(EXAMPLE_TEMPORARY));
+      const changed = await http().post("/api/auth/password").set("Cookie", here).send({ current: EXAMPLE_TEMPORARY, next: EXAMPLE_CHOSEN });
+      expect([changed.status, Session.parse(changed.body).user.id]).toEqual([200, "staff_villanueva"]);
+      expect((await me(cookieOf(changed))).status).toBe(200); // this device, on its new session
+      expect([(await me(here)).status, (await me(elsewhere)).status]).toEqual([401, 401]);
+      expect((await login(EXAMPLE_TEMPORARY)).status).toBe(401);
+      expect((await login(EXAMPLE_CHOSEN)).status).toBe(200);
+      expect(await trail("staff_villanueva", "Password")).toEqual(["update"]);
+    } finally {
+      await prisma.credential.update({ where: owner, data: { passwordHash: demoHash } }); // the other tests sign in with the demo password
+    }
+  });
+
   it("refuses a common password or the login itself, and locks the current-password check after five wrong ones (security review #7)", async () => {
     await inClinic("clinic_demo", () =>
       prisma.staff.create({ data: { id: "staff_new2", clinicId: "clinic_demo", fullName: "Lito Ramos", role: "front_desk", alsoRoles: [], branchIds: ["branch_imus"], email: "lito@bulilit.demo" } }));

@@ -458,6 +458,47 @@ test.describe("happy paths", () => {
     await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
   });
 
+  test("a staff login changes their own password from the account menu, and the old one stops working", async ({ page }) => {
+    await signInAsOwner(page);
+    await openSettings(page, "Staff");
+    await addStaff(page, { name: "Tala Aquino", email: "tala.aquino@bulilitsmiles.ph" });
+    const { dialog, password } = await readTemporaryPassword(page, "Tala Aquino");
+    await dialog.getByRole("button", { name: "I've passed it on" }).click();
+    await signOut(page);
+    await signInHere(page, "tala.aquino@bulilitsmiles.ph", password);
+    await page.getByLabel("Temporary password").fill(password);
+    await page.getByLabel("New password").fill("TalaFirst2026");
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    await page.getByRole("button", { name: "I understand" }).click();
+
+    await page.getByRole("button", { name: /Tala Aquino, Front desk\. Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Change password" }).click();
+    const change = page.getByRole("dialog", { name: "Change password" });
+    await expect(change).toContainText("You stay signed in here.");
+    await change.getByLabel("Current password", { exact: true }).fill("not-my-password");
+    await change.getByLabel("New password", { exact: true }).fill("TalaSecond2026");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await expect(change.getByRole("alert")).toHaveText("That isn't your current password");
+    // A new try clears the last answer: a too-short password shows only its own message
+    await change.getByLabel("New password", { exact: true }).fill("short");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await expect(change.getByText("Use at least 8 characters")).toBeVisible();
+    await expect(change.getByText("That isn't your current password")).toHaveCount(0);
+    await change.getByLabel("New password", { exact: true }).fill("TalaSecond2026");
+    await change.getByLabel("Current password", { exact: true }).fill("TalaFirst2026");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await expect(toast(page, "Password changed. Other devices signed in as you will ask you to sign in again.")).toBeVisible();
+    await expect(change).toBeHidden();
+    // Still signed in here
+    await expect(page.getByRole("button", { name: /Tala Aquino, Front desk\. Account menu/ })).toBeVisible();
+
+    await signOut(page);
+    await signInHere(page, "tala.aquino@bulilitsmiles.ph", "TalaFirst2026");
+    await expect(page.getByRole("region", { name: "Sign in" }).getByRole("alert")).toHaveText("That mobile number or email and password don't match a demo account");
+    await signInHere(page, "tala.aquino@bulilitsmiles.ph", "TalaSecond2026");
+    await expect(page.getByRole("button", { name: /Tala Aquino, Front desk\. Account menu/ })).toBeVisible();
+  });
+
   test("a deactivated front desk can no longer sign in, and can again once reactivated", async ({ page }) => {
     await signInAsOwner(page);
     await openSettings(page, "Staff");
@@ -528,6 +569,19 @@ test.describe("happy paths", () => {
 });
 
 test.describe("failed paths", () => {
+  test("the Owner's demo login keeps the demo password when they try to change it from the account menu", async ({ page }) => {
+    await signInAsOwner(page);
+    await page.getByRole("button", { name: /Dr\. Paolo Villanueva, Owner\. Account menu/ }).first().click();
+    await page.getByRole("menuitem", { name: "Change password" }).click();
+    const change = page.getByRole("dialog", { name: "Change password" });
+    await change.getByLabel("Current password", { exact: true }).fill(DEMO_PASSWORD);
+    await change.getByLabel("New password", { exact: true }).fill("PaoloOwn2026");
+    await change.getByRole("button", { name: "Change password" }).click();
+    await expect(change.getByRole("alert")).toHaveText(`Demo logins keep the demo password (${DEMO_PASSWORD})`);
+    await change.getByRole("button", { name: "Cancel" }).click();
+    await expect(change).toBeHidden();
+  });
+
   test("owner mistypes the password and is told plainly, without a hint which part was wrong", async ({ page }) => {
     await signIn(page, USERS.owner, "pass1234");
     const form = page.getByRole("region", { name: "Sign in" });

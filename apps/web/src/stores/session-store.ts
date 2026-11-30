@@ -23,6 +23,8 @@ type SessionState = {
   signIn: (session: Session) => void;
   /** The same login, its server state refreshed (a step that became due). Keeps drafts, unlike signIn. */
   refreshUser: (user: Session["user"]) => void;
+  /** The same login on a new token (a password change rotates it, B2). Keeps drafts and the selected child, unlike signIn. */
+  renewSession: (session: Session) => void;
   signOut: () => void;
   setActiveChild: (id: string) => void;
   setBranch: (id: string) => void;
@@ -42,6 +44,10 @@ export const useSessionStore = create<SessionState>()(
         set({ session, activeChildId: null });
       },
       refreshUser: (user) => set((s) => (s.session && s.session.user.id === user.id ? { session: { ...s.session, user } } : {})),
+      renewSession: (session) => {
+        writeSession(session);
+        set({ session });
+      },
       signOut: () => {
         clearAllDrafts();
         writeSession(null); // the API's pd_session is cleared by POST /auth/logout (useSignOut)

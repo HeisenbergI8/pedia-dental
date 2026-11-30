@@ -49,6 +49,7 @@ export const PORT_LEDGER: Readonly<Record<string, Readonly<Record<string, Ported
     "scopes keys to the clinic and forgets them after 24 hours": { api: "test/int/idempotency.int.test.ts › scopes a key to its clinic" }, // 24 h expiry stored: test/int/idempotency.int.test.ts › keeps the answer with the write, and replays it without writing again; expired key runs again: test/int/idempotency.int.test.ts › treats an expired key as new, and sweeps only expired keys, a thousand at a time
   },
   "owner-settings.test.ts": {
+    "lets Nora change her own password again from the account menu, and the old one stops working": { api: "test/int/auth-steps.int.test.ts › lets the Owner change an established password from the account menu: this device stays, others sign in again, the old one stops working" },
     "won't let Nora deactivate herself, even once she is an Owner's peer": { api: "test/int/owner-settings.int.test.ts › won't let Nora deactivate herself (clinic.manage is the Owner's)" },
     "won't reactivate a login whose email another login now has": { api: "test/int/owner-settings.int.test.ts › won't reactivate a login whose email another login (a parent's) now has" },
     "keeps seeded demo logins on the demo password": { api: "test/int/auth-steps.int.test.ts › keeps the demo password on a demo deployment" },

@@ -36,6 +36,7 @@ const DEMO_OWNER = "demo.clinic_demo.staff_villanueva";
 const DEMO_ADMIN = "demo.clinic_demo.staff_delacruz";
 const EXAMPLE_NEW = "EXAMPLE-chosen-at-first-sign-in";
 const EXAMPLE_WRONG = "EXAMPLE-wrong";
+const EXAMPLE_LATER = "EXAMPLE-chosen-from-the-menu";
 const send = (method: string, body?: unknown) => ({ method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 const login = (email: string, secret: string) => api("/auth/login", LoginResult, send("POST", { email, password: secret }));
 const branch = (name: string): BranchInput => ({ name, address: `1 ${name} Road, Cavite`, phone: "(046) 400 0000", openingHours: DEFAULT_OPENING_HOURS });
@@ -132,6 +133,19 @@ describe("deactivating frees a seat (decisions #10, #23)", () => {
     expect(await login("nora@ngiti.demo", EXAMPLE_NEW)).toHaveProperty("token");
   });
 
+  it("lets Nora change her own password again from the account menu, and the old one stops working", async () => {
+    signIn(null);
+    const own = (await login("nora@ngiti.demo", EXAMPLE_NEW)) as Session;
+    signIn(own.token);
+    await expect(api("/auth/password", Session, send("POST", { current: EXAMPLE_WRONG, next: EXAMPLE_LATER }))).rejects.toMatchObject({ status: 400, message: "That isn't your current password" });
+    const changed = await api("/auth/password", Session, send("POST", { current: EXAMPLE_NEW, next: EXAMPLE_LATER }));
+    expect([changed.user.id, changed.user.mustChangePassword]).toEqual([own.user.id, undefined]);
+
+    signIn(null);
+    await expect(login("nora@ngiti.demo", EXAMPLE_NEW)).rejects.toMatchObject({ status: 401 });
+    expect(await login("nora@ngiti.demo", EXAMPLE_LATER)).toHaveProperty("token");
+  });
+
   it("won't let Nora deactivate herself, even once she is an Owner's peer", async () => {
     // Self-deactivation needs clinic.manage first, which only the Owner holds; the Owner case is covered above.
     signIn("demo.clinic_ngiti." + added.staff.id);
@@ -202,8 +216,8 @@ describe("the Owner resets a staff password (Settings → Staff logins)", () => 
     await expect(api("/patients", z.array(Patient))).rejects.toMatchObject({ status: 403, message: "Choose your own password to continue" });
 
     signIn(null);
-    // Her own password before the reset, the one she chose at her first sign-in, no longer opens the login.
-    await expect(login("nora@ngiti.demo", EXAMPLE_NEW)).rejects.toMatchObject({ status: 401 });
+    // Her own password before the reset: the one she chose from the account menu (the case above).
+    await expect(login("nora@ngiti.demo", EXAMPLE_LATER)).rejects.toMatchObject({ status: 401 });
     const first = (await login("nora@ngiti.demo", reset.temporaryPassword)) as Session;
     expect(first.user.mustChangePassword).toBe(true);
     signIn(first.token);

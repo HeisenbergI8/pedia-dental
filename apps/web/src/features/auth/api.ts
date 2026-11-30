@@ -74,12 +74,20 @@ const useTakeSession = () => {
   };
 };
 
-/** Decision #21. The server answers with the session again, without `mustChangePassword`, so the app opens. */
+/**
+ * Decision #21, B11 decision 7, and staff from the account menu. The server answers with this login's session again, on
+ * a new token and without `mustChangePassword`, so the app opens; every other device on the old password signs in
+ * again. The same person, so drafts on the page underneath stay (renewSession, not signIn).
+ */
 export function useChangePassword() {
-  const take = useTakeSession();
+  const qc = useQueryClient();
+  const renew = useSessionStore((s) => s.renewSession);
   return useMutation({
     mutationFn: (input: ChangePasswordInput) => api("/auth/password", Session, { method: "POST", body: JSON.stringify(input) }),
-    onSuccess: take,
+    onSuccess: (session) => {
+      qc.setQueryData(["session-user", session.user.id], session.user); // as useTakeSession
+      renew(session);
+    },
   });
 }
 
@@ -101,7 +109,7 @@ export function useAcknowledgementPrompt(kind: AcknowledgementKind) {
   return useQuery({ queryKey: ["acknowledgement", kind], queryFn: () => api("/auth/acknowledgement", AcknowledgementPrompt) });
 }
 
-/** Saves it and takes the fresh session, which names the next step or none, as useChangePassword does. */
+/** Saves it and takes the fresh session, which names the next step or none (useTakeSession, so drafts are cleared). */
 export function useAcknowledge() {
   const take = useTakeSession();
   return useMutation({

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Can, ROLE_LABEL, useSession } from "../access";
 import { useSignOut } from "../api";
 import { AppearanceItems } from "./appearance-items";
+import { ChangePasswordDialog } from "./change-password-dialog";
 import { SwitchUserDialog } from "./switch-user-dialog";
 
 /** Reseeds the mock database. Imported lazily, like providers.tsx, so mocks stay out of the bundle. */
@@ -42,6 +43,7 @@ export function AccountMenu({ variant = "full" }: { variant?: "full" | "bar" | "
   const session = useSession();
   const signOut = useSignOut();
   const [switching, setSwitching] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   if (!session) return null;
   const { user } = session;
@@ -87,6 +89,12 @@ export function AccountMenu({ variant = "full" }: { variant?: "full" | "bar" | "
               </Link>
             </DropdownMenuItem>
           )}
+          {/* Staff, every role and the Owner: a dialog, as staff have no account page. */}
+          {user.staffId && (
+            <DropdownMenuItem onSelect={() => setChangingPassword(true)}>
+              <KeyRoundIcon /> Change password
+            </DropdownMenuItem>
+          )}
           <Can permission="session.switch">
             <DropdownMenuItem onSelect={() => setSwitching(true)}>
               <UsersIcon /> Switch user
@@ -107,6 +115,7 @@ export function AccountMenu({ variant = "full" }: { variant?: "full" | "bar" | "
       </DropdownMenu>
       {/* Outside the menu, so the menu's focus handling doesn't fight the dialog's focus trap. */}
       <SwitchUserDialog open={switching} onOpenChange={setSwitching} />
+      <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
       <Dialog open={signingOut} onOpenChange={setSigningOut}>
         {/* A short question: a bottom sheet on phones, a small card from sm. */}
         <DialogContent size="confirm">
