@@ -7,9 +7,10 @@ const row = {
 };
 
 describe("clinic views", () => {
-  it("refuses a colour below AA with the nearest that passes, in the mock's words, and passes one that is fine", () => {
-    expect(brandingRefusal("#e07a48")).toMatch(/too light for text and buttons.*Try #[0-9a-f]{6}\.$/);
+  it("refuses only a malformed colour code, in the mock's words; a light colour is taken", () => {
+    expect(brandingRefusal("#e07a48")).toBeUndefined();
     expect(brandingRefusal("#0d6e8c")).toBeUndefined();
+    expect(brandingRefusal("orange")).toBe("Enter a colour as # and six letters or digits");
   });
 
   it("serves a staff member's email to the Owner only, and who was deactivated to staff only", () => {

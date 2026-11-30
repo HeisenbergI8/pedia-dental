@@ -9,7 +9,6 @@ import {
   logoProblem,
   referenceImagesProblem,
   sameClinicName,
-  suggestBrandColor,
   LOGO_RULES,
   SIGNUPS_PER_HOUR,
   filesDueForDeletion,
@@ -123,11 +122,11 @@ export async function readSignupForm<T extends z.ZodType>(
   return { data: parsed.data, logo, references };
 }
 
-/** Use my own needs a passing colour (billing #19, as PUT /clinic/branding) and a logo (A6). */
+/** Use my own needs a real colour code (billing #19, as PUT /clinic/branding) and a logo (A6). */
 export function brandingRefusal(branding: BrandingInput, hasLogo: boolean): Response | undefined {
   if (branding.choice !== "own") return undefined;
   const problem = brandColorProblem(branding.brandColor);
-  if (problem) return refuse(400, `${problem} Try ${suggestBrandColor(branding.brandColor)}.`);
+  if (problem) return refuse(400, problem);
   if (!hasLogo) return refuse(400, "Add your logo, or choose Use the default look");
   return undefined;
 }

@@ -39,11 +39,10 @@ const upload = (cookie: string, type: string, name: string, body: string | Buffe
 const deletions = () => prisma.outboxMessage.findMany({ where: { kind: "storage.delete" }, select: { payload: true } });
 
 describe("branding (owner-settings.test.ts, decisions #28–#31)", () => {
-  it("refuses a low-contrast colour with the nearest that passes, and saves a passing one", async () => {
+  it("saves a light colour as chosen (darkened for buttons when shown), and a dark one", async () => {
     const cookie = await as(NGITI_OWNER);
-    const refused = await http().put("/api/clinic/branding").set("Cookie", cookie).send({ brandColor: "#e07a48", headingFont: null });
-    expect(refused.status).toBe(400);
-    expect(refused.text).toMatch(/too light for text and buttons.*Try #[0-9a-f]{6}\.$/);
+    const light = await http().put("/api/clinic/branding").set("Cookie", cookie).send({ brandColor: "#e07a48", headingFont: null });
+    expect(ClinicAccount.parse(light.body).brandColor).toBe("#e07a48");
     const saved = await http().put("/api/clinic/branding").set("Cookie", cookie).send({ brandColor: "#0D6E8C", headingFont: null });
     expect(ClinicAccount.parse(saved.body).brandColor).toBe("#0d6e8c");
     expect((await context(cookie)).account.brandColor).toBe("#0d6e8c");

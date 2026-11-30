@@ -66,9 +66,9 @@ record they open is written to the audit trail.
 
 1. **Dashboard → Showing: All branches.** The Owner switches between Imus, Dasmariñas and both together. Admin and
    front desk see only their own branch.
-2. **Settings → Clinic → Look.** Type a light colour such as `#e07a48`: Primolar refuses it because white text on it
-   can't be read, and offers a darker one. Click **Use #b04f18**, then **Save look**: the whole app recolours, light and
-   dark.
+2. **Settings → Clinic → Look.** Type a light colour such as `#e07a48`: Primolar takes it, and the preview shows buttons
+   and links in a darker shade of it so they stay easy to read. Click **Save look**: the whole app recolours,
+   light and dark.
 3. **Settings → Staff.** The Owner adds and deactivates staff logins. A new login gets a temporary password shown
    once, and must choose its own at first sign-in.
 4. **Settings → Plan.** "2 of 3 branches", "5 of 30 staff logins": what Bulilit's Clinic plan allows, its support

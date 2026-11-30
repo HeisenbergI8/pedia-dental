@@ -90,7 +90,7 @@ function fromLch(lch: Lch): string {
 
 /**
  * Starts at lightness `l` in the brand's hue and moves it (up or down) until `ok` holds. Every derived token goes
- * through this, so a derived pair never fails AA: only the Owner's own colour can, and that is checked separately.
+ * through this, so a derived pair never fails AA. The Owner's own colour goes through it too (readableBrandColor).
  */
 function fit(base: Lch, l: number, maxChroma: number, dir: 1 | -1, ok: (hex: string) => boolean): string {
   for (let x = l; x >= 0 && x <= 1; x += dir * 0.005) {
@@ -102,32 +102,36 @@ function fit(base: Lch, l: number, maxChroma: number, dir: 1 | -1, ok: (hex: str
 
 const passes = (min: number, ...others: string[]) => (hex: string) => others.every((o) => contrastRatio(hex, o) >= min);
 
-/** Why this colour can't be the brand colour, in plain words. Undefined when it can. The form and the API share it. */
+/**
+ * Why this can't be the brand colour, in plain words: only a malformed code. Any real colour is accepted, however light;
+ * buttons and links use `readableBrandColor`, so a light colour is darkened rather than refused. The form and the API
+ * share it.
+ */
 export function brandColorProblem(hex: string): string | undefined {
-  if (!HEX.test(hex)) return "Enter a colour as # and six letters or digits";
-  const bg = BRAND_BACKGROUNDS.light;
-  const worst = Math.min(...[bg.surface, bg.ground, bg.selected].map((b) => contrastRatio(hex, b)));
-  if (worst >= AA_TEXT) return undefined;
-  return `This colour is too light for text and buttons: ${worst.toFixed(1)}:1 against the page, and it needs ${AA_TEXT}:1.`;
+  return HEX.test(hex) ? undefined : "Enter a colour as # and six letters or digits";
 }
 
-/** The nearest colour that passes: the same hue, darkened step by step. The colour itself when it already passes. */
-export function suggestBrandColor(hex: string): string {
-  if (!brandColorProblem(hex)) return hex.toLowerCase();
+const BRAND_TEXT_BACKGROUNDS = [BRAND_BACKGROUNDS.light.surface, BRAND_BACKGROUNDS.light.ground, BRAND_BACKGROUNDS.light.selected];
+
+/**
+ * The shade buttons and links use for this colour: the colour itself when it reads at AA on every light background,
+ * else the nearest one that does, the same hue darkened step by step (so a pale mint becomes a deeper mint).
+ */
+export function readableBrandColor(hex: string): string {
+  if (passes(AA_TEXT, ...BRAND_TEXT_BACKGROUNDS)(hex)) return hex.toLowerCase();
   const base = toLch(hex);
-  const bg = BRAND_BACKGROUNDS.light;
-  return fit(base, base.l, base.c, -1, passes(AA_TEXT + 0.05, bg.surface, bg.ground, bg.selected));
+  return fit(base, base.l, base.c, -1, passes(AA_TEXT + 0.05, ...BRAND_TEXT_BACKGROUNDS));
 }
 
 /**
- * The brand palette, light and dark, from one colour (decision #29). Expects a colour that passed
- * `brandColorProblem`; the tints, shades and dark version are searched until each text pair reaches AA.
+ * The brand palette, light and dark, from one colour (decision #29). Any colour: the light theme's `brand` is
+ * `readableBrandColor`, and the tints, shades and dark version are searched until each text pair reaches AA.
  */
 export function deriveBrandPalette(hex: string): BrandPalette {
   const base = toLch(hex);
   const L = BRAND_BACKGROUNDS.light;
   const D = BRAND_BACKGROUNDS.dark;
-  const brand = hex.toLowerCase();
+  const brand = readableBrandColor(hex);
 
   const subtle = fit(base, 0.965, 0.03, 1, passes(AA_TEXT, brand, L["ink-muted"]));
   const deep = fit(base, 0.32, 0.1, -1, passes(AA_TEXT, L["on-deep"]));

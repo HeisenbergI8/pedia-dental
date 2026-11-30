@@ -1,4 +1,4 @@
-import { ClinicAccount, StaffMember, StaffRole, brandColorProblem, isStaffRole, rolesCan, suggestBrandColor, type Role } from "@pedia/shared";
+import { ClinicAccount, StaffMember, StaffRole, brandColorProblem, isStaffRole, rolesCan, type Role } from "@pedia/shared";
 import { z } from "zod";
 
 type AccountRow = Omit<ClinicAccount, "logoRef" | "headingFont"> & { logoRef: string | null; headingFont: ClinicAccount["headingFont"] | null };
@@ -36,8 +36,7 @@ export function toStaffMember(row: StaffRow, viewer: readonly Role[]): StaffMemb
   });
 }
 
-/** PUT /clinic/branding's 400, word for word the mock's: the problem, then the nearest colour that passes (decision #29). */
+/** PUT /clinic/branding's 400, word for word the mock's: only a malformed colour code. A light colour is darkened, not refused. */
 export function brandingRefusal(brandColor: string): string | undefined {
-  const problem = brandColorProblem(brandColor);
-  return problem && `${problem} Try ${suggestBrandColor(brandColor)}.`;
+  return brandColorProblem(brandColor);
 }

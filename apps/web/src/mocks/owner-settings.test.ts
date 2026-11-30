@@ -291,12 +291,10 @@ describe("archiving frees a branch slot (Clinic, decisions #10, #22)", () => {
 });
 
 describe("branding (decisions #28–#31)", () => {
-  it("refuses a low-contrast colour with the nearest that passes, and saves a passing one", async () => {
+  it("saves a light colour as chosen (darkened for buttons when shown), and a dark one", async () => {
     signIn(NGITI_OWNER);
-    await expect(api("/clinic/branding", ClinicAccount, send("PUT", { brandColor: "#e07a48", headingFont: null }))).rejects.toMatchObject({
-      status: 400,
-      message: expect.stringMatching(/too light for text and buttons.*Try #[0-9a-f]{6}\.$/),
-    });
+    const light = await api("/clinic/branding", ClinicAccount, send("PUT", { brandColor: "#e07a48", headingFont: null }));
+    expect(light.brandColor).toBe("#e07a48");
     const saved = await api("/clinic/branding", ClinicAccount, send("PUT", { brandColor: "#0D6E8C", headingFont: null }));
     expect(saved.brandColor).toBe("#0d6e8c");
     expect((await api("/clinic", ClinicContext)).account.brandColor).toBe("#0d6e8c");

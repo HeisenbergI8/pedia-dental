@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { IncomingHttpHeaders } from "node:http";
 import type { Readable } from "node:stream";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
-import { LOGO_RULES, REFERENCE_IMAGE_RULES, brandColorProblem, logoProblem, referenceImagesProblem, suggestBrandColor, type BrandingInput } from "@pedia/shared";
+import { LOGO_RULES, REFERENCE_IMAGE_RULES, brandColorProblem, logoProblem, referenceImagesProblem, type BrandingInput } from "@pedia/shared";
 import type { z } from "zod";
 import { cleanLogo } from "../clinic/logo";
 import { ZodIssuesException } from "../common/zod-validation.pipe";
@@ -75,11 +75,11 @@ export async function readSignupForm<T extends z.ZodType>(req: Readable & { head
   }
 }
 
-/** Use my own needs a passing colour (billing #19, as PUT /clinic/branding) and a logo (A6): the mock's words. */
+/** Use my own needs a real colour code (billing #19, as PUT /clinic/branding) and a logo (A6): the mock's words. */
 export function brandingRefusal(branding: BrandingInput, hasLogo: boolean): string | undefined {
   if (branding.choice !== "own") return undefined;
   const problem = brandColorProblem(branding.brandColor);
-  if (problem) return `${problem} Try ${suggestBrandColor(branding.brandColor)}.`;
+  if (problem) return problem;
   if (!hasLogo) return "Add your logo, or choose Use the default look";
   return undefined;
 }

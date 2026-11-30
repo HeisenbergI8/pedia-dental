@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
-  OwnerCandidate, SetBrandingInput, StaffRole, brandColorProblem, canOwn, isActiveStaff, rolesOf, suggestBrandColor, transferProblem,
+  OwnerCandidate, SetBrandingInput, StaffRole, brandColorProblem, canOwn, isActiveStaff, rolesOf, transferProblem,
   type AccountOverview, type AccountStatus,
 } from "@pedia/shared";
 import type { Request } from "express";
@@ -131,7 +131,7 @@ export class OperatorAccountsService {
     try {
       const { brandColor, headingFont } = form.data;
       const problem = brandColorProblem(brandColor);
-      if (problem) throw new BadRequestException(`${problem} Try ${suggestBrandColor(brandColor)}.`);
+      if (problem) throw new BadRequestException(problem);
       const account = await this.prisma.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { logoRef: true } });
       if (!form.logo && !(design === "delivered" && account.logoRef)) throw new BadRequestException("Add the finished logo");
       await requestContext.within({ clinicId }, async () => {

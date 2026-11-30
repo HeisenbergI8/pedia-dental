@@ -74,17 +74,16 @@ test("the Owner's clinic details live in MySQL: a fresh browser sees them", asyn
   }
 });
 
-test("a too-light colour is refused by the API as well as the form; a passing one and a font are kept", async ({ page }) => {
+test("a light colour is taken by the API as well as the form, kept as chosen, with a font", async ({ page }) => {
   await signInAs(page, USERS.owner);
   await openTab(page, "clinic", "/clinic");
   try {
-    const refused = await page.request.put("/api/clinic/branding", { data: { brandColor: "#e07a48", headingFont: null } });
-    expect(refused.status()).toBe(400);
-    expect(await refused.text()).toMatch(/too light for text and buttons.*Try #[0-9a-f]{6}\.$/);
+    const taken = await page.request.put("/api/clinic/branding", { data: { brandColor: "#e07a48", headingFont: null } });
+    expect(taken.status()).toBe(200);
 
     const colour = page.getByLabel("Brand colour", { exact: true });
     await colour.fill("#e07a48");
-    await page.getByRole("button", { name: /^Use #[0-9a-f]{6}$/ }).click();
+    await expect(page.getByText("Buttons and links use this darker shade of your colour")).toBeVisible();
     const suggested = await colour.inputValue();
     await page.getByRole("combobox", { name: "Heading font" }).click();
     await page.getByRole("option", { name: "Fredoka", exact: true }).click();

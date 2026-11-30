@@ -8,7 +8,7 @@ import {
   deriveBrandPalette,
   logoProblem,
   paletteFailures,
-  suggestBrandColor,
+  readableBrandColor,
 } from "./branding";
 
 const hex = (n: number) => n.toString(16).padStart(2, "0");
@@ -27,21 +27,20 @@ describe("brand colour check (decision #29)", () => {
     for (const c of [DEFAULT_BRAND_COLOR, "#b0245e", "#1e5fb4"]) expect(brandColorProblem(c), c).toBeUndefined();
   });
 
-  it("refuses a low-contrast colour, saying how far off it is", () => {
-    expect(brandColorProblem("#e07a48")).toBe("This colour is too light for text and buttons: 2.6:1 against the page, and it needs 4.5:1.");
-    expect(brandColorProblem("#ffffff")).toMatch(/1\.0:1/);
+  it("accepts any real colour, however light, and refuses only a malformed code", () => {
+    for (const c of ["#e07a48", "#ffffff", "#ffe066"]) expect(brandColorProblem(c), c).toBeUndefined();
     expect(brandColorProblem("orange")).toBe("Enter a colour as # and six letters or digits");
   });
 
-  it("suggests the nearest passing colour: the same hue, only just dark enough", () => {
-    const s = suggestBrandColor("#e07a48");
-    expect(brandColorProblem(s)).toBeUndefined();
-    const onSelected = contrastRatio(s, BRAND_BACKGROUNDS.light.selected);
-    expect(onSelected).toBeGreaterThanOrEqual(AA_TEXT);
-    expect(onSelected).toBeLessThan(5); // nearest, not "make it black"
+  it("darkens a light colour for buttons and links to the nearest readable shade of the same hue", () => {
+    const s = readableBrandColor("#e07a48");
+    for (const bg of [BRAND_BACKGROUNDS.light.surface, BRAND_BACKGROUNDS.light.ground, BRAND_BACKGROUNDS.light.selected]) {
+      expect(contrastRatio(s, bg)).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    expect(contrastRatio(s, BRAND_BACKGROUNDS.light.selected)).toBeLessThan(5); // nearest, not "make it black"
     const [r, , b] = [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
     expect(r).toBeGreaterThan(b!); // still an orange
-    expect(suggestBrandColor("#5B3FA8")).toBe("#5b3fa8"); // a passing colour comes back as itself
+    expect(readableBrandColor("#5B3FA8")).toBe("#5b3fa8"); // a readable colour comes back as itself
   });
 });
 
@@ -54,13 +53,15 @@ describe("derived palette", () => {
     expect(contrastRatio(p.dark.brand, BRAND_BACKGROUNDS.dark.surface)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 
-  it("never derives a failing pair, for any colour the check accepts or suggests (216-colour sweep)", () => {
-    const failures = CUBE.flatMap((c) => {
-      const used = brandColorProblem(c) ? suggestBrandColor(c) : c;
-      if (brandColorProblem(used)) return [`${c}: suggestion ${used} still fails`];
-      return paletteFailures(deriveBrandPalette(used)).map((f) => `${c}: ${f}`);
-    });
+  it("never derives a failing pair, for any colour at all (216-colour sweep)", () => {
+    const failures = CUBE.flatMap((c) => paletteFailures(deriveBrandPalette(c)).map((f) => `${c}: ${f}`));
     expect(failures).toEqual([]);
+  });
+
+  it("uses the darker shade for a light colour's buttons and links, and keeps its tints in the same hue", () => {
+    const p = deriveBrandPalette("#e07a48");
+    expect(p.light.brand).toBe(readableBrandColor("#e07a48"));
+    expect(p.light.brand).not.toBe("#e07a48");
   });
 });
 

@@ -79,12 +79,11 @@ describe("the public Get started form on MySQL (billing #4–#11)", () => {
     expect((await signupOf(plain.body.reference)).logoRef).toBeUndefined();
   });
 
-  it("needs a logo and a passing colour for Use my own; refuses a GIF logo and four reference images", async () => {
+  it("needs a logo for Use my own and takes a light colour as chosen; refuses a GIF logo and four reference images", async () => {
     const noLogo = await submit(form({ choice: "own", brandColor: "#0d6e8c", headingFont: null }));
     expect([noLogo.status, noLogo.text]).toEqual([400, "Add your logo, or choose Use the default look"]);
     const pale = await submit(form({ choice: "own", brandColor: "#ffff00", headingFont: null }), { logo: [SVG, "image/svg+xml"] });
-    expect(pale.status).toBe(400);
-    expect(pale.text).toMatch(/Try #[0-9a-f]{6}\.$/);
+    expect(pale.status).toBe(201); // darkened for buttons when shown, not refused
     expect((await submit(form({ choice: "own", brandColor: "#0d6e8c", headingFont: null }), { logo: [GIF, "image/gif"] })).status).toBe(400);
     const four = await submit(form({ choice: "designed", brief: "x" }), { references: [PNG, PNG, PNG, PNG] });
     expect([four.status, four.text]).toEqual([400, "Choose up to 3 reference images"]);

@@ -683,22 +683,22 @@ test.describe("failed paths", () => {
     await expect(page.getByRole("img", { name: "huge.png" })).toHaveCount(0);
   });
 
-  test("a brand colour too light for text is refused, and the suggested darker one fixes it", async ({ page }) => {
+  test("a light brand colour is taken as chosen, and buttons are shown in a darker shade of it", async ({ page }) => {
+    const c = clinic();
     await openGetStarted(page);
-    await toLookStep(page, clinic());
+    await toLookStep(page, c);
     await look(page, "Use my own").click();
     await chooseLogo(page);
     await colourBox(page).fill("#ffe066");
-    const alert = page.getByRole("alert").filter({ hasText: "too light for text and buttons" });
-    await expect(alert).toBeVisible();
-    await nextButton(page).click();
-    await expect(stepHeading(page, "Your clinic's look")).toBeVisible();
-
-    await alert.getByRole("button", { name: /^Use #[0-9a-f]{6}$/ }).click();
-    await expect(alert).toBeHidden();
+    await expect(page.getByText("Buttons and links use this darker shade of your colour")).toBeVisible();
+    await expect(form(page).getByRole("alert")).toHaveCount(0); // nothing to fix
     await expect(page.getByLabel("Preview")).toBeVisible();
     await next(page, "Check and send");
     await submitSignup(page);
+
+    await openSignupInConsole(page, c.name);
+    await expect(page.getByText("#ffe066")).toBeVisible(); // kept as the clinic chose it
+    await expect(page.getByText(/· buttons use #[0-9a-f]{6}/)).toBeVisible();
   });
 
   test("a brand colour that isn't a colour code says how to write one", async ({ page }) => {

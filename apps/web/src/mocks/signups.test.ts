@@ -73,11 +73,11 @@ describe("the public Get started form (billing #4–#11)", () => {
     expect(currentClinicId()).toBe(before); // a sign-up is no clinic yet: the tenant binding never moves
   });
 
-  it("needs a logo and a passing colour for Use my own (billing #6, #19)", async () => {
+  it("needs a logo for Use my own and takes a light colour as chosen (billing #6, #19)", async () => {
     const own = form("nologo", { choice: "own", brandColor: "#0d6e8c", headingFont: null });
     await expect(submit(own)).rejects.toMatchObject({ status: 400, message: /Add your logo/ });
     const pale = form("pale", { choice: "own", brandColor: "#f4c542", headingFont: null });
-    await expect(submit(pale, { logo: svg() })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/too light.*Try #[0-9a-f]{6}\.$/) });
+    await expect(submit(pale, { logo: svg() })).resolves.toMatchObject({ reference: expect.stringMatching(/^PRM-/) }); // darkened for buttons when shown, not refused
   });
 
   it("refuses bad files: a GIF logo, four reference images", async () => {

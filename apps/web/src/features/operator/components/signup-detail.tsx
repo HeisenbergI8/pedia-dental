@@ -15,7 +15,7 @@ import {
   SignupInput,
   TIER_LABEL,
   amountDue,
-  brandColorProblem,
+  readableBrandColor,
   formatPeso,
   type CreateAccountResult,
   type Signup,
@@ -175,7 +175,7 @@ function Look({ s }: { s: Signup }) {
           <p className="flex items-center gap-2">
             <span aria-hidden className="size-4 rounded-sm border border-line" style={{ background: b.brandColor }} />
             <span className="font-mono">{b.brandColor}</span>
-            {brandColorProblem(b.brandColor) && <span className="text-warning">· below AA</span>}
+            {readableBrandColor(b.brandColor) !== b.brandColor && <span className="text-ink-muted">· buttons use {readableBrandColor(b.brandColor)}</span>}
           </p>
           <p>Heading font: {b.headingFont ? HEADING_FONT_LABEL[b.headingFont] : "Primolar default"}</p>
         </div>

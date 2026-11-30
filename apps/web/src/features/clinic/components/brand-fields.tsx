@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ImageIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ImageIcon, XIcon } from "lucide-react";
 import {
   BRAND_BACKGROUNDS,
   HEADING_FONT_LABEL,
@@ -8,7 +8,7 @@ import {
   HexColor,
   brandColorProblem,
   deriveBrandPalette,
-  suggestBrandColor,
+  readableBrandColor,
 } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,13 +20,15 @@ const isHex = (value: string) => HexColor.safeParse(value).success;
 const DEFAULT_FONT = "default"; // Radix Select can't hold "": this stands for "no heading font, the app's own"
 
 /**
- * One brand colour (decision #29, billing #19): a picker and its hex, the AA refusal with the nearest colour that
- * passes, and a two-theme preview once it passes. Controlled; `fallback` is what the swatch shows while the hex is
- * half-typed. Used by Settings → Look, the sign-up's Use my own and the console's Set branding.
+ * One brand colour (decision #29, billing #19): a picker and its hex, and a two-theme preview of what the clinic will
+ * see. Any real colour is taken; a light one is shown, and used, as its nearest readable shade (`readableBrandColor`),
+ * with one line saying so. Controlled; `fallback` is what the swatch shows while the hex is half-typed. Used by
+ * Settings → Look, the sign-up's Use my own and the console's Set branding.
  */
 export function BrandColorField({ id, value, onChange, fallback }: { id: string; value: string; onChange: (hex: string) => void; fallback: string }) {
   const problem = brandColorProblem(value);
-  const suggestion = problem && isHex(value) ? suggestBrandColor(value) : undefined;
+  const shade = problem ? undefined : readableBrandColor(value);
+  const darkened = !!shade && shade !== value.toLowerCase();
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
@@ -46,7 +48,7 @@ export function BrandColorField({ id, value, onChange, fallback }: { id: string;
             id={id}
             value={value}
             onChange={(e) => onChange(e.target.value.trim())}
-            aria-describedby={`${id}-hint`}
+            aria-describedby={`${id}-hint${darkened ? ` ${id}-shade` : ""}`}
             aria-invalid={!!problem}
             spellCheck={false}
             className="w-32 font-mono"
@@ -54,17 +56,19 @@ export function BrandColorField({ id, value, onChange, fallback }: { id: string;
         </div>
       </div>
       {problem ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning-line bg-warning-bg p-3 text-sm text-warning">
-          <TriangleAlertIcon className="size-4 shrink-0" aria-hidden />
-          <p className="min-w-48 flex-1">{problem}</p>
-          {suggestion && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onChange(suggestion)}>
-              <span aria-hidden className="size-4 rounded-sm border border-line" style={{ background: suggestion }} /> Use {suggestion}
-            </Button>
-          )}
-        </div>
+        <p role="alert" className="text-sm text-danger">
+          {problem}
+        </p>
       ) : (
-        <BrandPreview color={value} />
+        <>
+          {darkened && (
+            <p id={`${id}-shade`} className="flex items-center gap-2 text-sm text-ink-muted">
+              <span aria-hidden className="size-4 shrink-0 rounded-sm border border-line" style={{ background: shade }} />
+              Buttons and links use this darker shade of your colour, so they&apos;re easy to read.
+            </p>
+          )}
+          <BrandPreview color={value} />
+        </>
       )}
     </div>
   );

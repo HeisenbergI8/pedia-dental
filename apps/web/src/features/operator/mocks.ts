@@ -13,7 +13,6 @@ import {
   brandColorProblem,
   isActiveStaff,
   rolesOf,
-  suggestBrandColor,
   termsOutdated,
   transferProblem,
   canOwn,
@@ -269,7 +268,7 @@ export const operatorHandlers = [
     if (form instanceof Response) return form;
     const { brandColor, headingFont } = form.data;
     const problem = brandColorProblem(brandColor);
-    if (problem) return refuse(400, `${problem} Try ${suggestBrandColor(brandColor)}.`);
+    if (problem) return refuse(400, problem);
     const delivered = signup.design.status === "delivered" && !!account.logoRef;
     if (!form.logo && !delivered) return refuse(400, "Add the finished logo");
     if (form.logo) {

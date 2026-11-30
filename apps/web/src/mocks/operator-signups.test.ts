@@ -180,8 +180,8 @@ describe("Design it for me (billing #17–#20)", () => {
     expect([clinic.account.brandColor, clinic.logoUrl]).toEqual([DEFAULT_BRAND_COLOR, null]);
 
     asOperator();
-    const pale = { brandColor: "#9fe3d0", headingFont: "fredoka" };
-    expect(await status(api(`/operator/accounts/${id}/branding`, AccountOverview, multipart("PUT", pale, { logo: svg() })))).toBe(400);
+    const broken = { brandColor: "mint", headingFont: "fredoka" }; // a light colour is taken; only a broken code is refused
+    expect(await status(api(`/operator/accounts/${id}/branding`, AccountOverview, multipart("PUT", broken, { logo: svg() })))).toBe(400);
     expect(await status(api(`/operator/accounts/${id}/branding`, AccountOverview, multipart("PUT", { brandColor: "#0f766e", headingFont: "fredoka" })))).toBe(400); // no logo yet
     const done = await api(`/operator/accounts/${id}/branding`, AccountOverview, multipart("PUT", { brandColor: "#0f766e", headingFont: "fredoka" }, { logo: svg() }));
     expect(done.design).toBe("delivered");

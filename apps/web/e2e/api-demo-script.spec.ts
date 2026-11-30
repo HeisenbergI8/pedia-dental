@@ -222,7 +222,7 @@ test("3 · the parent, on a phone: the privacy notice first, two children, a con
 
 // ---------- 4. The Owner runs the clinic ----------
 
-test("4 · the Owner shows all branches, is refused #e07a48 and offered #b04f18, and reads 2 of 3 branches", async ({ page }) => {
+test("4 · the Owner shows all branches, saves #e07a48 (buttons in a darker shade), and reads 2 of 3 branches", async ({ page }) => {
   await signInAs(page, USERS.owner);
   await page.goto("/dashboard");
   const showing = page.getByRole("combobox", { name: "Showing" }).first();
@@ -234,10 +234,8 @@ test("4 · the Owner shows all branches, is refused #e07a48 and offered #b04f18,
   try {
     const colour = page.getByLabel("Brand colour", { exact: true });
     await colour.fill("#e07a48");
-    await expect(page.getByRole("alert").filter({ hasText: "too light for text and buttons" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save look" })).toBeDisabled();
-    await page.getByRole("button", { name: "Use #b04f18" }).click();
-    await expect(colour).toHaveValue("#b04f18");
+    await expect(page.getByText("Buttons and links use this darker shade of your colour")).toBeVisible(); // taken, and darkened for buttons
+    await expect(page.getByRole("button", { name: "Save look" })).toBeEnabled();
     await viaApi(page, /^\/api\/clinic\/branding$/, "PUT", 200, () => page.getByRole("button", { name: "Save look" }).click());
     await expect(page.getByText("Your clinic's look is saved").first()).toBeVisible();
   } finally {

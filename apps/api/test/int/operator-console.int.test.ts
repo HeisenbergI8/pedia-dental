@@ -175,9 +175,9 @@ describe("the console's accounts on MySQL (decision #25)", () => {
     const id = made.overview.account.id;
     expect(made.overview.look).toMatchObject({ headingFont: null, hasLogo: false });
     expect(await prisma.clinicAccount.findUniqueOrThrow({ where: { id } })).toMatchObject({ brandColor: "#5b3fa8", logoRef: null });
-    const pale = await http().put(`/api/operator/accounts/${id}/branding`).set("Cookie", op)
-      .field("data", JSON.stringify({ brandColor: "#9fe3d0", headingFont: "fredoka" })).attach("logo", PNG, { filename: "logo.png", contentType: "image/png" });
-    expect(pale.status).toBe(400);
+    const broken = await http().put(`/api/operator/accounts/${id}/branding`).set("Cookie", op) // a light colour is taken; only a broken code is refused
+      .field("data", JSON.stringify({ brandColor: "mint", headingFont: "fredoka" })).attach("logo", PNG, { filename: "logo.png", contentType: "image/png" });
+    expect(broken.status).toBe(400);
     const noLogo = await http().put(`/api/operator/accounts/${id}/branding`).set("Cookie", op).field("data", JSON.stringify({ brandColor: "#1d4ed8", headingFont: "nunito" }));
     expect([noLogo.status, noLogo.text]).toEqual([400, "Add the finished logo"]);
     const done = await http().put(`/api/operator/accounts/${id}/branding`).set("Cookie", op)

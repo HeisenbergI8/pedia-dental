@@ -210,26 +210,21 @@ test.describe("happy paths", () => {
     await expect(page.getByLabel("TIN")).toHaveValue("987-654-321-00012");
   });
 
-  test("owner tries a light brand colour, takes the suggested darker one and saves the look", async ({ page }) => {
+  test("owner picks a light brand colour, is told buttons use a darker shade, and saves it as chosen", async ({ page }) => {
     await signInAsOwner(page);
     await openSettings(page, "Clinic");
     const colour = page.getByLabel("Brand colour", { exact: true });
     await colour.fill("#e07a48");
-    await expect(page.getByRole("alert").filter({ hasText: "too light for text and buttons" })).toBeVisible();
-    const save = page.getByRole("button", { name: "Save look" });
-    await expect(save).toBeDisabled();
-
-    await page.getByRole("button", { name: /^Use #[0-9a-f]{6}$/ }).click();
-    const suggested = await colour.inputValue();
-    expect(suggested).toMatch(/^#[0-9a-f]{6}$/);
-    expect(suggested).not.toBe("#e07a48");
+    await expect(page.getByText("Buttons and links use this darker shade of your colour")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0); // no warning: the colour is taken
     await expect(page.getByLabel("Preview", { exact: true })).toBeVisible(); // not the letterhead card's sample document
+    const save = page.getByRole("button", { name: "Save look" });
     await expect(save).toBeEnabled();
     await save.click();
     await expect(toast(page, "Your clinic's look is saved")).toBeVisible();
 
     await page.reload();
-    await expect(page.getByLabel("Brand colour", { exact: true })).toHaveValue(suggested);
+    await expect(page.getByLabel("Brand colour", { exact: true })).toHaveValue("#e07a48");
     await expect(page.getByRole("button", { name: "Save look" })).toBeDisabled();
   });
 
@@ -625,13 +620,13 @@ test.describe("failed paths", () => {
     }
   });
 
-  test("owner tries a white brand colour and Primolar refuses it with a darker suggestion", async ({ page }) => {
+  test("owner types a white brand colour and sees buttons will use a readable grey instead", async ({ page }) => {
     await signInAsOwner(page);
     await openSettings(page, "Clinic");
     await page.getByLabel("Brand colour", { exact: true }).fill("#ffffff");
-    await expect(page.getByRole("alert").filter({ hasText: /too light for text and buttons: 1\.0:1/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Use #/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save look" })).toBeDisabled();
+    await expect(page.getByText("Buttons and links use this darker shade of your colour")).toBeVisible();
+    await expect(page.getByLabel("Preview", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save look" })).toBeEnabled();
   });
 
   test("owner picks a logo that is the wrong type or too big and is told why", async ({ page }) => {

@@ -152,7 +152,7 @@ export class ClinicService {
     });
   }
 
-  /** PUT /clinic/branding: a colour below AA is refused with the nearest that passes; `headingFont: null` unsets it. */
+  /** PUT /clinic/branding: any real colour (a light one is darkened for buttons when shown); `headingFont: null` unsets it. */
   async updateBranding({ brandColor, headingFont }: UpdateBrandingInput): Promise<ClinicAccount> {
     const refused = brandingRefusal(brandColor);
     if (refused) throw new BadRequestException(refused);
