@@ -1,3 +1,4 @@
+import { STAFF_PASSWORD_RESETS_PER_HOUR } from "@pedia/shared";
 import { describe, expect, it } from "vitest";
 import { RATE_LIMITS, bucketOf, groupOf, retryAfter, windowStart } from "./rate-limit";
 
@@ -30,6 +31,12 @@ describe("rate-limit policy", () => {
     expect(RATE_LIMITS.receipt).toEqual({ hits: 10, windowSeconds: 3600 });
     expect(bucketOf("signup", "203.0.113.9")).toBe("signup:203.0.113.9");
     expect(groupOf("POST", "/signups")).toBe("auth"); // never routed: /signups isn't an /auth route
+  });
+
+  it("allows 10 staff password resets per Owner login per rolling hour, counted by the service (staff password reset, decision 9)", () => {
+    expect(RATE_LIMITS.staffReset).toEqual({ hits: STAFF_PASSWORD_RESETS_PER_HOUR, windowSeconds: 3600 });
+    expect(bucketOf("staffReset", "clinic_ngiti:ngiti_staff_lim")).toBe("staffReset:clinic_ngiti:ngiti_staff_lim");
+    expect(groupOf("POST", "/staff/s1/reset-password")).toBe("auth"); // never routed: ClinicController has no rate-limit middleware
   });
 
   it("keeps a bucket inside its column", () => {

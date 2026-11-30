@@ -44,6 +44,7 @@ export const CLINIC_RULES: readonly ClinicRule[] = [
   { method: "POST", path: "/staff", permission: "clinic.manage" },
   { method: "POST", path: "/staff/:id/deactivate", permission: "clinic.manage" },
   { method: "POST", path: "/staff/:id/reactivate", permission: "clinic.manage" },
+  { method: "POST", path: "/staff/:id/reset-password", permission: "clinic.manage" },
   { method: "GET", path: "/patients", permission: "patients.view", owner: "filtered" },
   { method: "GET", path: "/patient-summaries", permission: "patients.view", owner: "filtered" },
   { method: "POST", path: "/patients", permission: "patients.write" },

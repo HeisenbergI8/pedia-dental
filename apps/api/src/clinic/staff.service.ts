@@ -1,9 +1,29 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { AddStaffInput, type AddStaffResult, type StaffMember } from "@pedia/shared";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  AddStaffInput,
+  STAFF_RESET_LIMIT_MESSAGE,
+  passwordResetRecord,
+  type AddStaffResult,
+  type ResetStaffPasswordResult,
+  type StaffMember,
+} from "@pedia/shared";
+import { DEMO_PASSWORD } from "@pedia/seed";
 import { AuditService } from "../audit/audit.service";
+import { passwordBucket } from "../auth/auth.service";
 import { IdentityService } from "../auth/identity.service";
+import { RATE_LIMITS, RateLimitService, bucketOf } from "../auth/rate-limit";
 import { SessionService } from "../auth/session.service";
 import { Clock } from "../common/clock";
+import { ENV, type Env } from "../config/env";
 import { requireContext } from "../common/request-context";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { PrismaService } from "../prisma/prisma.service";
@@ -15,7 +35,16 @@ import { assertRoomFor } from "./limits";
 import { SubscriptionRecordsService } from "../subscription-records/subscription-records.service";
 
 const STAFF = {
-  id: true, clinicId: true, fullName: true, role: true, alsoRoles: true, isOwner: true, branchIds: true, licenseNo: true, email: true, deactivatedAt: true,
+  id: true,
+  clinicId: true,
+  fullName: true,
+  role: true,
+  alsoRoles: true,
+  isOwner: true,
+  branchIds: true,
+  licenseNo: true,
+  email: true,
+  deactivatedAt: true,
 } as const;
 
 /**
@@ -32,6 +61,8 @@ export class StaffService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly subscriptions: SubscriptionRecordsService,
+    private readonly limits: RateLimitService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   /** POST /staff: the login, with its temporary password and PIN returned this once and stored only as hashes. */
@@ -41,22 +72,57 @@ export class StaffService {
     const viewer = requireContext().user!.roles;
     return runInTransaction(this.prisma, async (tx) => {
       const clinicId = await lockAccount(tx);
-      await assertRoomFor(tx, clinicId, "staffLogins", await this.subscriptions.waitingDowngrade(tx, clinicId));
-      const { email, alsoRoles, licenseNo, ...input } = new ZodValidationPipe(AddStaffInput).transform(body);
-      if (await this.emailInUse(tx, clinicId, email)) throw new ConflictException(`${email} already signs in to ${await this.clinicName(tx, clinicId)}`);
-      const open = await tx.branch.findMany({ where: { id: { in: input.branchIds }, archived: false }, select: { id: true } });
-      if (open.length !== new Set(input.branchIds).size) throw new BadRequestException("Choose branches that are open");
-      const last = await tx.staff.findFirst({ orderBy: { position: "desc" }, select: { position: true } });
+      await assertRoomFor(
+        tx,
+        clinicId,
+        "staffLogins",
+        await this.subscriptions.waitingDowngrade(tx, clinicId),
+      );
+      const { email, alsoRoles, licenseNo, ...input } = new ZodValidationPipe(
+        AddStaffInput,
+      ).transform(body);
+      if (await this.emailInUse(tx, clinicId, email))
+        throw new ConflictException(
+          `${email} already signs in to ${await this.clinicName(tx, clinicId)}`,
+        );
+      const open = await tx.branch.findMany({
+        where: { id: { in: input.branchIds }, archived: false },
+        select: { id: true },
+      });
+      if (open.length !== new Set(input.branchIds).size)
+        throw new BadRequestException("Choose branches that are open");
+      const last = await tx.staff.findFirst({
+        orderBy: { position: "desc" },
+        select: { position: true },
+      });
       const row = await tx.staff.create({
         data: {
-          ...clinicData(), fullName: input.fullName, role: input.role, alsoRoles: alsoRoles?.filter((r) => r !== input.role) ?? [], isOwner: false,
-          branchIds: input.branchIds, licenseNo: licenseNo || null, email, position: (last?.position ?? -1) + 1,
+          ...clinicData(),
+          fullName: input.fullName,
+          role: input.role,
+          alsoRoles: alsoRoles?.filter((r) => r !== input.role) ?? [],
+          isOwner: false,
+          branchIds: input.branchIds,
+          licenseNo: licenseNo || null,
+          email,
+          position: (last?.position ?? -1) + 1,
         },
         select: STAFF,
       });
-      await this.identity.createStaffLogin(tx, { clinicId, staffId: row.id, email, name: row.fullName, passwordHash: secrets.passwordHash, pinHash: secrets.pinHash });
+      await this.identity.createStaffLogin(tx, {
+        clinicId,
+        staffId: row.id,
+        email,
+        name: row.fullName,
+        passwordHash: secrets.passwordHash,
+        pinHash: secrets.pinHash,
+      });
       await this.audit.record("create", "Staff login", undefined, tx);
-      return { staff: toStaffMember(row, viewer), temporaryPassword: secrets.temporaryPassword, pin: secrets.pin };
+      return {
+        staff: toStaffMember(row, viewer),
+        temporaryPassword: secrets.temporaryPassword,
+        pin: secrets.pin,
+      };
     });
   }
 
@@ -69,12 +135,21 @@ export class StaffService {
     const { user } = requireContext();
     const staff = await runInTransaction(this.prisma, async (tx) => {
       const row = await this.find(tx, id);
-      if (row.isOwner) throw new BadRequestException("The Owner's login can't be deactivated. Contact Primolar to transfer ownership first.");
-      if (row.id === user!.id) throw new BadRequestException("You can't deactivate your own login");
+      if (row.isOwner)
+        throw new BadRequestException(
+          "The Owner's login can't be deactivated. Contact Primolar to transfer ownership first.",
+        );
+      if (row.id === user!.id)
+        throw new BadRequestException("You can't deactivate your own login");
       if (row.deactivatedAt) return row;
       const deactivatedAt = this.clock.now();
       await tx.staff.updateMany({ where: { id }, data: { deactivatedAt } });
-      await this.audit.record("update", "Staff login (deactivated)", undefined, tx);
+      await this.audit.record(
+        "update",
+        "Staff login (deactivated)",
+        undefined,
+        tx,
+      );
       return { ...row, deactivatedAt };
     });
     await this.sessions.closeAllFor(ownClinicId(), id);
@@ -89,13 +164,100 @@ export class StaffService {
       const row = await this.find(tx, id);
       if (!row.deactivatedAt) return toStaffMember(row, viewer);
       if (await this.emailInUse(tx, clinicId, row.email, row.id)) {
-        throw new ConflictException(`${row.email} is now another login's email. Reactivating would give two logins one email.`);
+        throw new ConflictException(
+          `${row.email} is now another login's email. Reactivating would give two logins one email.`,
+        );
       }
-      await assertRoomFor(tx, clinicId, "staffLogins", await this.subscriptions.waitingDowngrade(tx, clinicId));
-      await tx.staff.updateMany({ where: { id }, data: { deactivatedAt: null } });
-      await this.audit.record("update", "Staff login (reactivated)", undefined, tx);
+      await assertRoomFor(
+        tx,
+        clinicId,
+        "staffLogins",
+        await this.subscriptions.waitingDowngrade(tx, clinicId),
+      );
+      await tx.staff.updateMany({
+        where: { id },
+        data: { deactivatedAt: null },
+      });
+      await this.audit.record(
+        "update",
+        "Staff login (reactivated)",
+        undefined,
+        tx,
+      );
       return toStaffMember({ ...row, deactivatedAt: null }, viewer);
     });
+  }
+
+  /**
+   * POST /staff/:id/reset-password (decisions.md: feature-staff-password-reset): a new temporary password, returned this
+   * once and stored only as its hash; the login must choose its own at its next sign-in (mustChange, as a new login) and
+   * is signed out everywhere. The PIN is untouched (decision 6). Never your own login (the Owner changes theirs from the
+   * account menu), never a deactivated one (reactivate first), never another clinic's (it reads as missing), and on a
+   * demo deployment never a seeded login still on the demo password (B2: the demo password can't be changed).
+   */
+  async resetPassword(id: string): Promise<ResetStaffPasswordResult> {
+    const { user } = requireContext();
+    const clinicId = ownClinicId();
+    // Decision 9: counted before anything is read, every attempt (as SignupsService.submit), per Owner login.
+    const { allowed } = await this.limits.hitRolling(
+      bucketOf("staffReset", `${clinicId}:${user!.id}`),
+      RATE_LIMITS.staffReset,
+    );
+    if (!allowed)
+      throw new HttpException(
+        STAFF_RESET_LIMIT_MESSAGE,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    // Hashed before the transaction: argon2 is slow on purpose.
+    const secrets = await this.identity.newTemporaryPassword();
+    const staff = await runInTransaction(this.prisma, async (tx) => {
+      const row = await this.find(tx, id);
+      if (row.id === user!.id)
+        throw new BadRequestException(
+          "You can't reset your own password.",
+        );
+      if (row.deactivatedAt)
+        throw new ConflictException(
+          `${row.fullName}'s login is deactivated. Reactivate it first.`,
+        );
+      if (
+        this.env.DEMO_LOGINS &&
+        (await this.identity.keepsDemoPassword(clinicId, row.id))
+      ) {
+        throw new ForbiddenException(
+          `Demo logins keep the demo password (${DEMO_PASSWORD})`,
+        );
+      }
+      if (
+        !(await this.identity.resetStaffPassword(
+          tx,
+          clinicId,
+          row.id,
+          secrets.passwordHash,
+        ))
+      )
+        throw new NotFoundException("Staff member not found");
+      await this.audit.record(
+        "update",
+        passwordResetRecord(row.fullName),
+        undefined,
+        tx,
+      );
+      return row;
+    });
+    // After commit, as deactivate. Decision 4: every device signed in as them ends now. Until then the guard already
+    // stops an old session at "Choose your own password to continue" (forSession reads mustChange).
+    await this.sessions.closeAllFor(clinicId, staff.id);
+    // A forgotten password often follows five wrong tries; the new temporary one must open at once, not after the lock.
+    await this.limits.passwordRight(passwordBucket("clinic", staff.email));
+    // And the change-password screen's own lock, so "Choose your password" accepts the new temporary one at once.
+    await this.limits.passwordRight(
+      passwordBucket("account", `${clinicId}:${staff.id}`),
+    );
+    return {
+      staff: toStaffMember(staff, user!.roles),
+      temporaryPassword: secrets.temporaryPassword,
+    };
   }
 
   /** This clinic's staff member, or 404 in the mock's words. Another clinic's id reads as missing. */
@@ -106,12 +268,28 @@ export class StaffService {
   }
 
   /** The mock's emailTaken: any staff login, deactivated ones too, or a parent of this clinic, has it. */
-  private async emailInUse(tx: Tx, clinicId: string, email: string, exceptStaffId?: string): Promise<boolean> {
-    const staff = await tx.staff.findFirst({ where: { email, ...(exceptStaffId ? { NOT: { id: exceptStaffId } } : {}) }, select: { id: true } });
+  private async emailInUse(
+    tx: Tx,
+    clinicId: string,
+    email: string,
+    exceptStaffId?: string,
+  ): Promise<boolean> {
+    const staff = await tx.staff.findFirst({
+      where: {
+        email,
+        ...(exceptStaffId ? { NOT: { id: exceptStaffId } } : {}),
+      },
+      select: { id: true },
+    });
     return !!staff || (await this.identity.parentHasEmail(tx, clinicId, email));
   }
 
   private async clinicName(tx: Tx, clinicId: string): Promise<string> {
-    return (await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true } })).name;
+    return (
+      await tx.clinicAccount.findUniqueOrThrow({
+        where: { id: clinicId },
+        select: { name: true },
+      })
+    ).name;
   }
 }

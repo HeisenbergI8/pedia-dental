@@ -1,10 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
-import { AddStaffInput, StaffRole, isActiveStaff, rolesOf, type AddStaffResult, type StaffMember } from "@pedia/shared";
+import { AddStaffInput, StaffRole, isActiveStaff, rolesOf, type AddStaffResult, type ResetStaffPasswordResult, type StaffMember } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { DataList } from "@/components/data-list";
 import { ErrorState } from "@/components/error-state";
@@ -18,12 +18,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ROLE_LABEL, useSession } from "@/features/auth/access";
 import { formatDate } from "@/lib/format";
-import { useAddStaff, useBranches, useClinicUsage, useStaff, useStaffActive, useSubscription } from "../api";
+import { useAddStaff, useBranches, useClinicUsage, useResetStaffPassword, useStaff, useStaffActive, useSubscription } from "../api";
 import { LimitNotice, hasRoom } from "./limit-notice";
 
 const NO_SECOND_ROLE = "none"; // Radix Select can't hold ""
 
-/** Staff logins (decisions #21, #23): add with a one-time temporary password, deactivate, reactivate. */
+/** Staff logins (decisions #21, #23): add with a one-time temporary password, reset it, deactivate, reactivate. */
 export function StaffPanel() {
   const staff = useStaff();
   const branches = useBranches();
@@ -32,6 +32,7 @@ export function StaffPanel() {
   const myId = useSession()?.user.staffId;
   const [adding, setAdding] = useState(false);
   const [deactivating, setDeactivating] = useState<StaffMember>();
+  const [resetting, setResetting] = useState<StaffMember>();
   const reactivate = useStaffActive();
 
   if (staff.isLoading || branches.isLoading || usage.isLoading) return <Loading label="Loading staff" />;
@@ -74,11 +75,17 @@ export function StaffPanel() {
           { key: "branches", header: "Works at", mobile: "meta", cell: (s) => (s.isOwner ? "Every branch" : s.branchIds.map((id) => branchName.get(id) ?? "A removed branch").join(", ")) },
         ]}
         actions={(s) =>
-          // The Owner's login and your own can't be deactivated (decision #13); the server refuses too.
+          // The Owner's login and your own can't be deactivated (decision #13) or reset here; the server refuses too.
+          // A deactivated login is reactivated before its password can be reset (reset decision 7).
           s.isOwner || s.id === myId ? null : isActiveStaff(s) ? (
-            <Button size="sm" variant="ghost" onClick={() => setDeactivating(s)}>
-              Deactivate
-            </Button>
+            <>
+              <Button size="sm" variant="ghost" aria-label={`Reset password for ${s.fullName}`} onClick={() => setResetting(s)}>
+                Reset password
+              </Button>
+              <Button size="sm" variant="ghost" aria-label={`Deactivate ${s.fullName}`} onClick={() => setDeactivating(s)}>
+                Deactivate
+              </Button>
+            </>
           ) : (
             <Button
               size="sm"
@@ -93,6 +100,7 @@ export function StaffPanel() {
       />
       {adding && <AddStaffDialog onClose={() => setAdding(false)} />}
       {deactivating && <DeactivateDialog staff={deactivating} onClose={() => setDeactivating(undefined)} />}
+      {resetting && <ResetPasswordDialog staff={resetting} onClose={() => setResetting(undefined)} />}
     </SectionCard>
   );
 }
@@ -121,7 +129,11 @@ function AddStaffDialog({ onClose }: { onClose: () => void }) {
           </DialogDescription>
         </DialogHeader>
         {result ? (
-          <TemporaryPassword result={result} onDone={onClose} />
+          <TemporaryPassword
+            result={result}
+            lead={`${result.staff.fullName} can sign in now with this temporary password, and chooses their own the first time.`}
+            onDone={onClose}
+          />
         ) : (
           <FormProvider {...form}>
             <form onSubmit={submit} noValidate className="space-y-4">
@@ -218,21 +230,36 @@ function AddStaffDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Decision #21: the only time the temporary password and PIN are ever shown. */
-function TemporaryPassword({ result, onDone }: { result: AddStaffResult; onDone: () => void }) {
+/**
+ * Decision #21: the only time a temporary password is ever shown: a new login's, with its PIN, or the Owner's reset,
+ * without one (the PIN is untouched, reset decision 6). Exported for its render test.
+ */
+export function TemporaryPassword({ result, lead, onDone }: { result: AddStaffResult | ResetStaffPasswordResult; lead: string; onDone: () => void }) {
+  const pin = "pin" in result ? result.pin : undefined;
+  // "I've passed it on" sits where the confirm button was: the second click of a double-click would land on it and
+  // close the only showing of the password, so it stays disabled for a moment.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 800);
+    return () => clearTimeout(t);
+  }, []);
   return (
     <div className="space-y-4">
       <p className="text-sm">
-        {result.staff.fullName} can sign in now with this temporary password, and chooses their own the first time.
+        {lead}
         <strong> It is shown only once.</strong>
       </p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-selected p-4 text-sm">
         <dt className="text-ink-muted">Email</dt>
         <dd className="break-all">{result.staff.email}</dd>
         <dt className="text-ink-muted">Temporary password</dt>
-        <dd className="font-mono text-base select-all">{result.temporaryPassword}</dd>
-        <dt className="text-ink-muted">Switch-user PIN</dt>
-        <dd className="font-mono select-all">{result.pin}</dd>
+        <dd className="font-mono text-base whitespace-nowrap select-all">{result.temporaryPassword}</dd>
+        {pin && (
+          <>
+            <dt className="text-ink-muted">Switch-user PIN</dt>
+            <dd className="font-mono select-all">{pin}</dd>
+          </>
+        )}
       </dl>
       <DialogFooter>
         <Button
@@ -246,7 +273,9 @@ function TemporaryPassword({ result, onDone }: { result: AddStaffResult; onDone:
         >
           Copy password
         </Button>
-        <Button onClick={onDone}>I&apos;ve passed it on</Button>
+        <Button disabled={!ready} onClick={onDone}>
+          I&apos;ve passed it on
+        </Button>
       </DialogFooter>
     </div>
   );
@@ -258,7 +287,7 @@ function DeactivateDialog({ staff, onClose }: { staff: StaffMember; onClose: () 
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Deactivate {staff.fullName}?</DialogTitle>
+          <DialogTitle className="pr-6 break-words">Deactivate {staff.fullName}?</DialogTitle>
           <DialogDescription>
             They can&apos;t sign in from now on, and are signed out on any device. Their name stays on the notes and payments they recorded, and the login frees a
             seat on your plan.
@@ -272,12 +301,67 @@ function DeactivateDialog({ staff, onClose }: { staff: StaffMember; onClose: () 
           <Button
             type="button"
             variant="strong"
+            className="h-auto min-w-0 shrink whitespace-normal"
             disabled={deactivate.isPending}
             onClick={() => deactivate.mutate({ id: staff.id, active: false }, { onSuccess: () => (toast.success(`${staff.fullName} is deactivated`), onClose()) })}
           >
             Deactivate {staff.fullName}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The Owner's reset (decisions.md: feature-staff-password-reset, decisions 2, 3, 5): a confirm naming the person, then
+ * the new temporary password shown once, exactly as "<Name> is added" shows a new login's.
+ */
+function ResetPasswordDialog({ staff, onClose }: { staff: StaffMember; onClose: () => void }) {
+  const reset = useResetStaffPassword();
+  const [result, setResult] = useState<ResetStaffPasswordResult>();
+  // isPending only disables the button after a re-render, so a fast double-click would send two resets and show the
+  // password the server then overwrote. One reset per dialog.
+  const sent = useRef(false);
+  return (
+    // Once the password shows, closing by Escape or the overlay is off: it can't be shown again.
+    <Dialog open onOpenChange={(o) => !o && !result && onClose()}>
+      <DialogContent showCloseButton={!result}>
+        <DialogHeader>
+          <DialogTitle className="pr-6 break-words">{result ? `${staff.fullName}'s password is reset` : `Reset ${staff.fullName}'s password?`}</DialogTitle>
+          <DialogDescription>
+            {result ? "Pass it on in person or by phone." : "They are signed out everywhere and must use the new temporary password."}
+          </DialogDescription>
+        </DialogHeader>
+        {result ? (
+          <TemporaryPassword
+            result={result}
+            lead={`${staff.fullName} signs in with this temporary password and chooses a new one straight away. Their PIN stays the same.`}
+            onDone={onClose}
+          />
+        ) : (
+          <>
+            {reset.error && <p role="alert" className="text-sm text-danger">{reset.error.message}</p>}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="strong"
+                className="h-auto min-w-0 shrink whitespace-normal"
+                disabled={reset.isPending}
+                onClick={() => {
+                  if (sent.current) return;
+                  sent.current = true;
+                  reset.mutate(staff.id, { onSuccess: setResult, onError: () => (sent.current = false) });
+                }}
+              >
+                {reset.isPending ? "Resetting" : `Reset ${staff.fullName}'s password`}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

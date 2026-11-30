@@ -40,12 +40,16 @@ import {
   duplicateNameMessage,
   sameClinicName,
   branchNameProblem,
+  STAFF_PASSWORD_RESETS_PER_HOUR,
+  STAFF_RESET_LIMIT_MESSAGE,
+  passwordResetRecord,
+  type ResetStaffPasswordResult,
 } from "@pedia/shared";
 import { env } from "@/lib/env";
-import { branchOf, sessionOf, usableBranchesOf } from "@/mocks/access";
+import { branchOf, recordAudit, sessionOf, usableBranchesOf } from "@/mocks/access";
 import { deleteBlob, getBlob, putBlob } from "@/mocks/blob-store";
-import { currentAccount, currentClinicId, db, persist, platform } from "@/mocks/db";
-import { emailTaken, newPin, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
+import { credentialOf, currentAccount, currentClinicId, db, persist, platform } from "@/mocks/db";
+import { DEMO_PASSWORD, emailTaken, newPin, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
 import { currentNotice, noticeView } from "@/mocks/privacy";
 import { forgetStored, recordStored, storageRefused, usageOf } from "@/mocks/allowances";
 import { addClinicReceipt, addTopUpReceipt, findReceipt, imageResponse, readImageForm, textTopUpsView } from "@/mocks/receipts";
@@ -53,7 +57,18 @@ import { subscriptionOf, subscriptionView } from "@/mocks/subscriptions";
 import { today } from "@/mocks/clock";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
-const refuse = (status: 400 | 403 | 404 | 409 | 413, message: string) => new HttpResponse(message, { status });
+const refuse = (status: 400 | 403 | 404 | 409 | 413 | 429, message: string) => new HttpResponse(message, { status });
+
+/**
+ * Decision 9 (staff password reset): resets per Owner login in the last hour, the API's RATE_LIMITS.staffReset. Every
+ * attempt counts, refused ones too, as the API's rolling counter does. In memory: a reload forgets it (as signupHits).
+ */
+const resetHits = new Map<string, number[]>();
+function resetAllowed(key: string, now = Date.now()): boolean {
+  const hits = [...(resetHits.get(key) ?? []).filter((t) => t > now - 3_600_000), now];
+  resetHits.set(key, hits);
+  return hits.length <= STAFF_PASSWORD_RESETS_PER_HOUR;
+}
 
 /** Seeded logos are static files under public/demo; uploaded ones live in the blob store and are served below. */
 const DEMO_LOGO = /^demo\//;
@@ -416,6 +431,27 @@ export const clinicHandlers = [
     delete staff.deactivatedAt;
     persist();
     return HttpResponse.json(staff);
+  }),
+
+  // The Owner's reset (decisions.md: feature-staff-password-reset): a new temporary password, returned this once; the
+  // login chooses its own at its next sign-in, and its PIN is untouched. The API's order of checks. The mock's tokens
+  // can't be revoked, so "signed out everywhere" is the gate's "Choose your own password" on the old session's next
+  // request (the API deletes its sessions too).
+  http.post(url("/staff/:id/reset-password"), async ({ params, request }) => {
+    const session = sessionOf(request)!;
+    if (!resetAllowed(`${currentClinicId()}:${session.id}`)) return refuse(429, STAFF_RESET_LIMIT_MESSAGE);
+    const staff = findStaff(params.id);
+    if (!staff) return refuse(404, "Staff member not found");
+    if (staff.id === session.staffId) return refuse(400, "You can't reset your own password.");
+    if (staff.deactivatedAt) return refuse(409, `${staff.fullName}'s login is deactivated. Reactivate it first.`);
+    // Seeded demo logins keep the password the sign-in page shows (as /auth/password); only logins the Owner added have their own.
+    const own = credentialOf(db, staff.id);
+    if (!own) return refuse(403, `Demo logins keep the demo password (${DEMO_PASSWORD})`);
+    const result: ResetStaffPasswordResult = { staff: { ...staff, email: staffEmail(staff) }, temporaryPassword: temporaryPassword() };
+    Object.assign(own, { password: result.temporaryPassword, mustChange: true });
+    recordAudit(session, "update", passwordResetRecord(staff.fullName));
+    persist();
+    return HttpResponse.json(result);
   }),
 
   http.get(url("/chairs"), async () => {

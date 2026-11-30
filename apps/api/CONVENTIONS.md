@@ -544,7 +544,9 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
 - **Body tokens** (B2): `Session.token` / `OperatorSession.token` carry placeholders (`"cookie"`, `"operator.cookie"`);
   the real tokens are only in the httpOnly cookies. A switch or password change rotates the session.
 - **Rate limits** (B2): fixed windows in `RateLimitCounter`, per client address: 20 sign-ins per 5 minutes and 120 auth
-  calls per minute (`RATE_LIMITS`), bound to the two auth controllers.
+  calls per minute (`RATE_LIMITS`), bound to the two auth controllers (and `PasswordLinksController`). Services count
+  their own rolling hours with `hitRolling`: reset texts per sign-in value (B11), sign-ups and receipts per address
+  (B12), and the Owner's staff password resets per Owner login (`staffReset`).
 - **Demo login** (B2): `/auth/demo-accounts` and `DemoLogin` rows exist only when `DEMO_LOGINS=true` (demo deployments). There, the demo password can't be changed.
 - **Outbox** (B1): polled from MySQL with `SELECT … FOR UPDATE SKIP LOCKED`; no Redis or BullMQ until volume says so.
   A claim leases rows by moving `availableAt` forward; a result is saved only while `attempts` still matches the claim.
@@ -570,8 +572,9 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   so MSW's records and the API's agree in `hybrid`.
 - **Archiving and bookings** (B3, filled in B7): `BranchesService.upcomingAt` counts the branch's booked, confirmed,
   arrived and in-chair appointments from now on, in the archive's transaction after its clinic lock.
-- **Audit** (B3): the mock's entries for staff writes (`Staff login`, `… (deactivated)`, `… (reactivated)`), in the
-  write's transaction. Profile, branding and branch changes aren't audited, as in the mock.
+- **Audit** (B3): the mock's entries for staff writes (`Staff login`, `… (deactivated)`, `… (reactivated)`, and the
+  Owner's reset, `passwordResetRecord(name)`, which names who was reset), in the write's transaction. Profile, branding
+  and branch changes aren't audited, as in the mock.
 - **Patients** (B4, decisions in `.claude/plans/feature-chunk-b4-patients-plan/decisions.md`):
   - **Search** is the mock's `matchesSearch` exactly (substring, every word, child and guardian names, phone digits only
     for `patients.contact`), as `LIKE '%word%'` over two stored columns built by the shared `patientSearchText`. A

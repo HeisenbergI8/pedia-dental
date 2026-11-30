@@ -13,6 +13,7 @@ import {
   LetterheadSettings,
   PrivacyNoticeView,
   Procedure,
+  ResetStaffPasswordResult,
   StaffMember,
   SubscriptionView,
   TextTopUpsView,
@@ -210,6 +211,8 @@ export const useBranchArchive = () =>
 export const useAddStaff = () => useOwnerMutation((input: AddStaffInput) => api("/staff", AddStaffResult, json("POST", input)), [clinicKeys.staff]);
 export const useStaffActive = () =>
   useOwnerMutation(({ id, active }: { id: string; active: boolean }) => api(`/staff/${id}/${active ? "reactivate" : "deactivate"}`, StaffMember, { method: "POST" }), [clinicKeys.staff]);
+/** The Owner's reset: the staff list doesn't change, so nothing beyond the context is refetched. */
+export const useResetStaffPassword = () => useOwnerMutation((id: string) => api(`/staff/${id}/reset-password`, ResetStaffPasswordResult, { method: "POST" }));
 
 /** Privacy #19: the clinic's notice in force. Everyone signed in may read it (the consent dialog shows its version). */
 export function usePrivacyNotice() {

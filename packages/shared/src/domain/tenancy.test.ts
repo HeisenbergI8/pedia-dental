@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { ResetStaffPasswordResult } from "../schemas/clinic";
+import { TEXT_COLUMN_MAX } from "../schemas/common";
 import { OpeningHours } from "../schemas/tenancy";
 import {
   DEFAULT_OPENING_HOURS,
   NEVER_LIMITED,
+  STAFF_PASSWORD_RESETS_PER_HOUR,
+  STAFF_RESET_LIMIT_MESSAGE,
   TIER_LIMITS,
   TIER_SUPPORT,
   type TierLimits,
@@ -18,6 +22,7 @@ import {
   transferProblem,
   branchNameProblem,
   canOwn,
+  passwordResetRecord,
   usableBranches,
   worksAt,
 } from "./tenancy";
@@ -187,5 +192,22 @@ describe("limitMessage while a downgrade waits (bot report #19)", () => {
       "Your plan moves to Starter on 19 December 2026, and Starter includes 1 branch. Contact Primolar to keep your current plan.",
     );
     expect(limitMessage("small", "branches")).toBe("Your Starter plan includes 1 branch. Contact Primolar to upgrade.");
+  });
+});
+
+describe("the Owner's staff password reset (decisions.md: feature-staff-password-reset)", () => {
+  it("names who was reset in the audit trail, and stays inside the column", () => {
+    expect(passwordResetRecord("Nora Ramos")).toBe("Staff login (password reset: Nora Ramos)");
+    expect(passwordResetRecord("N".repeat(TEXT_COLUMN_MAX))).toHaveLength(TEXT_COLUMN_MAX);
+  });
+
+  it("allows 10 resets per Owner login per hour, and says so plainly past it (decision 9)", () => {
+    expect(STAFF_PASSWORD_RESETS_PER_HOUR).toBe(10);
+    expect(STAFF_RESET_LIMIT_MESSAGE).toBe("Too many password resets in the last hour. Try again later.");
+  });
+
+  it("never carries a PIN in a reset's answer (decision 6)", () => {
+    const staff = { id: "s1", clinicId: "c1", fullName: "Nora Ramos", role: "front_desk", branchIds: ["b1"] };
+    expect(ResetStaffPasswordResult.parse({ staff, temporaryPassword: "Kp7m-3xQa-9tLz", pin: "1234" })).not.toHaveProperty("pin");
   });
 });

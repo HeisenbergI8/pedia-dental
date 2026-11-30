@@ -270,6 +270,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   it can't sign in, switch in or be picked, and `worksAt` refuses it. Name lookups still use the full `db.staff`.
   `GET /staff` serves `email` to the Owner only and `deactivatedAt` to staff only. An email is one login per account,
   deactivated logins included (`emailTaken`).
+  The Owner resets a login's password with `POST /staff/:id/reset-password` (`clinic.manage`): a new temporary password
+  shown once (`ResetStaffPasswordResult`, no PIN), `mustChange` set, every session ended (the API; MSW's tokens can't be
+  revoked, so its gate's "Choose your own password" stands in), audited as `passwordResetRecord(name)`. Never the
+  Owner's own login, a deactivated one or another clinic's; a seeded login on the demo password keeps it (MSW always,
+  the API with `DEMO_LOGINS`). `STAFF_PASSWORD_RESETS_PER_HOUR` (10) per Owner login, a rolling hour.
   Owner-settings tests live in `mocks/owner-settings.test.ts`, since they change tiers, staff and branches. The same
   cases run against the API in `apps/api/test/int/owner-settings.int.test.ts`; change both together.
 - The operator is not a clinic user: token `operator.<id>`, cookie `pd_operator`, routes `/operator/*`, store

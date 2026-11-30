@@ -33,6 +33,7 @@ const B3_ROUTES: [Method, string][] = [
   ["post", "/staff"],
   ["post", "/staff/s1/deactivate"],
   ["post", "/staff/s1/reactivate"],
+  ["post", "/staff/s1/reset-password"], // the Owner's reset (feature-staff-password-reset)
 ];
 
 describe("B3's routes are served and guarded (no database)", () => {

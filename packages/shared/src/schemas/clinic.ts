@@ -36,6 +36,13 @@ export type AddStaffInput = z.infer<typeof AddStaffInput>;
 export const AddStaffResult = z.object({ staff: StaffMember, temporaryPassword: z.string().min(8), pin: z.string().regex(/^\d{4}$/) });
 export type AddStaffResult = z.infer<typeof AddStaffResult>;
 
+/**
+ * POST /staff/:id/reset-password: the Owner's reset (Settings → Staff logins). The only time the new temporary password
+ * is sent; the PIN is untouched, so never sent (decisions.md: feature-staff-password-reset, decision 6).
+ */
+export const ResetStaffPasswordResult = AddStaffResult.pick({ staff: true, temporaryPassword: true });
+export type ResetStaffPasswordResult = z.infer<typeof ResetStaffPasswordResult>;
+
 export const Chair = BranchScoped.extend({
   id: Id,
   name: z.string().min(1),

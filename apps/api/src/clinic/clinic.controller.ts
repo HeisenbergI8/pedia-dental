@@ -152,4 +152,11 @@ export class ClinicController {
   reactivateStaff(@Param("id") id: string) {
     return this.staffWrites.reactivate(id);
   }
+
+  // The Owner's reset (decisions.md: feature-staff-password-reset): 200, like the other staff actions.
+  @Post("staff/:id/reset-password")
+  @HttpCode(200)
+  resetStaffPassword(@Param("id") id: string) {
+    return this.staffWrites.resetPassword(id);
+  }
 }

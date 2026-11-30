@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, seedPlatform } from "@pedia/seed";
 import {
-  AddStaffResult, Branch, CONFIDENTIALITY_NOTICE, Chair, ClinicContext, ClinicUsage, DEFAULT_OPENING_HOURS, LetterheadSettings, Session, StaffMember,
-  featureMessage, type AddStaffInput, type BranchInput,
+  AddStaffResult, Branch, CONFIDENTIALITY_NOTICE, Chair, ClinicContext, ClinicUsage, DEFAULT_OPENING_HOURS, LetterheadSettings, ResetStaffPasswordResult,
+  STAFF_PASSWORD_RESETS_PER_HOUR, STAFF_RESET_LIMIT_MESSAGE, Session, StaffMember, featureMessage, passwordResetRecord, type AddStaffInput, type BranchInput,
 } from "@pedia/shared";
 import request from "supertest";
 import { z } from "zod";
@@ -189,6 +189,85 @@ describe("one login per email, and who sees staff emails (audit findings)", () =
       { action: "update", record: "Staff login (deactivated)" },
       { action: "create", record: "Staff login" },
     ]));
+  });
+});
+
+describe("the Owner resets a staff password (Settings → Staff logins)", () => {
+  const AFTER_RESET = "EXAMPLE-chosen-after-reset";
+  const reset$ = async (id: string, cookie: string) => call("post", `/staff/${id}/reset-password`, cookie);
+  const credentialOf = (clinicId: string, accountId: string) =>
+    prisma.credential.findUnique({ where: { clinicId_accountId: { clinicId, accountId } }, select: { mustChange: true, passwordHash: true } });
+  let noraId: string;
+  let reset: ResetStaffPasswordResult;
+
+  // This file signs in many times from one address (20 per 5 minutes); the cases below add nine more.
+  beforeAll(async () => { await prisma.rateLimitCounter.deleteMany({ where: { bucket: { startsWith: "login:" } } }); });
+
+  it("resets Nora's password: a new temporary one shown once, her sessions end, and she must choose her own again", async () => {
+    const owner = await as(NGITI_OWNER);
+    noraId = (await ok(call("get", "/staff", owner), z.array(StaffMember))).find((s) => s.email === "nora@ngiti.demo")!.id;
+    const old = await as(["clinic_ngiti", noraId]);
+    const res = await reset$(noraId, owner);
+    expect(res.status, res.text).toBe(200);
+    expect(res.body).not.toHaveProperty("pin"); // decision 6: the PIN is untouched and never sent
+    reset = ResetStaffPasswordResult.parse(res.body);
+    expect(reset.temporaryPassword).toMatch(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
+    expect(reset.staff.email).toBe("nora@ngiti.demo");
+    // Decision 4: signed out everywhere, at once.
+    expect((await call("get", "/staff", old)).status).toBe(401);
+    expect(await prisma.session.count({ where: { clinicId: "clinic_ngiti", accountId: noraId } })).toBe(0);
+    const cred = await credentialOf("clinic_ngiti", noraId);
+    expect([cred?.mustChange, cred?.passwordHash.startsWith("$argon2id$")]).toEqual([true, true]);
+
+    expect((await login("nora@ngiti.demo", EXAMPLE_NEW)).status).toBe(401);
+    const first = await login("nora@ngiti.demo", reset.temporaryPassword);
+    expect(Session.parse(first.body).user.mustChangePassword).toBe(true);
+    const cookie = sessionCookie(first);
+    const gated = await call("get", "/staff", cookie);
+    expect([gated.status, gated.text]).toEqual([403, "Choose your own password to continue"]);
+    const changed = Session.parse((await call("post", "/auth/password", cookie, { current: reset.temporaryPassword, next: AFTER_RESET })).body);
+    // She read the confidentiality notice the first time; a reset doesn't ask again.
+    expect([changed.user.mustChangePassword, changed.user.mustAcknowledge]).toEqual([undefined, undefined]);
+  });
+
+  it("is the Owner's alone: an admin is refused", async () => {
+    expect((await reset$("staff_cruz", await as(DEMO_ADMIN))).status).toBe(403);
+  });
+
+  it("won't reset the Owner's own password, or a deactivated login", async () => {
+    const owner = await as(NGITI_OWNER);
+    const own = await reset$("ngiti_staff_lim", owner);
+    expect([own.status, own.text]).toEqual([400, "You can't reset your own password."]);
+    const tan = await reset$("ngiti_staff_tan", owner);
+    expect([tan.status, tan.text]).toEqual([409, "Joy Tan's login is deactivated. Reactivate it first."]);
+  });
+
+  it("won't reset another clinic's staff login, and leaves it as it was", async () => {
+    const res = await reset$("staff_cruz", await as(NGITI_OWNER));
+    expect([res.status, res.text]).toEqual([404, "Staff member not found"]);
+    expect((await credentialOf("clinic_demo", "staff_cruz"))?.mustChange).toBe(false);
+  });
+
+  it("writes who reset whom to the audit trail, never the password", async () => {
+    const rows = await inClinic("clinic_ngiti", () => prisma.auditEvent.findMany({ select: { actorId: true, action: true, record: true } }));
+    expect(rows.filter((r) => r.record === passwordResetRecord("Nora Ramos"))).toEqual([{ actorId: "ngiti_staff_lim", action: "update", record: passwordResetRecord("Nora Ramos") }]);
+    expect(JSON.stringify(rows)).not.toContain(reset.temporaryPassword);
+  });
+
+  it("allows 10 resets an hour per Owner, then refuses the next", async () => {
+    const owner = await as(DEMO_OWNER);
+    const { staff } = await ok(call("post", "/staff", owner, { fullName: "Ramon Sison", email: "ramon@bulilit.demo", role: "front_desk", branchIds: ["branch_imus"] }), AddStaffResult, 201);
+    for (let i = 0; i < STAFF_PASSWORD_RESETS_PER_HOUR; i++) await ok(reset$(staff.id, owner), ResetStaffPasswordResult);
+    const refused = await reset$(staff.id, owner);
+    expect([refused.status, refused.text]).toEqual([429, STAFF_RESET_LIMIT_MESSAGE]);
+  });
+
+  // API only: the mock has no wrong-password lock (security review #7 is the API's).
+  it("lifts the sign-in lock that wrong passwords left, so the new temporary password works at once", async () => {
+    for (let i = 0; i < 5; i++) expect((await login("nora@ngiti.demo", EXAMPLE_WRONG)).status).toBe(401);
+    expect((await login("nora@ngiti.demo", AFTER_RESET)).status).toBe(429); // locked, even with her own password
+    const again = await ok(reset$(noraId, await as(NGITI_OWNER)), ResetStaffPasswordResult);
+    expect((await login("nora@ngiti.demo", again.temporaryPassword)).status).toBe(200);
   });
 });
 

@@ -429,6 +429,35 @@ test.describe("happy paths", () => {
     await expect(page.getByText(/^5 of 30 staff logins/)).toBeVisible();
   });
 
+  test("owner resets a staff login's password: the old one stops working, and the new temporary one asks for their own", async ({ page }) => {
+    await signInAsOwner(page);
+    await openSettings(page, "Staff");
+    await addStaff(page, { name: "Rosa Lim", email: "rosa.lim@bulilitsmiles.ph" });
+    const first = await readTemporaryPassword(page, "Rosa Lim");
+    await first.dialog.getByRole("button", { name: "I've passed it on" }).click();
+
+    await staffRow(page, "Rosa Lim").getByRole("button", { name: "Reset password" }).click();
+    const confirm = page.getByRole("dialog", { name: "Reset Rosa Lim's password?" });
+    await expect(confirm).toContainText("They are signed out everywhere and must use the new temporary password.");
+    await confirm.getByRole("button", { name: "Reset Rosa Lim's password" }).click();
+
+    const done = page.getByRole("dialog", { name: "Rosa Lim's password is reset" });
+    await expect(done.getByText("It is shown only once.")).toBeVisible();
+    await expect(valueOf(done, "Email")).toHaveText("rosa.lim@bulilitsmiles.ph");
+    await expect(done.getByText("Switch-user PIN")).toHaveCount(0); // decision 6: the PIN is unchanged
+    await expect(done.getByRole("button", { name: "Close" })).toHaveCount(0);
+    const password = (await valueOf(done, "Temporary password").innerText()).trim();
+    expect(password).not.toBe(first.password);
+    await done.getByRole("button", { name: "I've passed it on" }).click();
+    await expect(page.getByText("Temporary password")).toHaveCount(0);
+    await signOut(page);
+
+    await signInHere(page, "rosa.lim@bulilitsmiles.ph", first.password);
+    await expect(page.getByRole("region", { name: "Sign in" }).getByRole("alert")).toHaveText("That mobile number or email and password don't match a demo account");
+    await signInHere(page, "rosa.lim@bulilitsmiles.ph", password);
+    await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
+  });
+
   test("a deactivated front desk can no longer sign in, and can again once reactivated", async ({ page }) => {
     await signInAsOwner(page);
     await openSettings(page, "Staff");
@@ -732,6 +761,47 @@ test.describe("edge cases", () => {
     await done.getByRole("button", { name: "I've passed it on" }).click();
     await expect(staffRow(page, "Andres Bonifacio")).toHaveCount(1);
     await expect(page.getByText(/^6 of 30 staff logins/)).toBeVisible();
+  });
+
+  test("double-clicking the reset confirm resets once, keeps the password on screen, and that password works", async ({ page }) => {
+    await signInAsOwner(page);
+    await openSettings(page, "Staff");
+    await addStaff(page, { name: "Rosa Lim", email: "rosa.lim@bulilitsmiles.ph" });
+    const first = await readTemporaryPassword(page, "Rosa Lim");
+    await first.dialog.getByRole("button", { name: "I've passed it on" }).click();
+
+    await staffRow(page, "Rosa Lim").getByRole("button", { name: "Reset password" }).click();
+    // A second reset would overwrite the password shown, and a second click landing on "I've passed it on" would close it unseen.
+    await page.getByRole("dialog", { name: "Reset Rosa Lim's password?" }).getByRole("button", { name: "Reset Rosa Lim's password" }).dblclick();
+    const done = page.getByRole("dialog", { name: "Rosa Lim's password is reset" });
+    await expect(done.getByText("It is shown only once.")).toBeVisible();
+    const password = (await valueOf(done, "Temporary password").innerText()).trim();
+    await done.getByRole("button", { name: "I've passed it on" }).click();
+    await signOut(page);
+
+    await signInHere(page, "rosa.lim@bulilitsmiles.ph", password);
+    await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
+  });
+
+  test("a staff name over 80 characters keeps the reset confirm inside the dialog, Cancel included", async ({ page }) => {
+    const name = "Maria Concepcion Bernadette Villasenor-Dimaculangan de los Santos Macapagal Arroyo";
+    await signInAsOwner(page);
+    await openSettings(page, "Staff");
+    await addStaff(page, { name, email: "maria.arroyo@bulilitsmiles.ph" });
+    const added = await readTemporaryPassword(page, name);
+    await added.dialog.getByRole("button", { name: "I've passed it on" }).click();
+
+    await staffRow(page, name).getByRole("button", { name: "Reset password" }).click();
+    const confirm = page.getByRole("dialog", { name: `Reset ${name}'s password?` });
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      const box = (await confirm.boundingBox())!;
+      for (const button of [confirm.getByRole("button", { name: `Reset ${name}'s password` }), confirm.getByRole("button", { name: "Cancel" })]) {
+        await expect(button, `at ${width} px`).toBeInViewport({ ratio: 1 });
+        const b = (await button.boundingBox())!;
+        expect(b.x + b.width, `button's right edge at ${width} px`).toBeLessThanOrEqual(box.x + box.width);
+      }
+    }
   });
 
   test("Escape can't dismiss the one-time password, but does close an empty Add staff form", async ({ page }) => {

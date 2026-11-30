@@ -3,7 +3,7 @@ import {
   Branch as BranchSchema, CONFIDENTIALITY_NOTICE, LEGAL_DOCUMENTS, Role as RoleSchema, StaffRole, pinLockout, rolesCan, rolesOf, termsOutdated, usableBranches,
   type AcknowledgementKind, type AcknowledgementPrompt, type OperatorUser, type Role, type SessionUser,
 } from "@pedia/shared";
-import { DEMO_CLINIC_ID } from "@pedia/seed";
+import { DEMO_CLINIC_ID, DEMO_PASSWORD } from "@pedia/seed";
 import { z } from "zod";
 import { Clock } from "../common/clock";
 import { requestContext } from "../common/request-context";
@@ -332,6 +332,26 @@ export class IdentityService {
     const secrets = { temporaryPassword: temporaryPassword(), pin: newPin() };
     const [passwordHash, pinHash] = await Promise.all([this.hasher.hash(secrets.temporaryPassword), this.hasher.hash(secrets.pin)]);
     return { ...secrets, passwordHash, pinHash };
+  }
+
+  /** The Owner's reset: a temporary password (decision #21's shape) and its argon2id hash. Call it before the transaction. */
+  async newTemporaryPassword(): Promise<{ temporaryPassword: string; passwordHash: string }> {
+    const plain = temporaryPassword();
+    return { temporaryPassword: plain, passwordHash: await this.hasher.hash(plain) };
+  }
+
+  /**
+   * The Owner's reset, in the caller's transaction: the staff login's new temporary password, which it must change at
+   * its next sign-in (mustChange, decision #21). The PIN and its failures are untouched. False when it has no login.
+   */
+  async resetStaffPassword(tx: Tx, clinicId: string, staffId: string, passwordHash: string): Promise<boolean> {
+    return (await tx.credential.updateMany({ where: { clinicId, staffId }, data: { passwordHash, mustChange: true } })).count > 0;
+  }
+
+  /** Demo deployments only (DEMO_LOGINS): is this login still on the demo password? Those keep it (B2 decision 4). */
+  async keepsDemoPassword(clinicId: string, accountId: string): Promise<boolean> {
+    const cred = await this.prisma.credential.findUnique({ where: { clinicId_accountId: { clinicId, accountId } }, select: { passwordHash: true } });
+    return !!cred && (await this.hasher.matches(cred.passwordHash, DEMO_PASSWORD));
   }
 
   /**

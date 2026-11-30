@@ -1,5 +1,5 @@
 import { format, parseISO } from "date-fns";
-import { Role } from "../schemas/common";
+import { Role, TEXT_COLUMN_MAX } from "../schemas/common";
 import type { StaffMember } from "../schemas/clinic";
 import type { Branch, ClinicSupportView, OpeningHours, SupportContact, SupportSettings, Tier } from "../schemas/tenancy";
 import { rolesCan } from "./permissions";
@@ -145,6 +145,21 @@ export const TIER_LABEL: Record<Tier, string> = { small: "Starter", mid: "Clinic
 
 /** Can sign in and be chosen for new work. A deactivated login keeps its name on what it recorded (decision #23). */
 export const isActiveStaff = (staff: Pick<StaffMember, "deactivatedAt">) => !staff.deactivatedAt;
+
+/**
+ * The Owner's staff password resets (Settings → Staff logins, decision 9): per Owner login, a rolling hour. The API's
+ * RATE_LIMITS.staffReset and the mock read it. Data, not `if` statements.
+ */
+export const STAFF_PASSWORD_RESETS_PER_HOUR = 10;
+export const STAFF_RESET_LIMIT_MESSAGE = "Too many password resets in the last hour. Try again later.";
+
+const RESET_RECORD_PREFIX = "Staff login (password reset: ";
+/**
+ * The audit trail's record for a reset (decision 8): who was reset, in clinic words; the actor columns say who did it.
+ * Never the password. Cut to fit AuditEvent.record (VARCHAR 191), since a name may itself be 191 characters.
+ */
+export const passwordResetRecord = (fullName: string) =>
+  `${RESET_RECORD_PREFIX}${fullName.slice(0, TEXT_COLUMN_MAX - RESET_RECORD_PREFIX.length - 1)})`;
 
 /** The Owner is an admin or a dentist (as their job or a second role), never front desk only: sign-up's rule too. */
 export const canOwn = (staff: Pick<StaffMember, "role" | "alsoRoles">) => holdsRole(staff, "admin") || holdsRole(staff, "dentist");

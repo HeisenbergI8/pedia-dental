@@ -12,10 +12,14 @@ import {
   LetterheadSettings,
   LoginResult,
   Patient,
+  ResetStaffPasswordResult,
+  STAFF_PASSWORD_RESETS_PER_HOUR,
+  STAFF_RESET_LIMIT_MESSAGE,
   Session,
   StaffMember,
   duplicateNameMessage,
   featureMessage,
+  passwordResetRecord,
   type AddStaffInput,
   type BranchInput,
 } from "@pedia/shared";
@@ -178,6 +182,64 @@ describe("one login per email, and who sees staff emails (audit findings)", () =
   it("keeps seeded demo logins on the demo password", async () => {
     signIn("demo.clinic_ngiti.ngiti_staff_reyes");
     await expect(api("/auth/password", Session, send("POST", { current: DEMO_PASSWORD, next: EXAMPLE_NEW }))).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("the Owner resets a staff password (Settings → Staff logins)", () => {
+  const AFTER_RESET = "EXAMPLE-chosen-after-reset";
+  const noraId = () => platform.tenants.clinic_ngiti!.staff.find((s) => s.email === "nora@ngiti.demo")!.id;
+  const resetOf = (id: string) => api(`/staff/${id}/reset-password`, ResetStaffPasswordResult, send("POST"));
+  let reset: ResetStaffPasswordResult;
+
+  it("resets Nora's password: a new temporary one shown once, her sessions end, and she must choose her own again", async () => {
+    signIn(NGITI_OWNER);
+    reset = await resetOf(noraId());
+    expect(reset.temporaryPassword).toMatch(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
+    expect(reset.staff.email).toBe("nora@ngiti.demo");
+    // The mock's tokens can't be revoked (the token is the account id): its old session can only change the password
+    // now, which needs the new temporary one. The API deletes the sessions (its twin checks the count).
+    signIn(`demo.clinic_ngiti.${noraId()}`);
+    await expect(api("/patients", z.array(Patient))).rejects.toMatchObject({ status: 403, message: "Choose your own password to continue" });
+
+    signIn(null);
+    // Her own password before the reset, the one she chose at her first sign-in, no longer opens the login.
+    await expect(login("nora@ngiti.demo", EXAMPLE_NEW)).rejects.toMatchObject({ status: 401 });
+    const first = (await login("nora@ngiti.demo", reset.temporaryPassword)) as Session;
+    expect(first.user.mustChangePassword).toBe(true);
+    signIn(first.token);
+    const changed = await api("/auth/password", Session, send("POST", { current: reset.temporaryPassword, next: AFTER_RESET }));
+    // She read the confidentiality notice the first time; a reset doesn't ask again.
+    expect([changed.user.mustChangePassword, changed.user.mustAcknowledge]).toEqual([undefined, undefined]);
+  });
+
+  it("is the Owner's alone: an admin is refused", async () => {
+    signIn(DEMO_ADMIN);
+    await expect(resetOf("staff_cruz")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("won't reset the Owner's own password, or a deactivated login", async () => {
+    signIn(NGITI_OWNER);
+    await expect(resetOf("ngiti_staff_lim")).rejects.toMatchObject({ status: 400, message: "You can't reset your own password." });
+    await expect(resetOf("ngiti_staff_tan")).rejects.toMatchObject({ status: 409, message: "Joy Tan's login is deactivated. Reactivate it first." });
+  });
+
+  it("writes who reset whom to the audit trail, never the password", () => {
+    const trail = platform.tenants.clinic_ngiti!.auditEvents;
+    expect(trail.filter((e) => e.record === passwordResetRecord("Nora Ramos")).map((e) => [e.actorId, e.action])).toEqual([["ngiti_staff_lim", "update"]]);
+    expect(JSON.stringify(trail)).not.toContain(reset.temporaryPassword);
+  });
+
+  it("keeps seeded demo logins on the demo password when the Owner resets one", async () => {
+    signIn(NGITI_OWNER);
+    await expect(resetOf("ngiti_staff_reyes")).rejects.toMatchObject({ status: 403, message: `Demo logins keep the demo password (${DEMO_PASSWORD})` });
+  });
+
+  it("allows 10 resets an hour per Owner, then refuses the next", async () => {
+    // The demo clinic's Owner, so the Ngiti Owner's resets above don't count toward this one's hour.
+    signIn(DEMO_OWNER);
+    const { staff } = await api("/staff", AddStaffResult, send("POST", { fullName: "Ramon Sison", email: "ramon@bulilit.demo", role: "front_desk", branchIds: ["branch_imus"] }));
+    for (let i = 0; i < STAFF_PASSWORD_RESETS_PER_HOUR; i++) await resetOf(staff.id);
+    await expect(resetOf(staff.id)).rejects.toMatchObject({ status: 429, message: STAFF_RESET_LIMIT_MESSAGE });
   });
 });
 

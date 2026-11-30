@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import { addDays, startOfDay } from "date-fns";
-import { Appointment, AppointmentRequest, REQUESTS_NOT_ON_PLAN, ClinicContext, FinanceSummary, Patient, Payment, Session, SessionUser, StaffMember, TodaySummary, depositBalance, invoiceBalance, type RegisterPatientInput, IDEMPOTENCY_HEADER } from "@pedia/shared";
+import { Appointment, AppointmentRequest, REQUESTS_NOT_ON_PLAN, ClinicContext, FinanceSummary, Patient, Payment, ResetStaffPasswordResult, Session, SessionUser, StaffMember, TodaySummary, depositBalance, invoiceBalance, type RegisterPatientInput, IDEMPOTENCY_HEADER } from "@pedia/shared";
 import { api } from "@/lib/api-client";
 import { platform } from "./db";
 import { handle } from "./demo-accounts";
@@ -60,6 +60,12 @@ describe("clinic account isolation", () => {
     await expect(api("/patients/patient_sibling/deposits", Payment, send("POST", deposit))).rejects.toMatchObject({ status: 404 });
     signIn(DEMO("staff_delacruz"));
     await expect(api("/patients/ngiti_patient_1", Patient)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("won't reset another clinic's staff login, and leaves it as it was", async () => {
+    signIn(NGITI("ngiti_staff_lim"));
+    await expect(api("/staff/staff_cruz/reset-password", ResetStaffPasswordResult, { method: "POST" })).rejects.toMatchObject({ status: 404, message: "Staff member not found" });
+    expect(platform.tenants.clinic_demo!.staffCredentials.some((c) => c.staffId === "staff_cruz")).toBe(false); // still the demo password
   });
 
   it("voids no other account's bill, and keeps Idempotency-Keys per account (B8)", async () => {

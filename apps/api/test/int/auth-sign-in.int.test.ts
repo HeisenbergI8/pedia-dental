@@ -161,3 +161,13 @@ describe("GET /auth/demo-accounts on MySQL", () => {
     }
   });
 });
+
+describe("the Owner's staff password reset on a demo deployment (DEMO_LOGINS)", () => {
+  it("keeps seeded demo logins on the demo password when the Owner resets one", async () => {
+    const owner = cookieOf(await login({ email: "owner@ngiti.demo", clinicId: "clinic_ngiti" })).split(";")[0]!;
+    const res = await http().post("/api/staff/ngiti_staff_reyes/reset-password").set("Cookie", owner);
+    expect([res.status, res.text]).toEqual([403, `Demo logins keep the demo password (${DEMO_PASSWORD})`]);
+    const cred = await prisma.credential.findUnique({ where: { clinicId_accountId: { clinicId: "clinic_ngiti", accountId: "ngiti_staff_reyes" } }, select: { mustChange: true } });
+    expect(cred?.mustChange).toBe(false);
+  });
+});
