@@ -44,6 +44,19 @@ Tick every line before real clinics' data goes in. Each line says how to check i
 - [ ] Credits topped up, and you know the balance (Semaphore dashboard). Texts with a link usually cost 2 credits
   (153 characters per part past 160). Credits expire 12 months after the last top-up.
 
+## Prices (before the first clinic signs up)
+
+The price list lives in the database, not the code: a fresh database starts from placeholder fees (₱2,500 / ₱5,000 /
+₱10,000 a month). A clinic is quoted the list in force when it signs up and keeps that quote, so this must be right
+before the first sign-up.
+
+- [ ] Operator console → Prices: the monthly fees are the planned ones (ROADMAP.md feature 16): Starter **₱18,000**,
+  Clinic **₱29,999**, Pro **₱53,999**, VAT-inclusive.
+- [ ] Setup fees are ₱5,000 / ₱10,000 / ₱20,000, the design add-on is the fee you mean to charge, and the text pack is
+  100 texts for ₱150.
+- [ ] Proof: `https://app.primolar.ph/get-started` shows the same amounts on the three plan cards, and the Plans page
+  (and its PDF) shows them too.
+
 ## Health and alerts
 
 - [ ] The origin lock works (setup section 11): straight to the `run.app` address, `/api/auth/me` answers 403 and
