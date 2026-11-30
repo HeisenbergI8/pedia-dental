@@ -300,15 +300,27 @@ test("7 · a new clinic signs up (refused without the box, PRM- with it, a dupli
     await page.goto("/login");
     await page.getByRole("link", { name: "Get started with Primolar" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Get started with Primolar" })).toBeVisible();
-    await expect(send).toBeVisible(); // the prices have loaded, so the form is on screen
+    const next = page.locator("main form").first().getByRole("button", { name: /^Next: / });
+    const toStep = async (title: string) => {
+      await next.click();
+      await expect(page.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
+    };
+    await expect(next).toBeVisible(); // the prices have loaded, so the form is on screen
+    // One step at a time: Your clinic, Plan, First branch, Owner, Your clinic's look, then Check and send.
     await field("Clinic name").fill(name);
     await field("Contact email").fill(email);
     await field("TIN").fill("123456789");
+    await toStep("Plan");
+    await toStep("First branch");
     await field("Branch name").fill("Las Piñas");
     await field("Address").fill("12 Alabang–Zapote Road, Las Piñas");
     await field("Phone").fill("0917 123 4567");
+    await toStep("Owner");
     await field("Full name").fill(c.owner);
     await field("Email").fill(ownerEmail);
+    await toStep("Your clinic's look");
+    await toStep("Check and send");
+    await expect(send).toBeVisible();
   };
   await page.context().clearCookies();
   await openForm(c.name, c.contactEmail, c.ownerEmail);

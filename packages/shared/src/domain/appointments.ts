@@ -36,7 +36,24 @@ export function isClosedDay(day: Date, appointmentCount: number, hours: OpeningH
   return appointmentCount === 0 && isClosedWeekday(day, hours);
 }
 
-const clock = (min: number) => format(addMinutes(startOfDay(new Date(2000, 0, 1)), min), "h:mm a");
+/** Minutes from midnight as "8:00 AM". */
+export const clock = (min: number) => format(addMinutes(startOfDay(new Date(2000, 0, 1)), min), "h:mm a");
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEK_FROM_MONDAY = [1, 2, 3, 4, 5, 6, 0];
+
+/**
+ * A branch's hours in one plain sentence, the week read Monday first: "Open Monday to Saturday, 8:00 AM to 6:00 PM.
+ * Closed Sunday." Three or more days in a row read as a range. Undefined when the branch opens on no day.
+ */
+export function openingHoursSummary(hours: OpeningHours): string | undefined {
+  const open = WEEK_FROM_MONDAY.filter((d) => !hours.closedWeekdays.includes(d));
+  if (!open.length) return undefined;
+  const run = open.length > 2 && WEEK_FROM_MONDAY.indexOf(open.at(-1)!) - WEEK_FROM_MONDAY.indexOf(open[0]!) === open.length - 1;
+  const days = open.length === 7 ? "every day" : run ? `${WEEKDAY_NAMES[open[0]!]} to ${WEEKDAY_NAMES[open.at(-1)!]}` : open.map((d) => WEEKDAY_NAMES[d]).join(", ");
+  const closed = WEEK_FROM_MONDAY.filter((d) => hours.closedWeekdays.includes(d)).map((d) => WEEKDAY_NAMES[d]);
+  return `Open ${days}, ${clock(hours.opensAt)} to ${clock(hours.closesAt)}.${closed.length ? ` Closed ${closed.join(", ")}.` : ""}`;
+}
 
 /** Why a booking can't go at this time, in staff words. Undefined when the branch is open for all of it. */
 export function outsideClinicHours(startsAt: string | Date, durationMin: number, hours: OpeningHours): string | undefined {

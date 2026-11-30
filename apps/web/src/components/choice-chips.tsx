@@ -7,7 +7,7 @@ export type Choice<T extends string> = { value: T; label: ReactNode; hint?: Reac
 
 /**
  * One answer from a few visible options, as chips that wrap. Nothing is chosen until the user picks
- * (value "" or undefined). Radix RadioGroup: one tab stop, arrow keys move and select.
+ * (value "" or undefined). Radix RadioGroup: one tab stop, arrow keys move and select (see onKeyDown).
  * Name it with aria-labelledby (FormField's `${id}-label`) or aria-label.
  */
 export function ChoiceChips<T extends string>({
@@ -31,7 +31,23 @@ export function ChoiceChips<T extends string>({
   "aria-describedby"?: string;
 }) {
   return (
-    <RadioGroup.Root value={value ?? ""} onValueChange={(v) => onChange(v as T)} className={cn("flex flex-wrap gap-2", className)} {...aria}>
+    <RadioGroup.Root
+      value={value ?? ""}
+      onValueChange={(v) => onChange(v as T)}
+      // Radix moves focus on an arrow key but here doesn't always check the focused option; a radio group should
+      // (WAI-ARIA radio pattern), or a keyboard user sends a choice they never made. So check it once focus has moved.
+      onKeyDown={(e) => {
+        if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+        const root = e.currentTarget;
+        // After Radix's own timer moves focus (it was registered first, while the item handled this key).
+        setTimeout(() => {
+          const focused = document.activeElement;
+          if (focused instanceof HTMLButtonElement && root.contains(focused) && focused.value && focused.value !== value) onChange(focused.value as T);
+        });
+      }}
+      className={cn("flex flex-wrap gap-2", className)}
+      {...aria}
+    >
       {options.map((o) => (
         <RadioGroup.Item
           key={o.value}

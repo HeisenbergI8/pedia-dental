@@ -106,13 +106,19 @@ async function addBranch(page: Page, b: NewBranch) {
   await dialog.getByLabel("Branch name").fill(b.name);
   await dialog.getByLabel("Address").fill(b.address);
   await dialog.getByLabel("Phone").fill(b.phone);
-  if (b.opens) await dialog.getByLabel("Opens").fill(b.opens);
-  if (b.closes) await dialog.getByLabel("Closes").fill(b.closes);
+  if (b.opens) await chooseTime(page, dialog, "Opens", b.opens);
+  if (b.closes) await chooseTime(page, dialog, "Closes", b.closes);
   await dialog.getByRole("button", { name: "Add branch" }).click();
   return dialog;
 }
 
-const BACOOR: NewBranch = { name: "Bacoor", address: "88 Molino Road, Bacoor, Cavite", phone: "(046) 434 9900", opens: "09:00", closes: "18:00" };
+/** Picks a time ("9:00 AM") from the branch form's Opens or Closes list. */
+async function chooseTime(page: Page, dialog: Locator, label: "Opens" | "Closes", time: string) {
+  await dialog.getByLabel(label).click();
+  await page.getByRole("option", { name: time, exact: true }).click();
+}
+
+const BACOOR: NewBranch = { name: "Bacoor", address: "88 Molino Road, Bacoor, Cavite", phone: "(046) 434 9900", opens: "9:00 AM", closes: "6:00 PM" };
 
 /** A tiny valid PNG (1×1), as a file a person would pick. */
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -306,8 +312,9 @@ test.describe("happy paths", () => {
     const dialog = page.getByRole("dialog", { name: "Edit Dasmariñas" });
     await expect(dialog.getByLabel("Branch name")).toHaveValue("Dasmariñas");
     await dialog.getByLabel("Phone").fill("0917 555 0123");
-    await dialog.getByLabel("Closes").fill("19:30");
-    await dialog.getByRole("checkbox", { name: "Sat" }).check();
+    await chooseTime(page, dialog, "Closes", "7:30 PM");
+    await dialog.getByRole("button", { name: "Saturday" }).click(); // tapped off: closed on Saturdays
+    await expect(dialog.getByText("Open Monday to Friday, 9:00 AM to 7:30 PM. Closed Saturday, Sunday.")).toBeVisible();
     await dialog.getByRole("button", { name: "Save branch" }).click();
     await expect(toast(page, "Dasmariñas saved")).toBeVisible();
     await expect(branchRow(page, "Dasmariñas")).toContainText("0917 555 0123");
@@ -545,7 +552,7 @@ test.describe("happy paths", () => {
     expect(file.suggestedFilename()).toMatch(/\.pdf$/i);
   });
 
-  test("Primolar's Terms, Privacy Policy and Data Processing Agreement open as final documents, with no placeholders", async ({ page, context }) => {
+  test("Primolar's Terms, Privacy Policy and Data Processing Agreement open as final documents, with no placeholders", async ({ page }) => {
     await page.goto("/login");
     await page.getByRole("navigation", { name: "Privacy and terms" }).getByRole("link", { name: "Terms" }).click();
     await expect(page).toHaveURL(/\/legal\/terms/);
@@ -558,13 +565,10 @@ test.describe("happy paths", () => {
     await expect(page.getByText("John Ross Rivera, Primolar's Data Protection Officer: privacy@primolar.ph.")).toBeVisible();
     await expect(page.getByText(/pending legal review|to be confirmed by counsel/i)).toHaveCount(0);
 
-    // The DPA is linked from the Get started form's agreement
-    await page.goto("/get-started");
-    const popup = context.waitForEvent("page");
-    await page.getByRole("link", { name: "Data Processing Agreement" }).click();
-    const dpa = await popup;
-    await expect(dpa.getByRole("heading", { level: 1, name: "Data Processing Agreement" })).toBeVisible();
-    await expect(dpa.getByText(/pending legal review|to be confirmed by counsel/i)).toHaveCount(0);
+    // The DPA, linked from the Get started form's last step (signup.spec opens it from there).
+    await page.goto("/legal/dpa");
+    await expect(page.getByRole("heading", { level: 1, name: "Data Processing Agreement" })).toBeVisible();
+    await expect(page.getByText(/pending legal review|to be confirmed by counsel/i)).toHaveCount(0);
   });
 });
 
@@ -721,8 +725,8 @@ test.describe("failed paths", () => {
     await dialog.getByLabel("Branch name").fill("Silang");
     await dialog.getByLabel("Address").fill("1 J.P. Rizal St, Silang");
     await dialog.getByLabel("Phone").fill("(046) 123 4567");
-    await dialog.getByLabel("Opens").fill("17:00");
-    await dialog.getByLabel("Closes").fill("08:00");
+    await chooseTime(page, dialog, "Opens", "5:00 PM");
+    await chooseTime(page, dialog, "Closes", "8:00 AM");
     await dialog.getByRole("button", { name: "Add branch" }).click();
     await expect(dialog.getByText("Closing time must be after opening time")).toBeVisible();
 
@@ -1017,7 +1021,7 @@ test.describe("edge cases", () => {
   test("a branch with a Filipino name and a 24-hour day is saved", async ({ page }) => {
     await signInAsOwner(page);
     await openSettings(page, "Branches");
-    await addBranch(page, { name: "Parañaque – Sto. Niño", address: "5 Doña Soledad Ave, Parañaque", phone: "+63 2 8123 4567", opens: "00:00", closes: "23:45" });
+    await addBranch(page, { name: "Parañaque – Sto. Niño", address: "5 Doña Soledad Ave, Parañaque", phone: "+63 2 8123 4567", opens: "12:00 AM", closes: "11:45 PM" });
     await expect(toast(page, "Parañaque – Sto. Niño added")).toBeVisible();
     await expect(branchRow(page, "Parañaque – Sto. Niño")).toContainText("12:00 AM–11:45 PM");
   });

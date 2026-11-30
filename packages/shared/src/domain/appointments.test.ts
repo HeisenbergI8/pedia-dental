@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookableStart, canTransition, countByDay, findConflict, findFreeSlot, findFreeSlots, isClosedDay, nextOpenStart, outsideClinicHours } from "./appointments";
+import { bookableStart, canTransition, countByDay, findConflict, findFreeSlot, findFreeSlots, isClosedDay, nextOpenStart, openingHoursSummary, outsideClinicHours } from "./appointments";
 import { DEFAULT_OPENING_HOURS as H } from "./tenancy";
 
 const at = (time: string, extra: Partial<Parameters<typeof findConflict>[0]> = {}) => ({
@@ -138,5 +138,18 @@ describe("findFreeSlots", () => {
   it("uses the next chair when the first is taken by another dentist", () => {
     const [first] = findFreeSlots({ from: monday9, durationMin: 30, dentistId: "d1", chairIds: ["c1", "c2"], hours: H }, [booked(9, 0, "c1", "d2")], 1);
     expect(first).toEqual({ startsAt: monday9, chairId: "c2" });
+  });
+});
+
+describe("openingHoursSummary", () => {
+  it("reads a run of days as a range and names the closed ones", () => {
+    expect(openingHoursSummary(H)).toBe("Open Monday to Saturday, 8:00 AM to 6:00 PM. Closed Sunday.");
+  });
+  it("lists days that are not in a row, and says every day when nothing is closed", () => {
+    expect(openingHoursSummary({ ...H, closedWeekdays: [0, 3, 6] })).toBe("Open Monday, Tuesday, Thursday, Friday, 8:00 AM to 6:00 PM. Closed Wednesday, Saturday, Sunday.");
+    expect(openingHoursSummary({ opensAt: 9 * 60 + 30, closesAt: 17 * 60, closedWeekdays: [] })).toBe("Open every day, 9:30 AM to 5:00 PM.");
+  });
+  it("has nothing to say when the branch opens on no day", () => {
+    expect(openingHoursSummary({ ...H, closedWeekdays: [0, 1, 2, 3, 4, 5, 6] })).toBeUndefined();
   });
 });

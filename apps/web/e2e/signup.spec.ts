@@ -46,28 +46,68 @@ const clinic = (over: Partial<Clinic> = {}): Clinic => {
   };
 };
 
-// ---------- helpers: the public form ----------
+// ---------- helpers: the public form, one step at a time ----------
 
+type Step = "Your clinic" | "Plan" | "First branch" | "Owner" | "Your clinic's look" | "Check and send";
+
+const form = (page: Page) => page.locator("main form").first();
 const sendButton = (page: Page) => page.getByRole("button", { name: /^(Send sign-up|Sending)$/ });
+const nextButton = (page: Page) => form(page).getByRole("button", { name: /^(Next: .+|Save and back to step 6)$/ });
+const backButton = (page: Page) => form(page).getByRole("button", { name: "Back", exact: true });
+const stepHeading = (page: Page, step: Step) => page.getByRole("heading", { level: 2, name: step, exact: true });
 const terms = (page: Page) => page.getByRole("checkbox", { name: /I'm authorised to act for this clinic/ });
-const field = (page: Page, label: string) => page.locator("main form").first().getByLabel(label, { exact: true });
+const field = (page: Page, label: string) => form(page).getByLabel(label, { exact: true });
 const colourBox = (page: Page) => page.getByRole("textbox", { name: "Brand colour", exact: true });
+const changeLink = (page: Page, step: Step) => form(page).getByRole("button", { name: `Change ${step}`, exact: true });
 
 async function openGetStarted(page: Page) {
   await page.goto("/get-started");
   await expect(page.getByRole("heading", { level: 1, name: "Get started with Primolar" })).toBeVisible();
-  await expect(sendButton(page)).toBeVisible(); // the prices have loaded, so the form is on screen
+  await expect(nextButton(page)).toBeVisible(); // the prices have loaded, so the form is on screen
+  await expect(stepHeading(page, "Your clinic")).toBeVisible();
 }
 
-async function fillClinic(page: Page, c: Clinic) {
+/** Presses the step's main button and waits for the step it leads to. */
+async function next(page: Page, to: Step) {
+  await nextButton(page).click();
+  await expect(stepHeading(page, to)).toBeVisible();
+}
+
+async function fillClinicStep(page: Page, c: Clinic) {
   await field(page, "Clinic name").fill(c.name);
   await field(page, "Contact email").fill(c.contactEmail);
   await field(page, "TIN").fill(c.tin);
+}
+async function fillBranchStep(page: Page, c: Clinic) {
   await field(page, "Branch name").fill(c.branch);
   await field(page, "Address").fill(c.address);
   await field(page, "Phone").fill(c.phone);
+}
+async function fillOwnerStep(page: Page, c: Clinic) {
   await field(page, "Full name").fill(c.owner);
   await field(page, "Email").fill(c.ownerEmail);
+}
+
+type Choices = { plan?: "Starter" | "Clinic" | "Pro"; owner?: (page: Page) => Promise<void>; look?: (page: Page) => Promise<void> };
+
+/** Steps 1 to 4, stopping on Your clinic's look, choosing a plan on the way. */
+async function toLookStep(page: Page, c: Clinic, choices: Choices = {}) {
+  await fillClinicStep(page, c);
+  await next(page, "Plan");
+  if (choices.plan) await plan(page, choices.plan).click();
+  await next(page, "First branch");
+  await fillBranchStep(page, c);
+  await next(page, "Owner");
+  await fillOwnerStep(page, c);
+  await choices.owner?.(page);
+  await next(page, "Your clinic's look");
+}
+
+/** Every step, ending on Check and send. */
+async function fillClinic(page: Page, c: Clinic, choices: Choices = {}) {
+  await toLookStep(page, c, choices);
+  await choices.look?.(page);
+  await next(page, "Check and send");
 }
 
 const plan = (page: Page, name: "Starter" | "Clinic" | "Pro") => page.getByRole("radio", { name: new RegExp(`^${name}`) });
@@ -85,6 +125,12 @@ const chooseLogo = (page: Page, file = png("logo.png")) => chooseFiles(page, /^L
 async function chooseFont(page: Page, font: string) {
   await page.getByRole("combobox", { name: "Heading font" }).click();
   await page.getByRole("option", { name: font, exact: true }).click();
+}
+
+/** Picks a time from the Opens or Closes list. */
+async function chooseTime(page: Page, label: "Opens" | "Closes", time: string) {
+  await field(page, label).click();
+  await page.getByRole("option", { name: time, exact: true }).click();
 }
 
 async function submitSignup(page: Page) {
@@ -197,14 +243,18 @@ test.describe("happy paths", () => {
   test("a new clinic signs up with its own look, Primolar approves it, and the Owner signs in to that look", async ({ page }) => {
     const c = clinic();
     await openGetStarted(page);
-    await fillClinic(page, c);
-    await plan(page, "Clinic").click();
-    await look(page, "Use my own").click();
-    await chooseLogo(page);
-    await expect(page.getByRole("img", { name: "logo.png" })).toBeVisible();
-    await colourBox(page).fill("#7b2d8e");
-    await expect(page.getByLabel("Preview")).toBeVisible();
-    await chooseFont(page, "Poppins");
+    await fillClinic(page, c, {
+      plan: "Clinic",
+      look: async (page) => {
+        await look(page, "Use my own").click();
+        await chooseLogo(page);
+        await expect(page.getByRole("img", { name: "logo.png" })).toBeVisible();
+        await colourBox(page).fill("#7b2d8e");
+        await expect(page.getByLabel("Preview")).toBeVisible();
+        await chooseFont(page, "Poppins");
+      },
+    });
+    await expect(form(page).getByText("Use my own · logo.png")).toBeVisible();
     await submitSignup(page);
 
     await expect(page.getByRole("heading", { level: 1, name: `Thank you. ${c.name} is signed up` })).toBeVisible();
@@ -243,9 +293,10 @@ test.describe("happy paths", () => {
   test("a clinic that picks the default look is approved and its Owner sees the clinic's name where a logo goes", async ({ page }) => {
     const c = clinic({ owner: "Jose Rizal Mercado", ownerEmail: `jose.${uniq().toLowerCase()}@masaya.ph` });
     await openGetStarted(page);
-    await fillClinic(page, c);
-    await page.getByRole("checkbox", { name: "The Owner also treats patients (a dentist)" }).uncheck();
-    await expect(look(page, "Use the default look")).toBeChecked();
+    await fillClinic(page, c, {
+      owner: (page) => page.getByRole("checkbox", { name: "The Owner also treats patients (a dentist)" }).uncheck(),
+      look: (page) => expect(look(page, "Use the default look")).toBeChecked(),
+    });
     await submitSignup(page);
     await expect(page.getByText(`${c.name} · Starter plan · Use the default look`)).toBeVisible();
 
@@ -264,13 +315,16 @@ test.describe("happy paths", () => {
   test("a clinic asks Primolar to design its look, with a brief and reference images, and pays the design fee", async ({ page }) => {
     const c = clinic();
     await openGetStarted(page);
-    await fillClinic(page, c);
-    await plan(page, "Clinic").click(); // Pro includes the design, so the fee is shown on Clinic
-    await look(page, "Design it for me").click();
-    await field(page, "Your brief").fill("Masaya at payapa: mint green and sunny yellow, walang pula. Para sa mga batang takot sa dentista.");
-    await chooseFiles(page, /^Looks you like/, [png("ref-1.png"), png("ref-2.png")]);
-    await expect(page.getByRole("img", { name: "ref-1.png" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "ref-2.png" })).toBeVisible();
+    await fillClinic(page, c, {
+      plan: "Clinic", // Pro includes the design, so the fee is shown on Clinic
+      look: async (page) => {
+        await look(page, "Design it for me").click();
+        await field(page, "Your brief").fill("Masaya at payapa: mint green and sunny yellow, walang pula. Para sa mga batang takot sa dentista.");
+        await chooseFiles(page, /^Looks you like/, [png("ref-1.png"), png("ref-2.png")]);
+        await expect(page.getByRole("img", { name: "ref-1.png" })).toBeVisible();
+        await expect(page.getByRole("img", { name: "ref-2.png" })).toBeVisible();
+      },
+    });
     await expect(amountRow(page, "Design it for me")).toHaveText(/7,500/);
     await expect(amountRow(page, "Total")).toHaveText(/42,499/);
     await expect(page.getByText(/the setup fee and your first month, and the design/)).toBeVisible();
@@ -286,26 +340,51 @@ test.describe("happy paths", () => {
 
   test("the amount due follows the plan and look the clinic picks, VAT included", async ({ page }) => {
     await openGetStarted(page);
+    await fillClinicStep(page, clinic());
+    await next(page, "Plan");
     await expect(plan(page, "Starter")).toBeChecked();
+    await expect(page.getByText(/Due when you sign up: .*20,000\.00, the setup fee and your first month\./)).toBeVisible();
+    await plan(page, "Clinic").click();
+    await expect(page.getByText(/Due when you sign up: .*34,999\.00/)).toBeVisible();
+    await plan(page, "Starter").click();
+
+    const c = clinic();
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
     await expect(amountRow(page, "Setup fee")).toHaveText(/5,000/);
     await expect(amountRow(page, "First month")).toHaveText(/15,000/);
     await expect(amountRow(page, "Total")).toHaveText(/20,000/);
     await expect(amountDue(page)).toContainText(/Includes VAT \(12%\) of .*2,142\.86/);
 
+    await changeLink(page, "Plan").click();
     await plan(page, "Clinic").click();
+    await next(page, "Check and send");
     await expect(amountRow(page, "Total")).toHaveText(/34,999/);
     await expect(amountDue(page)).toContainText(/3,749\.89/);
+
+    await changeLink(page, "Your clinic's look").click();
     await look(page, "Design it for me").click();
+    await field(page, "Your brief").fill("Mint and yellow");
+    await next(page, "Check and send");
     await expect(amountRow(page, "Design it for me")).toHaveText(/7,500/);
     await expect(amountRow(page, "Total")).toHaveText(/42,499/);
 
     // Pro includes the design: no add-on row, and the total is the same with or without it.
+    await changeLink(page, "Plan").click();
     await plan(page, "Pro").click();
-    await expect(page.getByText("Primolar designs your logo, colour and font: included on the Pro plan")).toBeVisible();
+    await next(page, "Check and send");
     await expect(amountRow(page, "Design it for me")).toHaveCount(0);
     await expect(amountRow(page, "Total")).toHaveText(/64,999/);
     await expect(amountDue(page)).toContainText(/6,964\.18/);
+    await changeLink(page, "Your clinic's look").click();
+    await expect(page.getByText("Primolar designs your logo, colour and font: included on the Pro plan")).toBeVisible();
     await look(page, "Use my own").click();
+    await chooseLogo(page);
+    await next(page, "Check and send");
     await expect(amountRow(page, "Design it for me")).toHaveCount(0);
     await expect(amountRow(page, "Total")).toHaveText(/64,999/);
   });
@@ -376,22 +455,132 @@ test.describe("happy paths", () => {
 
 // =====================================================================================================
 
-test.describe("failed paths", () => {
-  test("sending an empty form says what each required field needs and sends nothing", async ({ page }) => {
+test.describe("steps", () => {
+  test("each step shows where the clinic is, and Back keeps every answer", async ({ page }) => {
+    const c = clinic();
     await openGetStarted(page);
-    await sendButton(page).click();
+    await expect(page.getByText("Step 1 of 6")).toBeVisible();
+    await expect(backButton(page)).toHaveCount(0);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await expect(page.getByText("Step 2 of 6")).toBeVisible();
+    await expect(stepHeading(page, "Plan")).toBeFocused(); // a screen reader hears the new step
+    await plan(page, "Pro").click();
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+
+    await backButton(page).click();
+    await expect(stepHeading(page, "Plan")).toBeVisible();
+    await expect(plan(page, "Pro")).toBeChecked();
+    await backButton(page).click();
+    await expect(field(page, "Clinic name")).toHaveValue(c.name);
+    await expect(field(page, "TIN")).toHaveValue("123-456-789");
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await expect(field(page, "Address")).toHaveValue(c.address);
+  });
+
+  test("Next checks only the step on screen and stays there until it is right", async ({ page }) => {
+    await openGetStarted(page);
+    await nextButton(page).click();
     await expectFieldError(page, "Clinic name", "Enter the clinic's name");
     await expectFieldError(page, "Contact email", "Enter the clinic's email address, like hello@clinic.ph");
     await expectFieldError(page, "TIN", "Enter the TIN like 123-456-789");
+    await expect(field(page, "Clinic name")).toBeFocused();
+    await expect(stepHeading(page, "Your clinic")).toBeVisible();
+
+    const c = clinic();
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await nextButton(page).click();
     await expectFieldError(page, "Branch name", "Enter the branch name");
     await expectFieldError(page, "Address", "Enter the branch address");
     await expectFieldError(page, "Phone", "Enter the branch phone number");
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await nextButton(page).click();
     await expectFieldError(page, "Full name", "Enter their full name");
     await expectFieldError(page, "Email", "Enter their email address, like name@example.com");
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
+    await sendButton(page).click();
     await expect(page.getByText("Tick the box to accept the Terms of Service and the Data Processing Agreement")).toBeVisible();
     await expect(page).toHaveURL(/\/get-started$/);
   });
 
+  test("Check and send shows every answer, and Change goes to that step and straight back", async ({ page }) => {
+    const c = clinic();
+    await openGetStarted(page);
+    await fillClinic(page, c, { plan: "Clinic" });
+    await expect(page.getByText("Step 6 of 6")).toBeVisible();
+    const review = form(page);
+    await expect(review.getByText(c.name)).toBeVisible();
+    await expect(review.getByText(`${c.contactEmail} · TIN 123-456-789`)).toBeVisible();
+    await expect(review.getByText("Clinic plan")).toBeVisible();
+    await expect(review.getByText("Open Monday to Saturday, 8:00 AM to 6:00 PM. Closed Sunday.")).toBeVisible();
+    await expect(review.getByText(`${c.ownerEmail} · also treats patients`)).toBeVisible();
+    await expect(review.getByText("Use the default look")).toBeVisible();
+
+    // Fix the clinic's name on step 1: one press returns to step 6, not through every step.
+    await changeLink(page, "Your clinic").click();
+    await expect(stepHeading(page, "Your clinic")).toBeVisible();
+    await expect(nextButton(page)).toHaveText("Save and back to step 6");
+    await field(page, "Clinic name").fill(`${c.name} QC`);
+    await next(page, "Check and send");
+    await expect(review.getByText(`${c.name} QC`)).toBeVisible();
+
+    // Back from step 6 to step 2, then one press returns again.
+    await backButton(page).click();
+    await backButton(page).click();
+    await backButton(page).click();
+    await backButton(page).click();
+    await expect(stepHeading(page, "Plan")).toBeVisible();
+    await next(page, "Check and send");
+
+    // A change that isn't right yet stays on its step.
+    await changeLink(page, "Owner").click();
+    await field(page, "Email").fill("not an email");
+    await nextButton(page).click();
+    await expectFieldError(page, "Email", "Enter their email address, like name@example.com");
+    await field(page, "Email").fill(c.ownerEmail);
+    await next(page, "Check and send");
+    await submitSignup(page);
+    await expect(page.getByText(`${c.name} QC · Clinic plan · Use the default look`)).toBeVisible();
+  });
+
+  test("the opening hours are the days open, tapped on or off, and one time range read back in words", async ({ page }) => {
+    const c = clinic();
+    await openGetStarted(page);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    const days = form(page).getByRole("group", { name: "Open on" });
+    await expect(days.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "false");
+    await expect(days.getByRole("button", { name: "Monday" })).toHaveAttribute("aria-pressed", "true");
+    await expect(form(page).getByText("Open Monday to Saturday, 8:00 AM to 6:00 PM. Closed Sunday.")).toBeVisible();
+
+    await days.getByRole("button", { name: "Saturday" }).click();
+    await days.getByRole("button", { name: "Sunday" }).click();
+    await expect(days.getByRole("button", { name: "Saturday" })).toHaveAttribute("aria-pressed", "false");
+    await chooseTime(page, "Opens", "9:30 AM");
+    await chooseTime(page, "Closes", "5:00 PM");
+    await expect(form(page).getByText("Open Monday, Tuesday, Wednesday, Thursday, Friday, Sunday, 9:30 AM to 5:00 PM. Closed Saturday.")).toBeVisible();
+
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
+    await expect(form(page).getByText(/Open Monday, .*Sunday, 9:30 AM to 5:00 PM\. Closed Saturday\./)).toBeVisible();
+    await submitSignup(page);
+  });
+});
+
+// =====================================================================================================
+
+test.describe("failed paths", () => {
   test("a clinic that doesn't accept the Terms and the DPA is refused", async ({ page }) => {
     await openGetStarted(page);
     await fillClinic(page, clinic());
@@ -402,31 +591,48 @@ test.describe("failed paths", () => {
   });
 
   test("badly typed emails are refused for the clinic and for the Owner", async ({ page }) => {
+    const c = clinic({ contactEmail: "hello@masaya", ownerEmail: "nina at masaya.ph" });
     await openGetStarted(page);
-    await fillClinic(page, clinic({ contactEmail: "hello@masaya", ownerEmail: "nina at masaya.ph" }));
-    await terms(page).check();
-    await sendButton(page).click();
+    await fillClinicStep(page, c);
+    await nextButton(page).click();
     await expectFieldError(page, "Contact email", "Enter the clinic's email address, like hello@clinic.ph");
+    await field(page, "Contact email").fill(clinic().contactEmail);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await fillOwnerStep(page, c);
+    await nextButton(page).click();
     await expectFieldError(page, "Email", "Enter their email address, like name@example.com");
     await expect(page).toHaveURL(/\/get-started$/);
   });
 
   test("a TIN that is too short is refused with an example of the right shape", async ({ page }) => {
     await openGetStarted(page);
-    await fillClinic(page, clinic({ tin: "12345" }));
+    await fillClinicStep(page, clinic({ tin: "12345" }));
     await expect(field(page, "TIN")).toHaveValue("123-45");
-    await submitAttempt(page);
+    await nextButton(page).click();
     await expectFieldError(page, "TIN", "Enter the TIN like 123-456-789, with the branch code after it if there is one");
   });
 
   test("BUG: a branch phone that is not a phone number is refused", async ({ page }) => {
+    const c = clinic({ phone: "wala pa" });
     await openGetStarted(page);
-    await fillClinic(page, clinic({ phone: "wala pa" }));
-    await submitAttempt(page);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await nextButton(page).click();
     // A real user expects "wala pa" ("none yet") to be refused, as a guardian's phone is ("like 0917 123 4567").
+    const invalid = form(page).locator("[aria-invalid=true]").first();
+    await expect(invalid.or(stepHeading(page, "Owner"))).toBeVisible({ timeout: 15_000 });
+    if (await invalid.isVisible()) return;
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
+    await submitAttempt(page);
     const thanks = page.getByRole("heading", { level: 1, name: /^Thank you\./ });
-    const invalid = page.locator("main form [aria-invalid=true]").first();
-    await expect(thanks.or(invalid)).toBeVisible({ timeout: 15_000 });
+    await expect(thanks.or(form(page).locator("[aria-invalid=true]").first())).toBeVisible({ timeout: 15_000 });
     await expect(thanks, "the sign-up was sent with a phone of 'wala pa'").toHaveCount(0);
   });
 
@@ -451,20 +657,22 @@ test.describe("failed paths", () => {
     await fillClinic(page, clinic({ contactEmail: "HELLO@Ngiti.demo" }));
     await submitAttempt(page);
     await expect(page.getByRole("alert").filter({ hasText: SIGNUP_REFUSED })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: SIGNUP_REFUSED })).toBeFocused(); // keyboard users land on it
     await expect(page).toHaveURL(/\/get-started$/);
   });
 
   test("Use my own without a logo asks for one", async ({ page }) => {
     await openGetStarted(page);
-    await fillClinic(page, clinic());
+    await toLookStep(page, clinic());
     await look(page, "Use my own").click();
-    await submitAttempt(page);
+    await nextButton(page).click();
     await expect(page.getByText("Add your logo, or choose Use the default look")).toBeVisible();
-    await expect(page).toHaveURL(/\/get-started$/);
+    await expect(stepHeading(page, "Your clinic's look")).toBeVisible();
   });
 
   test("a logo that is not an image, or is over 1 MB, is refused before sending", async ({ page }) => {
     await openGetStarted(page);
+    await toLookStep(page, clinic());
     await look(page, "Use my own").click();
     await chooseLogo(page, { name: "logo.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 not a logo") });
     await expect(page.getByText("Choose a PNG, JPG or SVG file")).toBeVisible();
@@ -476,26 +684,26 @@ test.describe("failed paths", () => {
   });
 
   test("a brand colour too light for text is refused, and the suggested darker one fixes it", async ({ page }) => {
-    const c = clinic();
     await openGetStarted(page);
-    await fillClinic(page, c);
+    await toLookStep(page, clinic());
     await look(page, "Use my own").click();
     await chooseLogo(page);
     await colourBox(page).fill("#ffe066");
     const alert = page.getByRole("alert").filter({ hasText: "too light for text and buttons" });
     await expect(alert).toBeVisible();
-    await submitAttempt(page);
-    await expect(page).toHaveURL(/\/get-started$/);
+    await nextButton(page).click();
+    await expect(stepHeading(page, "Your clinic's look")).toBeVisible();
 
     await alert.getByRole("button", { name: /^Use #[0-9a-f]{6}$/ }).click();
     await expect(alert).toBeHidden();
     await expect(page.getByLabel("Preview")).toBeVisible();
-    await sendButton(page).click();
-    await expect(page).toHaveURL(/\/get-started\/PRM-/, { timeout: 15_000 });
+    await next(page, "Check and send");
+    await submitSignup(page);
   });
 
   test("a brand colour that isn't a colour code says how to write one", async ({ page }) => {
     await openGetStarted(page);
+    await toLookStep(page, clinic());
     await look(page, "Use my own").click();
     await colourBox(page).fill("purple");
     await expect(page.getByRole("alert").filter({ hasText: "Enter a colour as # and six letters or digits" })).toBeVisible();
@@ -503,21 +711,41 @@ test.describe("failed paths", () => {
 
   test("Design it for me without a brief asks for one", async ({ page }) => {
     await openGetStarted(page);
-    await fillClinic(page, clinic());
+    await toLookStep(page, clinic());
     await look(page, "Design it for me").click();
     await field(page, "Your brief").fill("    ");
-    await submitAttempt(page);
+    await nextButton(page).click();
     await expectFieldError(page, "Your brief", "Tell us the feel you want, and any colours you like or don't");
   });
 
-  test("a branch that closes before it opens is refused", async ({ page }) => {
+  test("a branch open on no day is refused, with the message under the days", async ({ page }) => {
+    const c = clinic();
     await openGetStarted(page);
-    await fillClinic(page, clinic());
-    await field(page, "Opens").fill("17:00");
-    await field(page, "Closes").fill("09:00");
-    await submitAttempt(page);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) await form(page).getByRole("button", { name: day }).click();
+    await expect(form(page).getByText("Closed every day. Tap the days the branch is open.")).toBeVisible();
+    await nextButton(page).click();
+    await expect(form(page).getByText("Tap at least one day the branch is open")).toBeVisible();
+    await expect(form(page).getByRole("button", { name: "Monday" })).toBeFocused();
+    await form(page).getByRole("button", { name: "Monday" }).click();
+    await next(page, "Owner");
+  });
+
+  test("a branch that closes before it opens is refused", async ({ page }) => {
+    const c = clinic();
+    await openGetStarted(page);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await chooseTime(page, "Opens", "5:00 PM");
+    await chooseTime(page, "Closes", "9:00 AM");
+    await nextButton(page).click();
     await expectFieldError(page, "Closes", "Closing time must be after opening time");
-    await expect(page).toHaveURL(/\/get-started$/);
+    await expect(stepHeading(page, "First branch")).toBeVisible();
   });
 
   test("a reference that doesn't exist says so and offers a new sign-up", async ({ page }) => {
@@ -581,37 +809,48 @@ test.describe("edge cases", () => {
     await page.goForward();
     await expect(page.getByText(reference, { exact: true })).toBeVisible();
     await page.goBack();
-    await expect(sendButton(page)).toBeVisible();
+    await expect(nextButton(page)).toBeVisible();
     await fillClinic(page, c);
     await submitAttempt(page);
-    // #29: the same name and email as the waiting sign-up: the email's words, which tell the sender only what they typed.
+    // #29: the same name and email as the waiting sign-up: the email's words, on step 1 where the email is fixed.
+    await expect(stepHeading(page, "Your clinic")).toBeVisible();
     await expectFieldError(page, "Contact email", "That contact email already belongs to a clinic on Primolar or one waiting to join. Contact Primolar if it's yours.");
+    await expect(field(page, "Contact email")).toBeFocused();
   });
 
   test("reloading half-way through the form starts a clean form and sends nothing", async ({ page }) => {
     const c = clinic();
     await openGetStarted(page);
-    await field(page, "Clinic name").fill(c.name);
-    await field(page, "Contact email").fill(c.contactEmail);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
     await plan(page, "Pro").click();
     await page.reload();
-    await expect(sendButton(page)).toBeVisible();
+    await expect(stepHeading(page, "Your clinic")).toBeVisible();
     await expect(field(page, "Clinic name")).toHaveValue("");
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
     await expect(plan(page, "Starter")).toBeChecked();
     // Nothing reached Primolar, so the same name can still be sent.
-    await fillClinic(page, c);
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
     await submitSignup(page);
   });
 
   test("switching the look starts that choice afresh, and the logo already chosen stays", async ({ page }) => {
     await openGetStarted(page);
+    await toLookStep(page, clinic());
+    await expect(look(page, "Use the default look")).toBeChecked();
     await look(page, "Use my own").click();
     await chooseLogo(page);
     await colourBox(page).fill("#1d6b4f");
     await look(page, "Design it for me").click();
     await field(page, "Your brief").fill("Sea greens");
     await look(page, "Use the default look").click();
-    await expect(page.getByText(/Your clinic starts in Primolar's colours/)).toBeVisible();
+    await expect(field(page, "Your brief")).toHaveCount(0);
     await look(page, "Design it for me").click();
     await expect(field(page, "Your brief")).toHaveValue("");
     await look(page, "Use my own").click();
@@ -647,18 +886,19 @@ test.describe("edge cases", () => {
 
   test("a brief of exactly 1,000 characters is accepted and one more is refused", async ({ page }) => {
     await openGetStarted(page);
-    await fillClinic(page, clinic());
+    await toLookStep(page, clinic());
     await look(page, "Design it for me").click();
     await field(page, "Your brief").fill("a".repeat(1001));
-    await submitAttempt(page);
+    await nextButton(page).click();
     await expectFieldError(page, "Your brief", "Keep the brief to 1,000 characters or fewer");
     await field(page, "Your brief").fill("a".repeat(1000));
-    await sendButton(page).click();
-    await expect(page).toHaveURL(/\/get-started\/PRM-/, { timeout: 15_000 });
+    await next(page, "Check and send");
+    await submitSignup(page);
   });
 
   test("a fourth reference image is not kept: up to 3 in all", async ({ page }) => {
     await openGetStarted(page);
+    await toLookStep(page, clinic());
     await look(page, "Design it for me").click();
     await chooseFiles(page, /^Looks you like/, [png("a.png"), png("b.png"), png("c.png"), png("d.png")]);
     await expect(page.getByText("Only the first 3 were kept: up to 3 in all")).toBeVisible();
@@ -681,14 +921,21 @@ test.describe("edge cases", () => {
     await page.keyboard.type(c.contactEmail);
     await page.keyboard.press("Tab");
     await page.keyboard.type(c.tin);
+    await page.keyboard.press("Enter"); // Enter in a field goes to the next step
+    await expect(stepHeading(page, "Plan")).toBeFocused();
     await page.keyboard.press("Tab"); // the plan hint's "Compare plans" link (opens /plans in a new tab)
     await expect(page.getByRole("link", { name: /Compare plans/ })).toBeFocused();
     await page.keyboard.press("Tab"); // the plan: one tab stop, arrows choose
     await expect(plan(page, "Starter")).toBeFocused();
-    await page.keyboard.press("ArrowRight"); // arrows move between plans (Radix radio group)...
+    await page.keyboard.press("ArrowRight"); // an arrow moves to the next plan and chooses it (WAI-ARIA radio group)
     await expect(plan(page, "Clinic")).toBeFocused();
-    await page.keyboard.press("Space"); // ...and Space picks the focused one, whether or not the arrow already did
     await expect(plan(page, "Clinic")).toBeChecked();
+    await expect(page.getByText(/Due when you sign up: .*34,999\.00/)).toBeVisible();
+    await page.keyboard.press("Tab"); // Back
+    await page.keyboard.press("Tab");
+    await expect(nextButton(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(stepHeading(page, "First branch")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(field(page, "Branch name")).toBeFocused();
     await page.keyboard.type(c.branch);
@@ -696,10 +943,17 @@ test.describe("edge cases", () => {
     await page.keyboard.type(c.address);
     await page.keyboard.press("Tab");
     await page.keyboard.type(c.phone);
-    await field(page, "Full name").focus(); // past the opening hours, which keep their defaults
+    await page.keyboard.press("Enter"); // the opening hours keep their defaults
+    await expect(stepHeading(page, "Owner")).toBeFocused();
+    await page.keyboard.press("Tab");
     await page.keyboard.type(c.owner);
     await page.keyboard.press("Tab");
     await page.keyboard.type(c.ownerEmail);
+    await page.keyboard.press("Enter");
+    await expect(stepHeading(page, "Your clinic's look")).toBeFocused();
+    await nextButton(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(stepHeading(page, "Check and send")).toBeFocused();
     await terms(page).focus();
     await page.keyboard.press("Space");
     await expect(terms(page)).toBeChecked();
@@ -710,15 +964,16 @@ test.describe("edge cases", () => {
   });
 
   test("the Terms and the DPA open from the form without losing what was typed", async ({ page, context }) => {
+    const c = clinic();
     await openGetStarted(page);
-    await field(page, "Clinic name").fill("Ngiti ng Bayan");
+    await fillClinic(page, c);
     const popup = context.waitForEvent("page");
     await page.getByRole("link", { name: "Terms of Service" }).click();
     const terms = await popup;
     await expect(terms).toHaveURL(/\/legal\/terms/);
     await expect(terms.getByRole("heading", { level: 1, name: "Terms of Service" })).toBeVisible();
     await terms.close();
-    await expect(field(page, "Clinic name")).toHaveValue("Ngiti ng Bayan");
+    await expect(form(page).getByText(c.name)).toBeVisible();
   });
 
   test("an approved sign-up can't be approved or paid twice", async ({ page }) => {

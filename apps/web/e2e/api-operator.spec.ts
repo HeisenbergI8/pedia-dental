@@ -52,14 +52,25 @@ test("a clinic signs up, sees the QR and its amount, and sends a receipt (decisi
   await expect(page.getByRole("heading", { level: 1, name: "Get started with Primolar" })).toBeVisible();
   const form = page.locator("main form").first();
   const fill = (label: string, value: string) => form.getByLabel(label, { exact: true }).fill(value);
+  // One step at a time: Your clinic, Plan, First branch, Owner, Your clinic's look, then Check and send.
+  const next = form.getByRole("button", { name: /^Next: / });
+  const toStep = async (title: string) => {
+    await next.click();
+    await expect(page.getByRole("heading", { level: 2, name: title, exact: true })).toBeVisible();
+  };
   await fill("Clinic name", CLINIC.name);
   await fill("Contact email", CLINIC.contactEmail);
   await fill("TIN", "123456789");
+  await toStep("Plan");
+  await toStep("First branch");
   await fill("Branch name", "Las Piñas");
   await fill("Address", "12 Alabang–Zapote Road, Las Piñas");
   await fill("Phone", "0917 123 4567");
+  await toStep("Owner");
   await fill("Full name", CLINIC.owner);
   await fill("Email", CLINIC.ownerEmail);
+  await toStep("Your clinic's look");
+  await toStep("Check and send");
   await page.getByRole("checkbox", { name: /I'm authorised to act for this clinic/ }).check();
   await viaApi(page, /^\/api\/signups$/, "POST", 201, () => page.getByRole("button", { name: "Send sign-up" }).click());
   await expect(page).toHaveURL(/\/get-started\/PRM-[A-Z0-9]{4}-[A-Z0-9]{4}$/);

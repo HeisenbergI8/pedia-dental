@@ -31,7 +31,8 @@ export function CheckField({ name, children }: { name: string; children: ReactNo
           )}
         />
         <Label htmlFor={id} className="font-normal leading-snug">
-          {children}
+          {/* One span, so a sentence with links wraps as text instead of splitting into the label's flex items. */}
+          <span>{children}</span>
         </Label>
       </div>
       {message && (

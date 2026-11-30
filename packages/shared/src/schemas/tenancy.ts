@@ -16,7 +16,8 @@ export const OpeningHours = z
     closesAt: z.number().int().min(0).max(24 * 60),
     closedWeekdays: z.array(z.number().int().min(0).max(6)),
   })
-  .refine((h) => h.opensAt < h.closesAt, { message: "Closing time must be after opening time", path: ["closesAt"] });
+  .refine((h) => h.opensAt < h.closesAt, { message: "Closing time must be after opening time", path: ["closesAt"] })
+  .refine((h) => new Set(h.closedWeekdays).size < 7, { message: "Tap at least one day the branch is open", path: ["closedWeekdays"] });
 export type OpeningHours = z.infer<typeof OpeningHours>;
 
 /** One colour as #rrggbb, stored lowercase. Whether it may be the brand colour is `brandColorProblem` (domain/branding). */
