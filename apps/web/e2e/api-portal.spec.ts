@@ -67,7 +67,8 @@ test("front desk invites a guardian from the child's Overview, and the status sh
 
   await viaApi(page, /^\/api\/patients\/[^/]+\/portal-access$/, "GET", 200, () => page.goto(`/patients/${childId}`));
   await expect(page.getByText("Portal: not invited")).toBeVisible();
-  await viaApi(page, /\/portal-invite$/, "POST", 200, () => page.getByRole("button", { name: "Invite to portal" }).click());
+  await page.getByRole("button", { name: "Invite to portal" }).click();
+  await viaApi(page, /\/portal-invite$/, "POST", 200, () => page.getByRole("button", { name: /Text the link/ }).click());
   await expect(page.getByText(`Invite sent to ${MOBILE.slice(0, 4)} ••• ${MOBILE.slice(-4)}`)).toBeVisible();
   await expect(page.getByText(/^Portal: invited on /)).toBeVisible();
   await expect(page.getByRole("button", { name: "Resend invite" })).toBeVisible();

@@ -81,8 +81,8 @@ export const ACCOUNT_TEXT_LIMITS = {
 /** The 429 staff see past an invite limit, in plain words. */
 export const inviteLimitMessage = (scope: "guardian" | "clinic", guardianName?: string) =>
   scope === "guardian"
-    ? `${guardianName ?? "This parent"} has been sent ${ACCOUNT_TEXT_LIMITS.invitesPerGuardian} portal invites in the last day. Try again tomorrow.`
-    : `Your clinic has sent ${ACCOUNT_TEXT_LIMITS.invitesPerClinic} portal invites in the last day. Try again tomorrow.`;
+    ? `${guardianName ?? "This parent"} has had ${ACCOUNT_TEXT_LIMITS.invitesPerGuardian} portal invites (texted or QR) in the last day. Try again tomorrow.`
+    : `Your clinic has made ${ACCOUNT_TEXT_LIMITS.invitesPerClinic} portal invites (texted or QR) in the last day. Try again tomorrow.`;
 
 /** Which invite limit one more invite would pass, given the last day's counts; undefined when it may go. */
 export function inviteLimitReached(sentToGuardian: number, sentByClinic: number): "guardian" | "clinic" | undefined {

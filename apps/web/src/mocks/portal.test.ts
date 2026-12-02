@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, Session, IDEMPOTENCY_HEADER,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, Session, IDEMPOTENCY_HEADER,
   inviteLimitMessage, numberChangedText, type RegisterPatientInput,
 } from "@pedia/shared";
 import { DEMO_PASSWORD } from "@pedia/seed";
@@ -40,6 +40,7 @@ async function family(name: string, phone: string, reminders = true) {
 }
 const access = (id: string) => api(`/patients/${id}/portal-access`, z.array(PortalAccess));
 const invite = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalAccess, post());
+const inviteQr = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalInvite, post({ delivery: "qr" }));
 /** Obviously fake test passwords (8+ characters, the staff rule). */
 const pw = (n: number) => `fake-pw-${n}-EXAMPLE`;
 const tokenOf = async (name: string) => (await api("/auth/demo-texts", DemoTexts)).texts.find((t) => t.name === name)!.link.split("#t=")[1]!;
@@ -66,6 +67,27 @@ describe("portal invitations (B11)", () => {
     const [text] = await api(`/messages?patientId=${kid.id}`, z.array(Message));
     expect(text).toMatchObject({ kind: "portal_invite", to: "09170000002", status: "queued" });
     expect(text!.body).toContain("[link]");
+  });
+
+  it("shows a QR invite's link once and texts nothing; the link works and a later text invite stops it (2026-12-02)", async () => {
+    const kid = await family("Qi", "09170000097");
+    const shown = await inviteQr(kid.id, "g_m_Qi");
+    expect(shown).toMatchObject({ state: "invited" });
+    expect(shown.link).toContain("/set-password#t=");
+    expect(await api(`/messages?patientId=${kid.id}`, z.array(Message))).toEqual([]);
+    const token = shown.link!.split("#t=")[1]!;
+    expect(await api("/auth/password-link", PasswordLink, post({ token }))).toMatchObject({ purpose: "invite", name: "Rosa Qi" });
+    await invite(kid.id, "g_m_Qi");
+    await expect(api("/auth/password-link", PasswordLink, post({ token }))).rejects.toThrow(/expired or was already used/);
+    expect((await access(kid.id))[0]).not.toHaveProperty("link");
+  });
+
+  it("refuses an unknown delivery with a 400 and changes nothing", async () => {
+    const kid = await family("Qx", "09170000098");
+    const raw = (body: string) => api(`/patients/${kid.id}/guardians/g_m_Qx/portal-invite`, PortalInvite, { ...post(), body });
+    for (const body of [JSON.stringify({ delivery: "email" }), "null", "{bad"]) await expect(raw(body)).rejects.toMatchObject({ status: 400 });
+    expect((await access(kid.id))[0]).toMatchObject({ state: "not_invited" });
+    expect(await api(`/messages?patientId=${kid.id}`, z.array(Message))).toEqual([]);
   });
 
   it("cancels the older link and text on a resend (decision 5)", async () => {

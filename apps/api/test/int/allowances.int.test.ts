@@ -190,6 +190,11 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
       const res = await invite();
       expect([res.status, res.text]).toEqual([409, inviteTextsUsedUpMessage(DEC)]);
       expect(await inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }))).toBe(before);
+      // A QR invite sends no text, so it still works with the month used up, and counts nothing (2026-12-02).
+      const qr = await http().post(`/api/patients/${kid.id}/guardians/${g.id}/portal-invite`).set("Cookie", await owner()).send({ delivery: "qr" });
+      expect(qr.status).toBe(200);
+      expect(qr.body.link).toMatch(/\/set-password#t=[\w-]{32}$/);
+      expect(await inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }))).toBe(before);
       await prisma.textTopUp.create({
         data: { clinicId: NGITI, month: DEC, packs: 1, parts: 100, invoiceNo: "PRM-INV-09996", method: "gcash", paidOn: new Date(`${DEC}-01T00:00:00Z`), amount: 15_000, recordedAt: clock.now() },
       });

@@ -1,7 +1,8 @@
-import { Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
-import type { PortalAccess } from "@pedia/shared";
+import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { PortalInviteInput, type PortalAccess, type PortalInvite } from "@pedia/shared";
 import type { Request } from "express";
 import { identityOf } from "../auth/access.guard";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { viewerOf } from "../patients/patient.views";
 import { PortalService } from "./portal.service";
 
@@ -17,8 +18,13 @@ export class PortalAccessController {
 
   @Post("guardians/:guardianId/portal-invite")
   @HttpCode(200)
-  invite(@Req() req: Request, @Param("id") id: string, @Param("guardianId") guardianId: string): Promise<PortalAccess> {
-    return this.portal.invite(viewerOf(identityOf(req)!), id, guardianId);
+  invite(
+    @Req() req: Request,
+    @Param("id") id: string,
+    @Param("guardianId") guardianId: string,
+    @Body(new ZodValidationPipe(PortalInviteInput)) input: PortalInviteInput,
+  ): Promise<PortalInvite> {
+    return this.portal.invite(viewerOf(identityOf(req)!), id, guardianId, input.delivery);
   }
 
   @Post("guardians/:guardianId/portal-off")

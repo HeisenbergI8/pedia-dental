@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, RESET_TEXTS_PER_HOUR, SetPasswordInput,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_TEXTS_PER_HOUR, SetPasswordInput,
   accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber,
   smsSegments, textAllowance, uncountedKinds,
   type Guardian, type PortalAccess, type PortalAccount, type PortalLinkRecord, type Session,
@@ -100,10 +100,12 @@ function portalAccessOf(g: Guardian): PortalAccess {
 }
 
 /** A new link of this purpose; the older live ones are cancelled (decision 5: a resend cancels the older link). */
-function newLink(a: PortalAccount, purpose: PortalLinkRecord["purpose"]): void {
+function newLink(a: PortalAccount, purpose: PortalLinkRecord["purpose"]): PortalLinkRecord {
   const at = new Date();
   for (const l of a.links) if (l.purpose === purpose && liveLink(l)) l.cancelledAt = at.toISOString();
-  a.links.push({ token: newToken(), purpose, createdAt: at.toISOString(), expiresAt: new Date(at.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]).toISOString() });
+  const link = { token: newToken(), purpose, createdAt: at.toISOString(), expiresAt: new Date(at.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]).toISOString() };
+  a.links.push(link);
+  return link;
 }
 
 /** Withdraws this guardian's waiting account texts (the API matches them by link; the mock never sends anyway). */
@@ -159,7 +161,19 @@ export const portalHandlers = [
   }),
 
   // Invite or resend (decisions 1, 2, 5, 14, 20): any guardian of this child with a mobile no other parent uses.
-  http.post(url("/patients/:id/guardians/:guardianId/portal-invite"), ({ params, request }) => {
+  // `qr` (2026-12-02): no text, so the month isn't checked; the link comes back once, for staff to show.
+  http.post(url("/patients/:id/guardians/:guardianId/portal-invite"), async ({ params, request }) => {
+    // As the API: no body is a text; malformed JSON, `null` or an unknown delivery is a 400 that changes nothing.
+    const raw = await request.text();
+    let body: unknown;
+    try {
+      body = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      return new HttpResponse("Invalid JSON", { status: 400 });
+    }
+    const input = PortalInviteInput.safeParse(body);
+    if (!input.success) return HttpResponse.json(input.error.issues, { status: 400 });
+    const { delivery } = input.data;
     const found = familyOf(params);
     if (found instanceof Response) return found;
     const { patient, guardian: g } = found;
@@ -175,16 +189,16 @@ export const portalHandlers = [
     const month = manilaMonthOf(stamp());
     const parts = smsSegments(accountText("invite", { clinicName: currentAccount().name, childName: patient.firstName }, `https://app.primolar.ph${linkPath(newToken())}`));
     const counted = !uncountedKinds(month).includes("portal_invite");
-    if (counted && textPartsUsed(db, month) + parts > textAllowance(currentAccount().tier, topUpPartsIn(currentClinicId(), month))) {
+    if (delivery === "text" && counted && textPartsUsed(db, month) + parts > textAllowance(currentAccount().tier, topUpPartsIn(currentClinicId(), month))) {
       return new HttpResponse(inviteTextsUsedUpMessage(month), { status: 409 });
     }
     if (!a) db.portalAccounts.push((a = { clinicId: currentClinicId(), guardianId: g.id, state: "invited", links: [] }));
     Object.assign(a, { state: "invited", invitedAt: stamp(), invitedBy: sessionOf(request)!.name, turnedOffAt: undefined });
     withdrawTexts(g);
-    newLink(a, "invite");
-    logAccountText("portal_invite", g, patient.id, patient.firstName);
+    const link = newLink(a, "invite");
+    if (delivery === "text") logAccountText("portal_invite", g, patient.id, patient.firstName);
     persist();
-    return HttpResponse.json(portalAccessOf(g));
+    return HttpResponse.json({ ...portalAccessOf(g), ...(delivery === "qr" && { link: new URL(linkPath(link.token), request.url).href }) });
   }),
 
   // Turn off (decision 18): no longer a login (allAccounts), links cancelled; they can be invited again.

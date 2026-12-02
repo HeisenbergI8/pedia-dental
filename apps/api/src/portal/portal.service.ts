@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, GoneException, HttpException, H
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
 import {
   ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber, smsSegments, uncountedKinds,
-  type DemoTexts, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalLinkPurpose, type Session, type SetPasswordInput,
+  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type Session, type SetPasswordInput,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -160,14 +160,20 @@ export class PortalService implements OnModuleInit {
     return tx.portalLink.count({ where: { clinicId: ownClinicId(), purpose, ...(guardianId && { guardianId }), createdAt: { gt: since } } });
   }
 
+  /** A new link of this purpose for this guardian, without its token yet (E5: minted when it is handed over). */
+  private async newLink(tx: Tx, purpose: PortalLinkPurpose, guardianId: string): Promise<string> {
+    const now = this.clock.now();
+    const link = await tx.portalLink.create({
+      data: { clinicId: ownClinicId(), guardianId, purpose, createdAt: now, expiresAt: new Date(now.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]) },
+      select: { id: true },
+    });
+    return link.id;
+  }
+
   /** A new link, and its text in the log with [link] (E4); sent now, at any hour (decisions 3, 12, 20). */
   private async sendLink(tx: Tx, purpose: PortalLinkPurpose, g: FamilyGuardian, patientId: string, childName?: string): Promise<void> {
     const clinicId = ownClinicId();
-    const now = this.clock.now();
-    const link = await tx.portalLink.create({
-      data: { clinicId, guardianId: g.guardianId, purpose, createdAt: now, expiresAt: new Date(now.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]) },
-      select: { id: true },
-    });
+    const link = { id: await this.newLink(tx, purpose, g.guardianId) };
     const { name: clinicName } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true } });
     await this.queue.queueAccountText(tx, {
       kind: purpose === "invite" ? "portal_invite" : "password_reset",
@@ -195,8 +201,11 @@ export class PortalService implements OnModuleInit {
     if ((await partsIn(tx, month)) + (waiting + 1) * parts > (await allowanceIn(tx, clinicId, tier, month))) throw new ConflictException(inviteTextsUsedUpMessage(month));
   }
 
-  /** POST …/portal-invite: invite, or resend (decision 5: the older link and its text are withdrawn). */
-  async invite(viewer: Viewer, patientId: string, guardianId: string): Promise<PortalAccess> {
+  /**
+   * POST …/portal-invite: invite, or resend (decision 5: the older link and its text are withdrawn). `text` queues the
+   * text; `qr` sends none and hands the link back for staff to show, so it needs no text left in the month.
+   */
+  async invite(viewer: Viewer, patientId: string, guardianId: string, delivery: InviteDelivery = "text"): Promise<PortalInvite> {
     return runInTransaction(this.prisma, async (tx) => {
       const clinicId = await lockAccount(tx);
       const { g, firstName } = await this.guardianOn(tx, patientId, guardianId);
@@ -208,7 +217,7 @@ export class PortalService implements OnModuleInit {
       // per guardian and per clinic in the last day, counted under the clinic's lock.
       const over = inviteLimitReached(await this.linksSince(tx, "invite", guardianId), await this.linksSince(tx, "invite"));
       if (over) throw new HttpException(inviteLimitMessage(over, g.fullName), HttpStatus.TOO_MANY_REQUESTS);
-      await this.refuseIfNoTexts(tx, clinicId, guardianId, firstName);
+      if (delivery === "text") await this.refuseIfNoTexts(tx, clinicId, guardianId, firstName);
       await this.cancelLinks(tx, guardianId);
       const now = this.clock.now();
       const invited = { state: "invited" as const, invitedAt: now, invitedBy: viewer.name, turnedOffAt: null };
@@ -218,9 +227,11 @@ export class PortalService implements OnModuleInit {
         update: invited,
         select: { guardianId: true },
       });
-      await this.sendLink(tx, "invite", g, patientId, firstName);
+      let link: string | undefined;
+      if (delivery === "text") await this.sendLink(tx, "invite", g, patientId, firstName);
+      else link = await this.mint(tx, await this.newLink(tx, "invite", guardianId));
       await this.audit.record("create", "Portal invitation", patientId, tx);
-      return this.accessOf(tx, g);
+      return { ...(await this.accessOf(tx, g)), ...(link && { link }) };
     });
   }
 

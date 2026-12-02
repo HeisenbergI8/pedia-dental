@@ -93,9 +93,10 @@ export const PORT_LEDGER: Readonly<Record<string, Readonly<Record<string, Ported
     "stops only the Owner when the Terms change, until they accept (#9)": { api: "test/int/privacy.int.test.ts › stops only the Owner when the Terms change, until they accept (#9)" }, // was a gap: written for B13c1
     "asks a staff login to acknowledge confidentiality once per version (#21)": { api: "test/int/auth-steps.int.test.ts › takes a login the Owner added from its temporary password, through confidentiality, to work" }, // was a gap: written for B13c1 (extends it); the 403 text: access-guard.int "holds a login that must change its password, or hasn't acknowledged confidentiality"
   },
-  // portal.test.ts: 15 cases; 2 have an identical API title ("stops a link already texted to the old number ...",
+  // portal.test.ts: 16 cases; 2 have an identical API title ("stops a link already texted to the old number ...",
   // "is front desk's, the Owner's and admins': ...").
   "portal.test.ts": {
+    "shows a QR invite's link once and texts nothing; the link works and a later text invite stops it (2026-12-02)": { api: "test/int/portal.int.test.ts › shows a QR invite's link once, texts nothing, and the link signs the parent up; a later invite stops it (2026-12-02)" },
     "shows a new family as not invited, the landline as blocked, and a seeded parent as active (decisions 1, 13, 17)": { api: "test/int/portal.int.test.ts › shows a new family as not invited, with the landline blocked (decisions 1, 17)" }, // was a gap: written for B13c1 (extends it)
     "invites by text even when the family declined reminders, with the link kept out of the log (decisions 3, 20, E4)": { api: "test/int/portal.int.test.ts › texts an invite at night to a family that declined reminders, the real link only to the phone (decisions 12, 20, E5)" },
     "cancels the older link and text on a resend (decision 5)": { api: "test/int/portal.int.test.ts › makes only the newest link work: a resend, and a retry after a failed send (decision 5, E5)" }, // was a gap: written for B13c1 (extends it)

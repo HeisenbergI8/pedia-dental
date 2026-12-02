@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { DemoTexts, PasswordLink, PortalAccess, Session, type PasswordResetInput, type SetPasswordInput } from "@pedia/shared";
+import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, Session, type InviteDelivery, type PasswordResetInput, type SetPasswordInput } from "@pedia/shared";
 import { ROLE_HOME } from "@/features/auth/access";
 import { messageKeys } from "@/features/messages/api";
 import { api } from "@/lib/api-client";
@@ -15,12 +15,18 @@ export function usePortalAccess(patientId: string, enabled: boolean) {
   return useQuery({ queryKey: portalKeys.access(patientId), queryFn: () => api(`/patients/${patientId}/portal-access`, z.array(PortalAccess)), enabled });
 }
 
-/** Invite or resend (`invite`), or turn off (`off`). The text joins the child's message log. */
+/**
+ * Invite or resend (`invite`), texted or shown here as a QR code (`delivery`), or turn off (`off`). A texted invite joins
+ * the child's message log; a `qr` invite comes back with its link, shown once.
+ */
 export function usePortalAction(patientId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ guardianId, action }: { guardianId: string; action: "invite" | "off" }) =>
-      api(`/patients/${patientId}/guardians/${guardianId}/portal-${action}`, PortalAccess, { method: "POST" }),
+    mutationFn: ({ guardianId, action, delivery }: { guardianId: string; action: "invite" | "off"; delivery?: InviteDelivery }) =>
+      api(`/patients/${patientId}/guardians/${guardianId}/portal-${action}`, PortalInvite, {
+        method: "POST",
+        ...(action === "invite" && { body: JSON.stringify({ delivery: delivery ?? "text" }) }),
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: portalKeys.access(patientId) });
       void qc.invalidateQueries({ queryKey: messageKeys.all });

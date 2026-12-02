@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, seedPlatform } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PatientPage, PortalAccess, Session, inviteLimitMessage, numberChangedText, type RegisterPatientInput,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PatientPage, PortalAccess, PortalInvite, Session, inviteLimitMessage, numberChangedText, type RegisterPatientInput,
 } from "@pedia/shared";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -130,6 +130,37 @@ describe("portal invitations on MySQL (B11)", () => {
     const parent = cookieOf(first);
     const other = await inClinic("clinic_demo", () => prisma.patient.findFirstOrThrow({ where: { id: { not: kid.id } }, select: { id: true } }));
     expect((await http().get(`/api/patients/${other.id}`).set("Cookie", parent)).status).toBe(403);
+  });
+
+  it("shows a QR invite's link once, texts nothing, and the link signs the parent up; a later invite stops it (2026-12-02)", async () => {
+    const kid = await family("Qr", "09170000097");
+    const shown = await invite(kid.id, "g_m_Qr").send({ delivery: "qr" });
+    expect(shown.status).toBe(200);
+    const body = PortalInvite.parse(shown.body);
+    expect(body).toMatchObject({ state: "invited", inviteExpiresAt: new Date(NIGHT.getTime() + 72 * 3_600_000).toISOString() });
+    expect(body.link).toMatch(new RegExp(`^${WEB}/set-password#t=[\\w-]{32}$`));
+    await drain();
+    expect(calls.filter((c) => c.number === "639170000097")).toHaveLength(0);
+    expect(Message.array().parse((await http().get(`/api/messages?patientId=${kid.id}`).set("Cookie", desk)).body)).toEqual([]);
+    const token = body.link!.split("#t=")[1]!;
+    const stored = await prisma.portalLink.findFirstOrThrow({ where: { guardianId: "g_m_Qr" } });
+    expect(stored.tokenHash).toHaveLength(64);
+    expect((await access(kid.id))[0]).not.toHaveProperty("link"); // shown once: the status never carries it
+    // A text invite after it stops the QR link; a second QR link then signs the parent up, once.
+    await invite(kid.id, "g_m_Qr");
+    expect((await check(token)).status).toBe(410);
+    const again = PortalInvite.parse((await invite(kid.id, "g_m_Qr").send({ delivery: "qr" })).body).link!.split("#t=")[1]!;
+    expect((await accept(again, pw(9))).status).toBe(200);
+    expect((await accept(again, pw(8))).status).toBe(410);
+    expect((await login("09170000097", pw(9))).status).toBe(200);
+  });
+
+  it("refuses an unknown delivery with a 400 and changes nothing", async () => {
+    const kid = await family("Qx", "09170000098");
+    expect((await invite(kid.id, "g_m_Qx").send({ delivery: "email" })).status).toBe(400);
+    expect((await invite(kid.id, "g_m_Qx").set("Content-Type", "application/json").send("null")).status).toBe(400);
+    expect((await invite(kid.id, "g_m_Qx").set("Content-Type", "application/json").send("{bad")).status).toBe(400);
+    expect((await access(kid.id))[0]).toMatchObject({ state: "not_invited" });
   });
 
   it("makes only the newest link work: a resend, and a retry after a failed send (decision 5, E5)", async () => {
@@ -335,8 +366,9 @@ describe("account text limits (audit #3, #4, #21, #23)", () => {
 
   it("refuses a fourth invite to one parent in a day with a plain 429 for staff", async () => {
     const kid = await family("Ky", "09170000021");
-    for (let i = 0; i < 3; i++) expect((await invite(kid.id, "g_m_Ky")).status).toBe(200);
-    const res = await invite(kid.id, "g_m_Ky");
+    // QR invites count too (2026-12-02): text, QR, text, then a QR is refused.
+    for (const delivery of ["text", "qr", "text"]) expect((await invite(kid.id, "g_m_Ky").send({ delivery })).status).toBe(200);
+    const res = await invite(kid.id, "g_m_Ky").send({ delivery: "qr" });
     expect([res.status, res.text]).toEqual([429, inviteLimitMessage("guardian", "Rosa Ky")]);
     clock.set(new Date(NIGHT.getTime() + ACCOUNT_TEXT_LIMITS.windowMs + 1000)); // a day on, the oldest has left the window
     desk = await signIn("frontdesk@gmail.com");

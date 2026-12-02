@@ -19,6 +19,20 @@ export const PortalAccess = z.object({
 });
 export type PortalAccess = z.infer<typeof PortalAccess>;
 
+/**
+ * How staff hand an invite over (2026-12-02): texted to the parent's mobile, or shown on staff's screen as a QR code
+ * and a link to copy, for a parent at the desk or over chat. `qr` sends no text, so it never uses the clinic's texts.
+ */
+export const InviteDelivery = z.enum(["text", "qr"]);
+export type InviteDelivery = z.infer<typeof InviteDelivery>;
+/** The request body. No body at all (an older page) is a text; `null` or anything else that isn't this object is a 400. */
+export const PortalInviteInput = z.object({ delivery: InviteDelivery.default("text") }).default({ delivery: "text" });
+export type PortalInviteInput = z.infer<typeof PortalInviteInput>;
+
+/** POST …/portal-invite: the guardian's access, plus the link itself for `qr`. Shown once: only its hash is kept. */
+export const PortalInvite = PortalAccess.extend({ link: z.string().url().optional() });
+export type PortalInvite = z.infer<typeof PortalInvite>;
+
 /** The token from the link's fragment: 24 random bytes, base64url (32 characters). */
 const Token = z.string().regex(/^[\w-]{32}$/, "This link isn't complete. Open it again from the text.");
 export const PasswordLinkInput = z.object({ token: Token });

@@ -85,7 +85,7 @@ export function textAllowanceNotice(texts: { inUse: number; limit: number | null
  * Front desk sends most invites and has no Plan tab, so it names the Owner, who can buy more.
  */
 export const inviteTextsUsedUpMessage = (month: string) =>
-  `Your clinic has used this month's texts, so the invite can't be sent. The clinic's Owner can buy more under Settings → Plan, or invite again on 1 ${nextMonthName(month)}.`;
+  `Your clinic has used this month's texts, so the invite can't be texted. Choose Show QR code here instead, which uses no texts. The clinic's Owner can also buy more under Settings → Plan, or text it on 1 ${nextMonthName(month)}.`;
 
 /**
  * The platform's daily ceiling on billed parts across every clinic (text-abuse limits, 2026-11-27): a safety net for a
