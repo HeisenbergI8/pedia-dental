@@ -281,9 +281,10 @@ describe("audit and tenancy", () => {
     await ok(call("put", `/patients/${p.id}`, cookie, { ...editable, allergies: [] }), Patient);
     await ok(call("patch", `/patients/${p.id}`, cookie, { nickname: "Bebe", tags: [], alerts: [] }), Patient);
     await ok(call("post", `/patients/${p.id}/consents`, cookie, { guardianId: "g_mother", scope: "extraction", date: "2026-10-02" }), Patient, 201);
-    expect(await auditFor(p.id)).toEqual([
-      { action: "create", record: "Patient profile" },
-      { action: "create", record: "Privacy consent" },
+    const events = await auditFor(p.id);
+    // Register writes the profile and the consent in one instant, so their order is either way.
+    expect(events.slice(0, 2)).toEqual(expect.arrayContaining([{ action: "create", record: "Patient profile" }, { action: "create", record: "Privacy consent" }]));
+    expect(events.slice(2)).toEqual([
       { action: "update", record: "Patient profile" },
       { action: "update", record: "Patient profile" },
       { action: "create", record: "Consent" },

@@ -62,7 +62,7 @@ export function sanitizeSvg(text: string): string | undefined {
     FORBID_TAGS: ["style", "image", "feImage"],
     FORBID_ATTR: ["style"], // inline CSS can reach outside in ways a pattern can't follow; presentation attributes stay
     RETURN_DOM_FRAGMENT: true,
-  }).firstElementChild;
+  })?.firstElementChild;
   return root?.localName === "svg" && root.namespaceURI === SVG_NS ? xml.serializeToString(root) : undefined;
 }
 
