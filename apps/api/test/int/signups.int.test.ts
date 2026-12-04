@@ -436,9 +436,9 @@ describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
   it("keeps a held slot's quote when the operator changes the count", async () => {
     const s = await signupOf((await submit(form({ choice: "default" }))).body.reference);
     expect(s.quote.foundingPromo).toBeDefined();
-    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 0 })).status).toBe(200);
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 0, slotsTotal: 10 })).status).toBe(200);
     expect((await signupOf(s.reference)).quote).toEqual(s.quote);
-    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 9 })).status).toBe(200);
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 9, slotsTotal: 10 })).status).toBe(200);
     expect((await signupOf(s.reference)).quote).toEqual(s.quote);
   });
 
