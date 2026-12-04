@@ -1,4 +1,6 @@
-import { GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingSlotsText, type PriceList } from "@pedia/shared";
+import {
+  GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingPromoOffer, foundingPromoTerms, type FoundingPromo, type PriceList,
+} from "@pedia/shared";
 
 /**
  * D16: the Plans page's sections, in order, as data. The page and its PDF both render this, so neither can drift from
@@ -7,12 +9,15 @@ import { GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, fo
 /** `setupWas`: the normal setup fee, shown crossed out, only while the Founding Clinic Promo has slots (decision 8). */
 export type PlanCard = { tier: Tier; name: string; forWho: string; price: string; setup: string; setupWas?: string; top: string[]; popular: boolean };
 export type PlansContent = {
-  headline: { title: string; lead: string; note: string; promo?: string }; // promo: "Founding Clinic Promo: only N slots left"
+  headline: { title: string; lead: string; note: string; promo?: FoundingPromoNote };
   cards: PlanCard[];
   everyPlan: { title: string; detail: string }[];
   table: { row: string; cells: Record<Tier, string>; was?: Record<Tier, string> }[]; // was: crossed-out values
   faq: { q: string; a: string }[];
 };
+
+/** The Founding Clinic Promo while slots are left: the offer, its terms and the count (decision 8). */
+export type FoundingPromoNote = { offer: string; terms: string; slotsLeft: number; slotsTotal: number };
 
 const POPULAR: Tier = "mid"; // D16: "Most popular" on Clinic
 const count = (n: number) => n.toLocaleString("en-PH");
@@ -41,10 +46,17 @@ function highlights(t: Tier): string[] {
   return [...lines, "Money dashboard for your clinic", `${formatStorage(l.storageBytes)} for photos and X-rays`];
 }
 
-export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansContent {
+/** The promo while slots are left, from the plans' setup fees; Get started shows the same note. */
+export function foundingPromoNote(prices: PriceList, { slotsLeft, slotsTotal }: FoundingPromo): FoundingPromoNote {
+  const fees = Tier.options.map((t) => prices.plans[t].setupFee);
+  const [low, high] = [Math.min(...fees), Math.max(...fees)];
+  return { offer: foundingPromoOffer(high), terms: foundingPromoTerms(low, high), slotsLeft, slotsTotal };
+}
+
+export function plansContent(prices: PriceList, founding: FoundingPromo = { slotsLeft: 0, slotsTotal: 0 }): PlansContent {
   const tiers = Tier.options;
   const pack = prices.textPack;
-  const promo = foundingSlotsLeft > 0; // decisions 8, 9: back to the normal fee on its own when the slots run out
+  const promo = founding.slotsLeft > 0; // decisions 8, 9: back to the normal fee on its own when the slots run out
   const setupFee = (t: Tier) => formatPeso(prices.plans[t].setupFee);
   const yes = (on: boolean, text: string, off = "—") => (on ? text : off);
   return {
@@ -52,7 +64,7 @@ export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansCon
       title: "Less paperwork. Fewer missed visits. More smiles.",
       lead: "Clinic software made for pediatric dentists. Every plan has the full dental chart, patient records and automatic reminders to parents. Pick the size that fits your clinic.",
       note: "Prices include VAT. Pay monthly by GCash, Maya or bank QR. Change plans any time.",
-      ...(promo && { promo: foundingSlotsText(foundingSlotsLeft) }),
+      ...(promo && { promo: foundingPromoNote(prices, founding) }),
     },
     cards: tiers.map((t) => ({
       tier: t,

@@ -147,7 +147,7 @@ export function SignupPlanFields({ prices, foundingPromo = false }: { prices: Pr
                     {foundingPromo ? (
                       <>
                         <Was>{formatPeso(prices.plans[t].setupFee)}</Was>
-                        <span className="font-semibold text-ink">FREE</span> setup
+                        <span className="font-semibold text-brand">FREE setup</span>
                       </>
                     ) : (
                       <>{formatPeso(prices.plans[t].setupFee)} setup</>

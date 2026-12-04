@@ -11,6 +11,7 @@ import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
 import { Was } from "@/features/signup/components/signup-fields";
+import { FoundingPromoNotice } from "@/features/signup/components/founding-promo-notice";
 import { SignupFrame } from "@/features/signup/components/signup-frame";
 import { useFoundingPromo, usePrices } from "@/features/signup/api";
 import { formatDate } from "@/lib/format";
@@ -28,7 +29,7 @@ export function PlansScreen() {
     <SignupFrame wide>
       {(prices.isLoading || promo.isLoading) && <Loading label="Loading the plans" />}
       {prices.error && <ErrorState what="the plans" onRetry={() => void prices.refetch()} />}
-      {prices.data && !promo.isLoading && <Plans content={plansContent(prices.data, promo.data?.slotsLeft ?? 0)} />}
+      {prices.data && !promo.isLoading && <Plans content={plansContent(prices.data, promo.data)} />}
     </SignupFrame>
   );
 }
@@ -49,12 +50,18 @@ function Plans({ content: c }: { content: PlansContent }) {
 
   return (
     <div className="space-y-14">
-      <header className="mx-auto max-w-2xl space-y-3 text-center">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
-        <p className="text-lg text-ink-muted text-balance">{c.headline.lead}</p>
-        <p className="text-sm text-ink-muted">{c.headline.note}</p>
-        {c.headline.promo && <p className="mx-auto inline-flex rounded-full bg-brand px-3 py-1 text-sm font-semibold text-brand-ink">{c.headline.promo}</p>}
-        <div className="pt-2">{pdfButton}</div>
+      {/* One reading order: H1, intro, promo, the VAT line and PDF, then the plans. The promo sits in the hero, so it is on
+          the first screen at 1280 and on a 375 phone, with the same gap (space-y-8) above and below it. */}
+      <header className="space-y-8 text-center">
+        <div className="mx-auto max-w-2xl space-y-4">
+          <h1 className="text-display-2 font-semibold tracking-tight text-balance sm:text-display-1">{c.headline.title}</h1>
+          <p className="text-ink-muted text-balance sm:text-lg">{c.headline.lead}</p>
+        </div>
+        {c.headline.promo && <FoundingPromoNotice note={c.headline.promo} />}
+        <div className="space-y-4">
+          <p className="text-sm text-ink-muted">{c.headline.note}</p>
+          {pdfButton}
+        </div>
       </header>
 
       <section aria-label="Plans" className="grid items-stretch gap-4 md:grid-cols-3">
@@ -162,7 +169,7 @@ function Card({ card }: { card: PlanCard }) {
       </p>
       <p className="-mt-2 text-sm text-ink-muted">
         {card.setupWas && <Was>{card.setupWas}</Was>}
-        <span className={card.setupWas ? "font-semibold text-ink" : undefined}>{card.setup}</span>
+        <span className={card.setupWas ? "font-semibold text-brand" : undefined}>{card.setup}</span>
       </p>
       <ul className="mb-2 space-y-2.5">
         {card.top.map((t) => (

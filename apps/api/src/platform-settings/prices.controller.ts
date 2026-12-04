@@ -47,7 +47,11 @@ export class PricesController {
   @OperatorAudited({
     action: "update", record: "Founding Clinic Promo", detail: "Free setup slots saved",
     before: (refs) => refs.get(PlatformSettingsService, { strict: false }).foundingPromo(),
-    values: ({ before, answer }) => ({ ...(before ? { slotsLeftBefore: (before as FoundingPromo).slotsLeft } : {}), slotsLeftAfter: (answer as FoundingPromo).slotsLeft }),
+    values: ({ before, answer }) => ({
+      ...(before ? { slotsLeftBefore: (before as FoundingPromo).slotsLeft, slotsTotalBefore: (before as FoundingPromo).slotsTotal } : {}),
+      slotsLeftAfter: (answer as FoundingPromo).slotsLeft,
+      slotsTotalAfter: (answer as FoundingPromo).slotsTotal,
+    }),
   })
   saveFoundingPromo(@Body(new ZodValidationPipe(FoundingPromo)) input: FoundingPromo): Promise<FoundingPromo> {
     return this.settings.saveFoundingPromo(input);

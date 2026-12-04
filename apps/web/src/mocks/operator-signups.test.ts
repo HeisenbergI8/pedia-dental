@@ -206,9 +206,9 @@ describe("Design it for me (billing #17–#20)", () => {
 
 describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
   const slotsLeft = async () => (await api("/signups/founding-promo", FoundingPromo)).slotsLeft;
-  const setSlots = (slotsLeft: number) => api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft }));
+  const setSlots = (slotsLeft: number, slotsTotal = 10) => api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft, slotsTotal }));
   beforeEach(() => {
-    platform.foundingSlotsLeft = 2;
+    Object.assign(platform, { foundingSlotsLeft: 2, foundingSlotsTotal: 10 });
   });
   afterAll(() => {
     platform.foundingSlotsLeft = 0;
@@ -226,6 +226,14 @@ describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
     expect(await slotsLeft()).toBe(1);
     expect(await status(reject(held.id, "Again"))).toBe(409);
     expect(await slotsLeft()).toBe(1); // never returned twice
+  });
+
+  it("never returns a slot above the total the operator set", async () => {
+    platform.foundingSlotsLeft = 1;
+    const held = await submitted(input("capped", { choice: "default" }));
+    platform.foundingSlotsTotal = 0; // the operator lowered the total meanwhile
+    await api(`/operator/signups/${held.id}/reject`, Signup, json("POST", { reason: "Test" }));
+    expect(await slotsLeft()).toBe(0);
   });
 
   it("keeps the free setup through a plan change, payment and approval, and invoices it as FREE (Founding Clinic Promo)", async () => {
@@ -262,9 +270,11 @@ describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
     cookies();
     expect(await slotsLeft()).toBe(2);
     asOperator();
-    expect(await setSlots(5)).toEqual({ slotsLeft: 5 });
-    expect(await api("/operator/founding-promo", FoundingPromo)).toEqual({ slotsLeft: 5 });
-    for (const bad of [-1, 2.5, "5", null]) expect(await status(api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft: bad }))), String(bad)).toBe(400);
+    expect(await setSlots(5, 12)).toEqual({ slotsLeft: 5, slotsTotal: 12 });
+    expect(await api("/operator/founding-promo", FoundingPromo)).toEqual({ slotsLeft: 5, slotsTotal: 12 });
+    for (const bad of [-1, 2.5, "5", null]) expect(await status(api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft: bad, slotsTotal: 10 }))), String(bad)).toBe(400);
+    expect(await status(api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft: 5 }))), "no total").toBe(400);
+    expect(await status(setSlots(6, 5)), "more left than the total").toBe(400);
     cookies();
     expect(await status(setSlots(1))).toBe(401);
     expect(await slotsLeft()).toBe(5);

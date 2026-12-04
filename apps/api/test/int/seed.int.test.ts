@@ -204,7 +204,7 @@ describe("prisma db seed (seedDatabase) on MySQL", () => {
     await seedDatabase(prisma, hasher, { DEMO_LOGINS: true }, platform, files);
     const settings = await prisma.platformSettings.findUniqueOrThrow({ where: { id: "primolar" } });
     expect([settings.midMonthlyFee, settings.designAddOn, settings.paymentQrKey]).toEqual([platform.prices.plans.mid.monthlyFee, platform.prices.designAddOn, null]);
-    expect(settings.foundingSlotsLeft).toBe(platform.foundingSlotsLeft); // decision 10: the demo starts with a few slots
+    expect([settings.foundingSlotsLeft, settings.foundingSlotsTotal]).toEqual([platform.foundingSlotsLeft, platform.foundingSlotsTotal]); // decision 10: the demo starts with a few slots
     // Compared as rows: the seed writes instants with +08:00, the database answers in UTC (the same moment).
     expect((await prisma.signup.findMany()).map((r) => toSignupRow(toSignup(r)))).toEqual(platform.signups.map(toSignupRow));
     expect(await prisma.subscription.count()).toBe(platform.subscriptions.length);

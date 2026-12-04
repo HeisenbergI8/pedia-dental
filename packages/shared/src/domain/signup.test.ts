@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PriceList } from "../schemas/signup";
+import { FoundingPromo, type PriceList } from "../schemas/signup";
 import { Tier } from "../schemas/tenancy";
 import { pesos } from "./money";
 import {
@@ -7,7 +7,10 @@ import {
   SIGNUP_REFUSED_MESSAGE,
   UNPAID_SIGNUP_REASON,
   amountDue,
+  foundingPromoOffer,
+  foundingPromoTerms,
   foundingSlotsText,
+  slotsOfTotalText,
   publicClashMessage,
   upfrontLines,
   unpaidSignupExpired,
@@ -121,7 +124,24 @@ describe("the Founding Clinic Promo quote (decisions 1, 4, 6)", () => {
   });
 
   it("says slot or slots", () => {
-    expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: only 1 slot left");
-    expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: only 3 slots left");
+    expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: 1 slot left");
+    expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: 3 slots left");
+  });
+
+  it("counts the slots left of the total", () => {
+    expect(slotsOfTotalText(3, 10)).toBe("3 of 10 founding slots left");
+    expect(slotsOfTotalText(1, 1)).toBe("1 of 1 founding slot left");
+  });
+
+  it("keeps the slots left within the total, with a plain message", () => {
+    expect(FoundingPromo.safeParse({ slotsLeft: 3, slotsTotal: 10 }).success).toBe(true);
+    expect(FoundingPromo.safeParse({ slotsLeft: 0, slotsTotal: 0 }).success).toBe(true);
+    const over = FoundingPromo.safeParse({ slotsLeft: 11, slotsTotal: 10 });
+    expect(over.error?.issues.map((i) => [i.path, i.message])).toEqual([[["slotsLeft"], "Slots left can't be more than the total"]]);
+  });
+
+  it("speaks in whole pesos and says when it ends", () => {
+    expect(foundingPromoOffer(2_000_000)).toBe("Free setup, worth up to ₱20,000");
+    expect(foundingPromoTerms(500_000, 500_000)).toContain("Setup is normally ₱5,000. When the last slot is taken");
   });
 });

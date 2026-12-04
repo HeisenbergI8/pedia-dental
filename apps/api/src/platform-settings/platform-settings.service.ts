@@ -109,20 +109,20 @@ export class PlatformSettingsService {
 
   /** Founding Clinic Promo (decision 3): GET /signups/founding-promo and GET /operator/founding-promo. */
   async foundingPromo(db: Db = this.prisma): Promise<FoundingPromo> {
-    const r = await db.platformSettings.findUniqueOrThrow({ where: { id: ID }, select: { foundingSlotsLeft: true } });
-    return { slotsLeft: r.foundingSlotsLeft };
+    const r = await db.platformSettings.findUniqueOrThrow({ where: { id: ID }, select: { foundingSlotsLeft: true, foundingSlotsTotal: true } });
+    return { slotsLeft: r.foundingSlotsLeft, slotsTotal: r.foundingSlotsTotal };
   }
 
   /**
-   * PUT /operator/founding-promo: the operator sets the count outright (decision 3). Under the platform lock, so it
+   * PUT /operator/founding-promo: the operator sets both counts outright (decision 3); the schema keeps left ≤ total. Under the platform lock, so it
    * never interleaves with a sign-up taking a slot. Sign-ups already holding a slot keep their quote (decision 6).
    */
   async saveFoundingPromo(input: FoundingPromo): Promise<FoundingPromo> {
     await runInTransaction(this.prisma, async (tx) => {
       await this.lockPlatform(tx);
-      await tx.platformSettings.update({ where: { id: ID }, data: { foundingSlotsLeft: input.slotsLeft }, select: { id: true } });
+      await tx.platformSettings.update({ where: { id: ID }, data: { foundingSlotsLeft: input.slotsLeft, foundingSlotsTotal: input.slotsTotal }, select: { id: true } });
     });
-    this.log.log({ operatorId: requireContext().operatorId, slotsLeft: input.slotsLeft }, "Founding promo slots saved");
+    this.log.log({ operatorId: requireContext().operatorId, slotsLeft: input.slotsLeft, slotsTotal: input.slotsTotal }, "Founding promo slots saved");
     return input;
   }
 
@@ -135,9 +135,15 @@ export class PlatformSettingsService {
     return count === 1;
   }
 
-  /** Decision 7: a rejected sign-up that held a slot gives it back. The caller holds the platform lock. */
+  /**
+   * Decision 7: a rejected sign-up that held a slot gives it back, never above the total (the operator may have
+   * lowered it since). The caller holds the platform lock.
+   */
   async returnFoundingSlot(tx: Tx): Promise<void> {
-    await tx.platformSettings.update({ where: { id: ID }, data: { foundingSlotsLeft: { increment: 1 } }, select: { id: true } });
+    await tx.platformSettings.updateMany({
+      where: { id: ID, foundingSlotsLeft: { lt: tx.platformSettings.fields.foundingSlotsTotal } },
+      data: { foundingSlotsLeft: { increment: 1 } },
+    });
   }
 
   /** GET /operator/accounts/:id/support-contact: the clinic's named contact, kept on any plan so an upgrade has it. */

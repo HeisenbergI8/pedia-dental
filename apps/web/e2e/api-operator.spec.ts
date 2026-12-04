@@ -46,6 +46,7 @@ test("the operator uploads Primolar's payment QR with its caption", async ({ pag
   await expect(page.getByRole("img", { name: "Primolar's payment QR code" })).toBeVisible();
   // Founding Clinic Promo: one free setup slot for this run's sign-up, whatever earlier runs left.
   await page.getByLabel("Free setup slots left", { exact: true }).fill("1");
+  await page.getByLabel("Total founding slots", { exact: true }).fill("10");
   await viaApi(page, /^\/api\/operator\/founding-promo$/, "PUT", 200, () => page.getByRole("button", { name: "Save slots" }).click());
 });
 

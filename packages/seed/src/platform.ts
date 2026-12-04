@@ -119,6 +119,7 @@ export type Platform = {
   supportContacts: Record<string, SupportContact>; // D12: a Pro clinic's named contact, by clinic id
   textTopUps: TextTopUp[]; // feature 16 (revised): confirmed top-ups; Primolar's, like subscriptions, never in a tenant
   foundingSlotsLeft: number; // Founding Clinic Promo (decision 3): free setup slots left; 0 = off
+  foundingSlotsTotal: number; // the founding slots in all ("3 of 5"); a returned slot never goes above it
 };
 
 export const seedPlatform = (): Platform => {
@@ -144,5 +145,6 @@ export const seedPlatform = (): Platform => {
     supportContacts: {},
     textTopUps: [],
     foundingSlotsLeft: 3, // decision 10: the demo shows the promo (production starts at 0, the migration's default)
+    foundingSlotsTotal: 5, // "3 of 5 founding slots left"
   };
 };

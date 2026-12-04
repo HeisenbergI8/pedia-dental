@@ -109,12 +109,13 @@ export const operatorSignupHandlers = [
 
   http.get(url("/operator/prices"), () => HttpResponse.json(platform.prices)),
 
-  // Founding Clinic Promo (decision 3): the operator sets the count outright; held quotes never move (decision 6).
-  http.get(url("/operator/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft } satisfies FoundingPromo)),
+  // Founding Clinic Promo (decision 3): the operator sets both counts outright; held quotes never move (decision 6).
+  http.get(url("/operator/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft, slotsTotal: platform.foundingSlotsTotal } satisfies FoundingPromo)),
   http.put(url("/operator/founding-promo"), async ({ request }) => {
     const parsed = FoundingPromo.safeParse(await request.json());
     if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
     platform.foundingSlotsLeft = parsed.data.slotsLeft;
+    platform.foundingSlotsTotal = parsed.data.slotsTotal;
     persist();
     return HttpResponse.json(parsed.data);
   }),
