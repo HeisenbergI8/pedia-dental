@@ -110,6 +110,8 @@ export const CLINIC_RULES: readonly ClinicRule[] = [
   { method: "GET", path: "/patients/:id/documents", permission: "documents.issue" },
   { method: "POST", path: "/patients/:id/documents", permission: "documents.issue", exportRead: true },
   { method: "GET", path: "/reports/finance", permission: "dashboard.view" },
+  // Finance export: whoever sees the dashboard (decision 2). Pro only, checked in the service (409).
+  { method: "POST", path: "/reports/finance/exports", permission: "dashboard.view" },
   { method: "GET", path: "/reports/today", permission: "today.view" },
   { method: "GET", path: "/audit-log", permission: "audit.view" },
   // B13c2b: the privacy request register (decisions.md E1: the Owner and admins).

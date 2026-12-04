@@ -114,6 +114,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "POST", path: "/patients/:id/deposits" },
   { method: "POST", path: "/invoices/:id/apply-credit" },
   { method: "GET", path: "/reports/finance" },
+  { method: "POST", path: "/reports/finance/exports" },
   // B9: the message log, the due list's recall text and the birthday greeting (MessagesController). Texts are queued
   // by the API's bookings, notes and privacy choices, and sent by its worker (log driver until a key is set).
   { method: "GET", path: "/messages" },

@@ -1,9 +1,14 @@
 import { http, HttpResponse, delay } from "msw";
-import { financeSummary, todaySummary } from "@pedia/shared";
+import {
+  FinanceExport, RESTRICTED_NAME, TIER_LIMITS, exportMonthRefusal, exportPeriod, featureMessage, financeExportRecord, financeExportRow,
+  financeExportSummary, financeSummary, reportBranchLabel, todaySummary,
+} from "@pedia/shared";
+import { manilaDay } from "@/features/billing/manila-time";
+import { byReceived } from "@/features/billing/mocks";
 import { env } from "@/lib/env";
-import { reportBranches } from "@/mocks/access";
+import { recordAudit, reportBranches, sessionOf } from "@/mocks/access";
 import { today as clockToday } from "@/mocks/clock";
-import { db, type Db } from "@/mocks/db";
+import { currentAccount, db, type Db } from "@/mocks/db";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
 
@@ -39,6 +44,38 @@ export const dashboardHandlers = [
     const branches = reportBranches(request);
     if (branches instanceof Response) return branches;
     return HttpResponse.json(financeSummary(branchView(db, branches), today));
+  }),
+
+  // Finance export (Pro; decisions 2026-12-04): apps/api ReportsService.financeExport. 409 plan → 400 month → 403
+  // branches; the month's summary (the dashboard's, for the period's last day) and its payment rows; one `export`
+  // audit entry, written here because its name carries the month (the gate's rule has no static `audit`).
+  http.post(url("/reports/finance/exports"), async ({ request }) => {
+    await delay(100);
+    const session = sessionOf(request)!;
+    const account = currentAccount();
+    if (!TIER_LIMITS[account.tier].financeExport) return new HttpResponse(featureMessage(account.tier, "financeExport"), { status: 409 });
+    const today = clockToday();
+    const asked = new URL(request.url).searchParams;
+    const month = asked.get("month") ?? today.slice(0, 7);
+    const refusal = exportMonthRefusal(month, today);
+    if (refusal) return new HttpResponse(refusal, { status: 400 });
+    const branches = reportBranches(request);
+    if (branches instanceof Response) return branches;
+    const { first, next, through } = exportPeriod(month, today);
+    const view = branchView(db, branches);
+    const payments = view.payments.filter((p) => { const d = manilaDay(p.receivedAt); return d >= first && d < next; }).sort(byReceived);
+    const nameOf = (id: string) => {
+      const p = db.patients.find((x) => x.id === id);
+      return !p || p.restrictedAt ? RESTRICTED_NAME : `${p.firstName} ${p.lastName}`;
+    };
+    const branchName = (id: string) => db.branches.find((b) => b.id === id)?.name ?? id;
+    const branchLabel = reportBranchLabel(asked.get("branch"), branches, db.branches);
+    recordAudit(session, "export", financeExportRecord(month, branchLabel));
+    return HttpResponse.json(FinanceExport.parse({
+      month, through, generatedAt: new Date().toISOString(), clinicName: account.name, branchLabel, requestedBy: session.name,
+      summary: financeExportSummary(financeSummary(view, through), db.procedures),
+      payments: payments.map((p) => financeExportRow(p, nameOf(p.patientId), branchName(p.branchId))),
+    }));
   }),
 
   // Today at a glance, for every staff role. Same ?today= rule. The birthday job is NOT run here: opening

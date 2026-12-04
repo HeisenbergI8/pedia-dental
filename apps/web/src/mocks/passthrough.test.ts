@@ -77,6 +77,7 @@ describe("which routes the API serves", () => {
       ["GET", "/patients/p1/invoices"], ["POST", "/patients/p1/invoices"], ["POST", "/invoices/i1/void"], ["GET", "/patients/p1/payments"],
       ["GET", "/payments"], ["POST", "/invoices/i1/payments"], ["POST", "/patients/p1/deposits"], ["POST", "/invoices/i1/apply-credit"],
       ["GET", "/reports/finance"],
+      ["POST", "/reports/finance/exports"],
     ] as const;
     for (const [method, path] of b8) expect(api(method, path), `${method} ${path}`).toBe(true);
     // B9: the message log, the recall text and the birthday greeting.

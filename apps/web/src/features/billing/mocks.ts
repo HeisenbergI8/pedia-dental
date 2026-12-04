@@ -32,7 +32,7 @@ const notFound = () => new HttpResponse("Patient not found", { status: 404 });
 const BILL_MAX = 1_000_000_000;
 /** New money is received by someone who works here now; old records keep a deactivated name (decision #23). */
 const isActiveStaffId = (id: string) => db.staff.some((s) => s.id === id && isActiveStaff(s));
-const byReceived = (a: Payment, b: Payment) => a.receivedAt.localeCompare(b.receivedAt);
+export const byReceived = (a: Payment, b: Payment) => a.receivedAt.localeCompare(b.receivedAt);
 /**
  * AR for money received, CR for a deposit applied to a bill (decision 1). Counts distinct numbers: one credit
  * application writes two or more rows under one CR number, so counting rows skipped numbers (B8 E3).

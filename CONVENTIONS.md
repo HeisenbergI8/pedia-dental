@@ -205,6 +205,12 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - Branch-level reports (Today, finance, daily collections) take `?branch=` (a branch id or `all`), resolved only by
   `reportBranches(request)`. Who may ask for what is `reportBranchFilter` in `domain/tenancy.ts`: Clinic and Pro (`mid`, `big`), two or
   more branches; `all` for the Owner.
+- Finance export (2026-12-04, Pro only, `TIER_LIMITS.financeExport`): `POST /reports/finance/exports?month=YYYY-MM&branch=`
+  (`dashboard.view`; 409 plan → 400 month → 403 branches) answers `FinanceExport` JSON and writes one `export` audit
+  entry (`financeExportRecord`); the browser builds the .xlsx (`features/dashboard/finance-workbook.ts`,
+  `write-excel-file` loaded on first use) and saves it through `saveFile`. Month rules, row types and the summary pick
+  are `domain/finance-export.ts`, shared by the mock and the API. A restricted child's rows keep their money but
+  read `RESTRICTED_NAME`.
 - Allergies and alerts must be visible on every patient screen (`PatientHeader`).
 - Parents sign in only once invited (B11): `Db.portalAccounts` holds each guardian's portal access (`invited`, `active`,
   `off`; none = not invited) and `allAccounts` lists a parent only while `active`. One mobile number (or email) is one
@@ -309,8 +315,8 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - `handlers.test.ts` signs in by stubbing `document.cookie` (admin by default), because the mock reads the session
   from the `pd_session` cookie (`<img>` photo requests can't send headers). `describe("access control")` and
   `describe("parent portal")` stay last and restore admin in `afterAll`.
-- `lib/save-file.ts` (`saveFile`) is the only place that clicks a download link: PDFs and the copy of records go
-  through it.
+- `lib/save-file.ts` (`saveFile`) is the only place that clicks a download link: PDFs, the copy of records and the
+  money report (.xlsx) go through it.
 - PDFs (`@react-pdf/renderer`) must use Noto Sans from `apps/web/public/fonts/`. The built-in PDF fonts have no
   `₱` glyph. Keep the library behind the dynamic import in `features/documents/download.ts` so it stays out of
   page bundles.

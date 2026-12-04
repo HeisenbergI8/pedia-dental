@@ -1,8 +1,13 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
-import { FinanceSummary, TodaySummary, summarizeFinance, todaySummary, unpaidSince, isBirthdayOn, type Payment } from "@pedia/shared";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import {
+  FinanceExport, FinanceSummary, RESTRICTED_NAME, TIER_LIMITS, TodaySummary, exportMonthRefusal, exportPeriod, featureMessage,
+  financeExportRecord, financeExportRow, financeExportSummary, isBirthdayOn, reportBranchLabel, summarizeFinance, todaySummary,
+  unpaidSince, type Payment,
+} from "@pedia/shared";
 import { addDays, format, isValid, parseISO, startOfWeek } from "date-fns";
 import { AppointmentRecordsService } from "../appointments/appointment-records.service";
 import { AppointmentRequestsService } from "../appointments/appointment-requests.service";
+import { AuditService } from "../audit/audit.service";
 import { BillingRecordsService } from "../billing-records/billing-records.service";
 import { byStartThenChair } from "../appointments/appointment.rows";
 import type { ClinicIdentity } from "../auth/identity.service";
@@ -33,7 +38,7 @@ export function dayRefusal(day: string, today: string): string | undefined {
 
 /**
  * features/dashboard/mocks.ts:38–47: todaySummary over the branches' share of the account, computed on every request.
- * Not audited (decision 6). The inputs are narrowed to what the summary can use: today's appointments, the week's
+ * Not audited (decision 6); the finance export is (finance export decision 9). The inputs are narrowed to what the summary can use: today's appointments, the week's
  * patients' visit days, the pending requests, every patient's name and birthday.
  */
 @Injectable()
@@ -47,6 +52,7 @@ export class ReportsService {
     private readonly billing: BillingRecordsService,
     private readonly clock: Clock,
     private readonly messages: MessageQueueService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -56,6 +62,43 @@ export class ReportsService {
   async finance(who: ClinicIdentity, day: string | undefined, branch: string | undefined): Promise<FinanceSummary> {
     const today = this.day(day);
     const branchIds = await this.branchesFor(who, branch);
+    return this.summaryOf(branchIds, today);
+  }
+
+  /**
+   * POST /reports/finance/exports (finance export, Pro): 409 plan → 400 month → 403 branches, then the month's summary
+   * (the dashboard's, for the period's last day), its payment rows with names, and one `export` audit entry, written
+   * only after every check passed. The browser builds the .xlsx.
+   */
+  async financeExport(who: ClinicIdentity, asked: string | undefined, branch: string | undefined): Promise<FinanceExport> {
+    const tier = await this.clinic.tier();
+    if (!TIER_LIMITS[tier].financeExport) throw new ConflictException(featureMessage(tier, "financeExport"));
+    const today = this.clock.today();
+    const month = asked ?? today.slice(0, 7);
+    const refusal = exportMonthRefusal(month, today);
+    if (refusal) throw new BadRequestException(refusal);
+    const branchIds = await this.branchesFor(who, branch);
+    const { first, next, through } = exportPeriod(month, today);
+    const [summary, payments, every, procedures, clinicName] = await Promise.all([
+      this.summaryOf(branchIds, through),
+      this.billing.paymentsBetween(branchIds, manilaMidnight(first), manilaMidnight(next)),
+      this.clinic.branches(),
+      this.clinic.procedures(),
+      this.clinic.name(),
+    ]);
+    const names = await this.patients.exportNamesOf(payments.map((p) => p.patientId));
+    const branchName = (id: string) => every.find((b) => b.id === id)?.name ?? id;
+    const branchLabel = reportBranchLabel(branch, branchIds, every);
+    await this.audit.record("export", financeExportRecord(month, branchLabel));
+    return FinanceExport.parse({
+      month, through, generatedAt: this.clock.now().toISOString(), clinicName, branchLabel, requestedBy: who.user.name,
+      summary: financeExportSummary(summary, procedures),
+      payments: payments.map((p) => financeExportRow(p, names.get(p.patientId) ?? RESTRICTED_NAME, branchName(p.branchId))),
+    });
+  }
+
+  /** The dashboard's numbers for these branches on `today` (B8 E7): summarizeFinance over SQL facts. */
+  private async summaryOf(branchIds: string[], today: string): Promise<FinanceSummary> {
     const done = (await this.records.inWindow(branchIds, manilaMidnight(unpaidSince(today)), addDays(manilaMidnight(today), 1))).filter((a) => a.status === "done");
     return FinanceSummary.parse(summarizeFinance(await this.billing.financeFacts(branchIds, today, done), today));
   }

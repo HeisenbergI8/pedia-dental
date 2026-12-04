@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import {
   PATIENT_SEARCH_LIMIT, PatientFilter, PatientHeaderSummary, PatientPage, accountCredit, listBounds, pageWindow, standingOn, accountSummary, findDuplicates, permissionScopeFor, rolesCan, searchWords,
-  type DuplicateMatch, type Patient, type PatientListQuery, type PatientView,
+  RESTRICTED_NAME, type DuplicateMatch, type Patient, type PatientListQuery, type PatientView,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { PatientRestrictions } from "../auth/patient-restrictions";
@@ -81,6 +81,18 @@ export class PatientsService implements OnModuleInit {
     if (ids.length === 0) return new Map();
     const rows = await this.prisma.patient.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, firstName: true, lastName: true } });
     return new Map(rows.map((p) => [p.id, `${p.firstName} ${p.lastName}`]));
+  }
+
+  /**
+   * The money report's names (finance export): a restricted child's is withheld (B13c2b E6), the money row stays.
+   * One query, whatever the count.
+   */
+  async exportNamesOf(ids: readonly string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.prisma.patient.findMany({
+      where: { id: { in: [...new Set(ids)] } }, select: { id: true, firstName: true, lastName: true, restrictedAt: true },
+    });
+    return new Map(rows.map((p) => [p.id, p.restrictedAt ? RESTRICTED_NAME : `${p.firstName} ${p.lastName}`]));
   }
 
   /**

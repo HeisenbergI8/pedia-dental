@@ -15,6 +15,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useFinanceSummary } from "../api";
 import { RankBars, TimeBars, glancePeso } from "./charts";
+import { FinanceExportButton } from "./finance-export";
 import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 import { DataList } from "@/components/data-list";
@@ -50,9 +51,12 @@ export function FinanceDashboard({ today, branch }: { today: string; branch?: st
   const [allUnpaid, setAllUnpaid] = useState(false);
   const [allOwing, setAllOwing] = useState(false);
   const header = (
-    <div className="space-y-0.5 pt-2">
-      <h2 className="text-lg font-semibold">Finance</h2>
-      <p className="text-sm text-ink-muted">Computed from invoices and payments as of {formatDate(today)}. Collections are net of refunds.</p>
+    <div className="flex flex-wrap items-start justify-between gap-3 pt-2">
+      <div className="space-y-0.5">
+        <h2 className="text-lg font-semibold">Finance</h2>
+        <p className="text-sm text-ink-muted">Computed from invoices and payments as of {formatDate(today)}. Collections are net of refunds.</p>
+      </div>
+      <FinanceExportButton today={today} branch={branch} />
     </div>
   );
 

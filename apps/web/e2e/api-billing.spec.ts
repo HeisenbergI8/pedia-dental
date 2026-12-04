@@ -1,5 +1,6 @@
 import { expect as baseExpect, test, type Page, type Response } from "@playwright/test";
-import { USERS, signIn } from "./support/users";
+import { format, parseISO, subMonths } from "date-fns";
+import { USERS, signIn, signInOperator } from "./support/users";
 
 /**
  * B8: billing, payments, deposits, voids and the financial dashboard against apps/api (the web in `disabled` since B13c1). Skipped unless
@@ -7,7 +8,9 @@ import { USERS, signIn } from "./support/users";
  *   CREATE DATABASE pedia_dental_e2e_b8; then in apps/api: DATABASE_URL=… pnpm db:deploy && DEMO_LOGINS=true pnpm db:seed
  *   DATABASE_URL=… PORT=4120 DEMO_LOGINS=true COOKIE_SECURE=false pnpm dev:api
  *   NEXT_DIST_DIR=.next-hybrid NEXT_PUBLIC_API_MOCKING=disabled API_PROXY_TARGET=http://localhost:4120 pnpm exec next dev --port 3170
- * Re-runnable against one database: every run registers its own children. About 8 sign-ins a run.
+ * Re-runnable against one database: every run registers its own children. About 9 sign-ins a run. Except the last case
+ * (finance export): it moves Bulilit to Pro and back, and the move back waits for the due date, so run it again only on a
+ * fresh database.
  */
 test.skip(!process.env.E2E_API, "Needs apps/api and a web server on it: E2E_API=1 E2E_BASE_URL=…");
 test.describe.configure({ mode: "serial", timeout: 180_000 });
@@ -201,4 +204,37 @@ test("the family parent reads their children's bills from the API", async ({ pag
   const bills = loads(page, /^\/api\/patients\/[^/]+\/invoices$/);
   await page.goto("/portal/billing");
   expect(await fromApi(await bills)).toBe(true);
+});
+
+// Finance export (2026-12-04). Last: the operator's move back to Clinic waits for the due date (billing #27).
+test("the Owner downloads the money report through the API after the operator moves Bulilit to Pro", async ({ page }) => {
+  const bulilit = "Bulilit Smiles Pediatric Dental";
+  const setPlan = async (plan: "Pro" | "Clinic", said: string) => {
+    await page.context().clearCookies();
+    await signInOperator(page);
+    await page.getByRole("table", { name: "Clinic accounts" }).getByRole("link", { name: bulilit, exact: true }).click();
+    await page.getByLabel("Plan", { exact: true }).click();
+    await page.getByRole("option", { name: plan, exact: true }).click();
+    await viaApi(page, /^\/api\/operator\/accounts\/[^/]+\/tier$/, "PUT", 200, () => page.getByRole("button", { name: "Save plan" }).click());
+    await expect(toast(page, said)).toBeVisible();
+  };
+  await setPlan("Pro", `${bulilit} is on the Pro plan`);
+
+  await signInAs(page, USERS.owner);
+  await page.goto("/dashboard");
+  await page.getByRole("combobox", { name: "Showing" }).first().click();
+  await page.getByRole("option", { name: "All branches" }).click();
+  await page.getByRole("region", { name: "Finance" }).getByRole("button", { name: "Download" }).click();
+  const dialog = page.getByRole("dialog", { name: "Download money report" });
+  const last = subMonths(parseISO(new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" })), 1);
+  await dialog.getByLabel("Month").click();
+  await page.getByRole("option", { name: format(last, "MMMM yyyy"), exact: true }).click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    viaApi(page, /^\/api\/reports\/finance\/exports$/, "POST", 200, () => dialog.getByRole("button", { name: "Download" }).click()),
+  ]);
+  expect(file.suggestedFilename()).toBe(`money-report-${format(last, "yyyy-MM")}-all-branches.xlsx`);
+  await expect(toast(page, "Money report downloaded")).toBeVisible();
+
+  await setPlan("Clinic", `${bulilit} moves to the Clinic plan on its next due date`);
 });

@@ -254,6 +254,9 @@ const RULES: Rule[] = [
   { method: "GET", path: "/patients/:id/documents", permission: "documents.issue", audit: "Documents" },
   { method: "POST", path: "/patients/:id/documents", permission: "documents.issue", audit: "Document", action: "export" },
   { method: "GET", path: "/reports/finance", permission: "dashboard.view", audit: "Financial report" },
+  // Finance export (Pro): no static `audit`; the handler writes "Money report, <month> (<branches>)" once its checks
+  // pass, as the API (a refusal isn't logged, as the reset's).
+  { method: "POST", path: "/reports/finance/exports", permission: "dashboard.view" },
   { method: "GET", path: "/reports/today", permission: "today.view", audit: "Today's schedule" }, // names, times, birthdays: personal data
   { method: "GET", path: "/audit-log", permission: "audit.view", audit: "Audit log" },
   // B13c2b: the privacy request register (the Owner and admins). E12's names.

@@ -40,6 +40,7 @@ export * from "./domain/messages";
 export * from "./domain/sending";
 export * from "./domain/documents";
 export * from "./domain/finance";
+export * from "./domain/finance-export";
 export * from "./domain/patient-list";
 export * from "./domain/patients";
 export * from "./domain/today";

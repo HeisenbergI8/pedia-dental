@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ALL_BRANCHES, FinanceSummary, Message, TodaySummary, reportBranchFilter } from "@pedia/shared";
+import { ALL_BRANCHES, FinanceExport, FinanceSummary, Message, TodaySummary, reportBranchFilter } from "@pedia/shared";
 import { api } from "@/lib/api-client";
 import { appointmentKeys } from "@/features/appointments/api";
 import { useSession } from "@/features/auth/access";
@@ -33,6 +33,22 @@ export function useFinanceSummary(today: string, enabled: boolean, branch?: stri
     queryFn: () => api(`/reports/finance?today=${today}${branchParam(branch)}`, FinanceSummary),
     enabled,
     staleTime: 0, // refetch on every visit, so a payment just recorded on /billing shows here at once
+  });
+}
+
+/**
+ * Finance export (Pro): asks the server for the month's money report (plan, month and branches checked there, and
+ * audited), then builds the .xlsx in the browser and saves it. `branch` is the dashboard's filter (useReportBranch).
+ * No cache: each download is a new, logged request (as useRecordsCopy).
+ */
+export function useFinanceExport() {
+  return useMutation({
+    mutationFn: async ({ month, branch }: { month: string; branch?: string }) => {
+      const report = await api(`/reports/finance/exports?month=${month}${branchParam(branch)}`, FinanceExport, { method: "POST", body: "{}" });
+      const { downloadFinanceWorkbook } = await import("./finance-workbook");
+      await downloadFinanceWorkbook(report);
+      return report;
+    },
   });
 }
 

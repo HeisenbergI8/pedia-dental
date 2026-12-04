@@ -55,6 +55,7 @@ const B8_ROUTES: [Method, string][] = [
   ["get", "/patients/p1/payments"],
   ["get", "/payments"],
   ["get", "/reports/finance"],
+  ["post", "/reports/finance/exports"],
   ["post", "/invoices/i1/payments"],
   ["post", "/patients/p1/deposits"],
   ["post", "/invoices/i1/apply-credit"],
