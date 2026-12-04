@@ -1295,6 +1295,9 @@ model PlatformSettings {
   /// Founding Clinic Promo (decision 3): free setup slots left. 0 = off. Taken by a form sign-up under the platform
   /// lock, returned when that sign-up is rejected. Production starts at 0 until the operator sets it.
   foundingSlotsLeft  Int       @default(0)
+  /// The promo's founding slots in all, shown as "3 of 5 founding slots left". Set only by the operator; a returned
+  /// slot never lifts foundingSlotsLeft above it.
+  foundingSlotsTotal Int       @default(0)
 }
 
 /// B12 decision 11: each saved price change keeps the list in force before `on` (Manila), so a month is billed at its

@@ -29,18 +29,19 @@ describe("the Plans page's content (D16, D18)", () => {
 
 describe("the Founding Clinic Promo (decisions 8, 9)", () => {
   it("shows the setup fee crossed out, FREE and the slots left while slots are left", () => {
-    const c = plansContent(SEED_PRICES, 3);
+    const c = plansContent(SEED_PRICES, { slotsLeft: 3, slotsTotal: 10 });
     expect(c.headline.promo).toEqual({
       offer: "Free setup, worth up to ₱20,000",
       terms: "For the first clinics that join Primolar, on any plan. Setup is normally ₱5,000 to ₱20,000. When the last slot is taken, the normal setup fee applies again.",
       slotsLeft: 3,
+      slotsTotal: 10,
     });
     for (const card of c.cards) expect(card).toMatchObject({ setup: "FREE setup", setupWas: formatPeso(SEED_PRICES.plans[card.tier].setupFee) });
     expect(c.table.find((r) => r.row === "One-time setup")).toMatchObject({ cells: { small: "FREE", mid: "FREE", big: "FREE" } });
   });
 
   it("is exactly today's page when no slots are left", () => {
-    expect(plansContent(SEED_PRICES, 0)).toEqual(plansContent(SEED_PRICES));
+    expect(plansContent(SEED_PRICES, { slotsLeft: 0, slotsTotal: 10 })).toEqual(plansContent(SEED_PRICES));
     expect(JSON.stringify(plansContent(SEED_PRICES))).not.toMatch(/FREE|Founding|waive|slot/i);
   });
 });

@@ -128,6 +128,14 @@
     0 6px 14px -8px color-mix(in oklab, var(--color-brand) 60%, transparent);
   --shadow-banner: 0 1px 2px rgb(16 24 40 / 0.08), 0 18px 36px -22px color-mix(in oklab, var(--color-brand-deep) 55%, transparent);
   --tracking-brand: 0.32em; /* the logo's spaced "PEDIATRIC DENTAL CLINIC" line */
+  --tracking-label: 0.14em; /* a small uppercase label on a colour block (the Founding Clinic Promo) */
+  /* Display sizes for marketing pages, one step apart: a promo headline sits one step below the page H1. */
+  --text-display-1: 2.75rem; /* 44px: the Plans H1 on desktop */
+  --text-display-1--line-height: 1.08;
+  --text-display-2: 2rem; /* 32px: the Plans H1 on a phone, the promo headline on desktop */
+  --text-display-2--line-height: 1.1;
+  --text-display-3: 1.75rem; /* 28px: the promo headline on a phone */
+  --text-display-3--line-height: 1.12;
 
   /* Elevation: flat (page) < raised (cards, sticky bars) < overlay (dialogs, sheets, popovers). */
   --shadow-raised: 0 2px 8px -2px rgb(16 24 40 / 0.12), 0 1px 2px 0 rgb(16 24 40 / 0.06);

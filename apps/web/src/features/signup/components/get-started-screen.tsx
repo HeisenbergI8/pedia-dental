@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon } from "lucide-react";
 import { FormProvider, useForm, useFormContext, useWatch, type FieldErrors, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BRANDING_CHOICE_LABEL, FOUNDING_PROMO, GetStartedInput, TIER_LABEL, amountDue, brandColorProblem, formatPeso, openingHoursSummary, type PriceList } from "@pedia/shared";
+import { BRANDING_CHOICE_LABEL, FOUNDING_PROMO, GetStartedInput, type FoundingPromo, TIER_LABEL, amountDue, brandColorProblem, formatPeso, openingHoursSummary, type PriceList } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { CheckField } from "@/components/check-field";
 import { ErrorState } from "@/components/error-state";
@@ -81,14 +81,14 @@ export function GetStartedScreen() {
       </header>
       {(prices.isLoading || promo.isLoading) && <Loading label="Loading plans and prices" />}
       {prices.error && <ErrorState what="the plans and prices" onRetry={() => void prices.refetch()} />}
-      {prices.data && !promo.isLoading && <SignupSteps prices={prices.data} foundingSlotsLeft={promo.data?.slotsLeft ?? 0} />}
+      {prices.data && !promo.isLoading && <SignupSteps prices={prices.data} founding={promo.data} />}
       <CheckSignup />
     </SignupFrame>
   );
 }
 
-function SignupSteps({ prices, foundingSlotsLeft }: { prices: PriceList; foundingSlotsLeft: number }) {
-  const foundingPromo = foundingSlotsLeft > 0;
+function SignupSteps({ prices, founding }: { prices: PriceList; founding?: FoundingPromo }) {
+  const foundingPromo = !!founding && founding.slotsLeft > 0;
   const router = useRouter();
   const send = useSubmitSignup();
   const [files, setFiles] = useState<SignupFiles>({ references: [] });
@@ -189,7 +189,7 @@ function SignupSteps({ prices, foundingSlotsLeft }: { prices: PriceList; foundin
             {step === 0 && <SignupClinicFields />}
             {step === 1 && (
               <>
-                {foundingPromo && <FoundingPromoNotice compact note={foundingPromoNote(prices, foundingSlotsLeft)} />}
+                {founding && foundingPromo && <FoundingPromoNotice compact note={foundingPromoNote(prices, founding)} />}
                 <SignupPlanFields prices={prices} foundingPromo={foundingPromo} />
                 <p className="rounded-lg bg-selected px-4 py-3 text-sm text-ink-muted">
                   Due when you sign up: <span className="font-semibold text-ink tabular-nums">{formatPeso(quote.total)}</span>,{" "}

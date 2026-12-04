@@ -131,13 +131,17 @@ describe("Primolar's payment QR on MySQL (B12 decisions 5, 23)", () => {
 
 describe("the Founding Clinic Promo's slots (decision 3)", () => {
   it("is the operator's to set: a whole number 0 or more, refused for anyone else", async () => {
-    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: seedPlatform().foundingSlotsLeft });
+    const seeded = seedPlatform();
+    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: seeded.foundingSlotsLeft, slotsTotal: seeded.foundingSlotsTotal });
     const put = (body: unknown, cookie = op) => http().put("/api/operator/founding-promo").set("Cookie", cookie).send(body as object);
-    const saved = await put({ slotsLeft: 5 });
-    expect([saved.status, saved.body]).toEqual([200, { slotsLeft: 5 }]);
-    expect((await http().get("/api/operator/founding-promo").set("Cookie", op)).body).toEqual({ slotsLeft: 5 });
-    for (const bad of [-1, 2.5, "5", null]) expect((await put({ slotsLeft: bad })).status, String(bad)).toBe(400);
-    expect((await put({ slotsLeft: 1 }, "")).status).toBe(401);
-    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: 5 });
+    const saved = await put({ slotsLeft: 5, slotsTotal: 12 });
+    expect([saved.status, saved.body]).toEqual([200, { slotsLeft: 5, slotsTotal: 12 }]);
+    expect((await http().get("/api/operator/founding-promo").set("Cookie", op)).body).toEqual({ slotsLeft: 5, slotsTotal: 12 });
+    for (const bad of [-1, 2.5, "5", null]) expect((await put({ slotsLeft: bad, slotsTotal: 10 })).status, String(bad)).toBe(400);
+    expect((await put({ slotsLeft: 5 })).status, "no total").toBe(400);
+    const tooMany = await put({ slotsLeft: 6, slotsTotal: 5 });
+    expect([tooMany.status, JSON.stringify(tooMany.body)]).toEqual([400, expect.stringContaining("Slots left can't be more than the total")]);
+    expect((await put({ slotsLeft: 1, slotsTotal: 1 }, "")).status).toBe(401);
+    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: 5, slotsTotal: 12 });
   });
 });

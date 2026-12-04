@@ -29,7 +29,7 @@ export function PlansScreen() {
     <SignupFrame wide>
       {(prices.isLoading || promo.isLoading) && <Loading label="Loading the plans" />}
       {prices.error && <ErrorState what="the plans" onRetry={() => void prices.refetch()} />}
-      {prices.data && !promo.isLoading && <Plans content={plansContent(prices.data, promo.data?.slotsLeft ?? 0)} />}
+      {prices.data && !promo.isLoading && <Plans content={plansContent(prices.data, promo.data)} />}
     </SignupFrame>
   );
 }
@@ -50,26 +50,18 @@ function Plans({ content: c }: { content: PlansContent }) {
 
   return (
     <div className="space-y-14">
-      {/* The promo sits in the hero, so it is on the first screen at 1280 and on a 375 phone. */}
-      <header className="space-y-6 text-center">
-        <div className="mx-auto max-w-2xl space-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
+      {/* One reading order: H1, intro, promo, the VAT line and PDF, then the plans. The promo sits in the hero, so it is on
+          the first screen at 1280 and on a 375 phone, with the same gap (space-y-8) above and below it. */}
+      <header className="space-y-8 text-center">
+        <div className="mx-auto max-w-2xl space-y-4">
+          <h1 className="text-display-2 font-semibold tracking-tight text-balance sm:text-display-1">{c.headline.title}</h1>
           <p className="text-ink-muted text-balance sm:text-lg">{c.headline.lead}</p>
         </div>
-        {c.headline.promo && (
-          <div className="mx-auto max-w-4xl">
-            <FoundingPromoNotice
-              note={c.headline.promo}
-              action={
-                <Button asChild className="bg-on-deep text-brand-deep hover:bg-on-deep/90 sm:w-full">
-                  <Link href="/get-started">Get started</Link>
-                </Button>
-              }
-            />
-          </div>
-        )}
-        <p className="text-sm text-ink-muted">{c.headline.note}</p>
-        <div>{pdfButton}</div>
+        {c.headline.promo && <FoundingPromoNotice note={c.headline.promo} />}
+        <div className="space-y-4">
+          <p className="text-sm text-ink-muted">{c.headline.note}</p>
+          {pdfButton}
+        </div>
       </header>
 
       <section aria-label="Plans" className="grid items-stretch gap-4 md:grid-cols-3">

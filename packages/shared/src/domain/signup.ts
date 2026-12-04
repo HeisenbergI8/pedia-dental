@@ -44,6 +44,8 @@ export const upfrontLines = (quote: AmountDue): SubscriptionLine[] => [
 export const FOUNDING_PROMO_ENDED = `The ${FOUNDING_PROMO} slots ran out just before your form was sent, so the normal setup fee applies. Contact Primolar if you have questions.`;
 /** Decision 8: "3 slots left" / "1 slot left". Only called while slots are left. Stated plainly, never "only". */
 export const slotsLeftText = (slotsLeft: number) => `${slotsLeft} ${slotsLeft === 1 ? "slot" : "slots"} left`;
+/** "3 of 10 founding slots left": the Plans page's count, with the total the operator set. */
+export const slotsOfTotalText = (slotsLeft: number, slotsTotal: number) => `${slotsLeft} of ${slotsTotal} founding ${slotsTotal === 1 ? "slot" : "slots"} left`;
 /** "Founding Clinic Promo: 3 slots left", the promo on one line (the PDF). */
 export const foundingSlotsText = (slotsLeft: number) => `${FOUNDING_PROMO}: ${slotsLeftText(slotsLeft)}`;
 /** "₱20,000": the promo speaks in whole pesos (setup fees are whole), so the hook reads at headline size. */

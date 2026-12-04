@@ -263,7 +263,7 @@ export const resetSignupHits = () => {
 
 /** Decision 7: a rejected sign-up that held a Founding Clinic Promo slot gives it back. The operator's reject and expireUnpaid. */
 export function returnFoundingSlot(s: Signup): void {
-  if (s.quote.foundingPromo) platform.foundingSlotsLeft += 1;
+  if (s.quote.foundingPromo) platform.foundingSlotsLeft = Math.min(platform.foundingSlotsLeft + 1, platform.foundingSlotsTotal); // never above the total
 }
 
 /**

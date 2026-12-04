@@ -182,7 +182,7 @@ describe("sign-ups seed (billing #34)", () => {
     expect(p.accounts.some((a) => sameClinicName(a.name, s.account.name) || a.contactEmail === s.account.contactEmail)).toBe(false);
   });
   it("starts the demo with a few Founding Clinic Promo slots, and no seeded sign-up holds one", () => {
-    expect(p.foundingSlotsLeft).toBe(3);
+    expect([p.foundingSlotsLeft, p.foundingSlotsTotal]).toEqual([3, 5]);
     expect(p.signups.every((s) => !s.quote.foundingPromo)).toBe(true);
   });
 });

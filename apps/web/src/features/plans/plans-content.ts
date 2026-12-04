@@ -1,5 +1,5 @@
 import {
-  GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingPromoOffer, foundingPromoTerms, type PriceList,
+  GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingPromoOffer, foundingPromoTerms, type FoundingPromo, type PriceList,
 } from "@pedia/shared";
 
 /**
@@ -17,7 +17,7 @@ export type PlansContent = {
 };
 
 /** The Founding Clinic Promo while slots are left: the offer, its terms and the count (decision 8). */
-export type FoundingPromoNote = { offer: string; terms: string; slotsLeft: number };
+export type FoundingPromoNote = { offer: string; terms: string; slotsLeft: number; slotsTotal: number };
 
 const POPULAR: Tier = "mid"; // D16: "Most popular" on Clinic
 const count = (n: number) => n.toLocaleString("en-PH");
@@ -47,16 +47,16 @@ function highlights(t: Tier): string[] {
 }
 
 /** The promo while slots are left, from the plans' setup fees; Get started shows the same note. */
-export function foundingPromoNote(prices: PriceList, slotsLeft: number): FoundingPromoNote {
+export function foundingPromoNote(prices: PriceList, { slotsLeft, slotsTotal }: FoundingPromo): FoundingPromoNote {
   const fees = Tier.options.map((t) => prices.plans[t].setupFee);
   const [low, high] = [Math.min(...fees), Math.max(...fees)];
-  return { offer: foundingPromoOffer(high), terms: foundingPromoTerms(low, high), slotsLeft };
+  return { offer: foundingPromoOffer(high), terms: foundingPromoTerms(low, high), slotsLeft, slotsTotal };
 }
 
-export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansContent {
+export function plansContent(prices: PriceList, founding: FoundingPromo = { slotsLeft: 0, slotsTotal: 0 }): PlansContent {
   const tiers = Tier.options;
   const pack = prices.textPack;
-  const promo = foundingSlotsLeft > 0; // decisions 8, 9: back to the normal fee on its own when the slots run out
+  const promo = founding.slotsLeft > 0; // decisions 8, 9: back to the normal fee on its own when the slots run out
   const setupFee = (t: Tier) => formatPeso(prices.plans[t].setupFee);
   const yes = (on: boolean, text: string, off = "—") => (on ? text : off);
   return {
@@ -64,7 +64,7 @@ export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansCon
       title: "Less paperwork. Fewer missed visits. More smiles.",
       lead: "Clinic software made for pediatric dentists. Every plan has the full dental chart, patient records and automatic reminders to parents. Pick the size that fits your clinic.",
       note: "Prices include VAT. Pay monthly by GCash, Maya or bank QR. Change plans any time.",
-      ...(promo && { promo: foundingPromoNote(prices, foundingSlotsLeft) }),
+      ...(promo && { promo: foundingPromoNote(prices, founding) }),
     },
     cards: tiers.map((t) => ({
       tier: t,

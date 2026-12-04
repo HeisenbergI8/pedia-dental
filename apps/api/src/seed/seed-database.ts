@@ -215,7 +215,7 @@ async function seedBilling(prisma: PrismaService, platform: Platform, files?: Fi
     textPackParts: textPack.parts, textPackPrice: textPack.price,
   };
   const qr = { paymentQrKey: null, paymentQrCaption: null, paymentQrUpdatedAt: null }; // decision 23: none seeded
-  const promo = { foundingSlotsLeft: platform.foundingSlotsLeft }; // decision 10: the demo starts with a few slots
+  const promo = { foundingSlotsLeft: platform.foundingSlotsLeft, foundingSlotsTotal: platform.foundingSlotsTotal }; // decision 10: the demo starts with a few slots
   await prisma.platformSettings.upsert({ where: { id: "primolar" }, create: { id: "primolar", ...fees, ...qr, ...promo }, update: { ...fees, ...qr, ...promo } });
   for (const s of platform.signups) await prisma.signup.create({ data: toSignupRow(s) });
   const subs = platform.subscriptions.map(subscriptionRows);

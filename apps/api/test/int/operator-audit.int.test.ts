@@ -84,9 +84,11 @@ describe("the operator's audit trail", () => {
     expect((await http().put("/api/operator/support").set("Cookie", op).send(support)).status).toBe(200);
     expect(await valuesOf("Support details")).toEqual([support]);
 
-    const slotsBefore = (await http().get("/api/operator/founding-promo").set("Cookie", op)).body.slotsLeft;
-    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 4 })).status).toBe(200);
-    expect(await valuesOf("Founding Clinic Promo")).toEqual([{ slotsLeftBefore: slotsBefore, slotsLeftAfter: 4 }]);
+    const before = (await http().get("/api/operator/founding-promo").set("Cookie", op)).body;
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 4, slotsTotal: 12 })).status).toBe(200);
+    expect(await valuesOf("Founding Clinic Promo")).toEqual([
+      { slotsLeftBefore: before.slotsLeft, slotsTotalBefore: before.slotsTotal, slotsLeftAfter: 4, slotsTotalAfter: 12 },
+    ]);
   });
 
   it("is append-only", async () => {

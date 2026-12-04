@@ -22,7 +22,7 @@ export const signupHandlers = [
   http.get(url("/signups/prices"), () => HttpResponse.json(platform.prices)),
 
   // Founding Clinic Promo (decision 8): the Plans page and Get started show FREE setup while this is above 0.
-  http.get(url("/signups/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft } satisfies FoundingPromo)),
+  http.get(url("/signups/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft, slotsTotal: platform.foundingSlotsTotal } satisfies FoundingPromo)),
 
   // Billing #10–#11: refused on a duplicate with "contact Primolar"; otherwise waiting for its setup fee.
   http.post(url("/signups"), async ({ request }) => {

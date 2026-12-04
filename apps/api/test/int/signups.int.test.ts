@@ -407,6 +407,15 @@ describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
     expect(await slotsLeft()).toBe(1); // never returned twice
   });
 
+  it("never returns a slot above the total the operator set", async () => {
+    await setSlots(1);
+    const held = await signupOf((await submit(form({ choice: "default" }))).body.reference);
+    await prisma.platformSettings.update({ where: { id: "primolar" }, data: { foundingSlotsTotal: 0 } }); // lowered meanwhile
+    expect((await http().post(`/api/operator/signups/${held.id}/reject`).set("Cookie", op).send({ reason: "Test" })).status).toBe(200);
+    expect(await slotsLeft()).toBe(0);
+    await prisma.platformSettings.update({ where: { id: "primolar" }, data: { foundingSlotsTotal: 10 } });
+  });
+
   it("keeps the free setup through a plan change, payment and approval, and invoices it as FREE (Founding Clinic Promo)", async () => {
     const s = await signupOf((await submit(form({ choice: "default" }, "small"))).body.reference);
     await setSlots(0); // decision 6: the slots running out meanwhile changes nothing for it
