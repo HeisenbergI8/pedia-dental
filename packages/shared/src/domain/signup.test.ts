@@ -121,7 +121,7 @@ describe("the Founding Clinic Promo quote (decisions 1, 4, 6)", () => {
   });
 
   it("says slot or slots", () => {
-    expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: only 1 slot left");
-    expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: only 3 slots left");
+    expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: 1 slot left");
+    expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: 3 slots left");
   });
 });

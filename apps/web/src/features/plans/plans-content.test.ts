@@ -30,13 +30,17 @@ describe("the Plans page's content (D16, D18)", () => {
 describe("the Founding Clinic Promo (decisions 8, 9)", () => {
   it("shows the setup fee crossed out, FREE and the slots left while slots are left", () => {
     const c = plansContent(SEED_PRICES, 3);
-    expect(c.headline.promo).toBe("Founding Clinic Promo: only 3 slots left");
+    expect(c.headline.promo).toEqual({
+      offer: "Setup is free for the first clinics that join Primolar",
+      terms: `No setup fee on any plan. It is normally ${formatPeso(SEED_PRICES.plans.small.setupFee)} to ${formatPeso(SEED_PRICES.plans.big.setupFee)}. When the last slot is taken, the normal setup fee applies again.`,
+      slotsLeft: 3,
+    });
     for (const card of c.cards) expect(card).toMatchObject({ setup: "FREE setup", setupWas: formatPeso(SEED_PRICES.plans[card.tier].setupFee) });
     expect(c.table.find((r) => r.row === "One-time setup")).toMatchObject({ cells: { small: "FREE", mid: "FREE", big: "FREE" } });
   });
 
   it("is exactly today's page when no slots are left", () => {
     expect(plansContent(SEED_PRICES, 0)).toEqual(plansContent(SEED_PRICES));
-    expect(JSON.stringify(plansContent(SEED_PRICES))).not.toMatch(/FREE|Founding|waive/i);
+    expect(JSON.stringify(plansContent(SEED_PRICES))).not.toMatch(/FREE|Founding|waive|slot/i);
   });
 });

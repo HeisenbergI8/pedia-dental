@@ -26,6 +26,7 @@ import {
   showDuplicate,
   type SignupFiles,
 } from "./signup-fields";
+import { FoundingPromoNotice } from "./founding-promo-notice";
 import { SignupFrame } from "./signup-frame";
 
 type Field = FieldPath<GetStartedInput>;
@@ -79,13 +80,14 @@ export function GetStartedScreen() {
       </header>
       {(prices.isLoading || promo.isLoading) && <Loading label="Loading plans and prices" />}
       {prices.error && <ErrorState what="the plans and prices" onRetry={() => void prices.refetch()} />}
-      {prices.data && !promo.isLoading && <SignupSteps prices={prices.data} foundingPromo={(promo.data?.slotsLeft ?? 0) > 0} />}
+      {prices.data && !promo.isLoading && <SignupSteps prices={prices.data} foundingSlotsLeft={promo.data?.slotsLeft ?? 0} />}
       <CheckSignup />
     </SignupFrame>
   );
 }
 
-function SignupSteps({ prices, foundingPromo }: { prices: PriceList; foundingPromo: boolean }) {
+function SignupSteps({ prices, foundingSlotsLeft }: { prices: PriceList; foundingSlotsLeft: number }) {
+  const foundingPromo = foundingSlotsLeft > 0;
   const router = useRouter();
   const send = useSubmitSignup();
   const [files, setFiles] = useState<SignupFiles>({ references: [] });
@@ -186,6 +188,7 @@ function SignupSteps({ prices, foundingPromo }: { prices: PriceList; foundingPro
             {step === 0 && <SignupClinicFields />}
             {step === 1 && (
               <>
+                {foundingPromo && <FoundingPromoNotice slotsLeft={foundingSlotsLeft} />}
                 <SignupPlanFields prices={prices} foundingPromo={foundingPromo} />
                 <p className="rounded-lg bg-selected px-4 py-3 text-sm text-ink-muted">
                   Due when you sign up: <span className="font-semibold text-ink tabular-nums">{formatPeso(quote.total)}</span>,{" "}

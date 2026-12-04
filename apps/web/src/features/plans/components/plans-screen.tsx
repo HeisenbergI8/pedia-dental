@@ -11,6 +11,7 @@ import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
 import { Was } from "@/features/signup/components/signup-fields";
+import { FoundingPromoNotice } from "@/features/signup/components/founding-promo-notice";
 import { SignupFrame } from "@/features/signup/components/signup-frame";
 import { useFoundingPromo, usePrices } from "@/features/signup/api";
 import { formatDate } from "@/lib/format";
@@ -53,9 +54,20 @@ function Plans({ content: c }: { content: PlansContent }) {
         <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
         <p className="text-lg text-ink-muted text-balance">{c.headline.lead}</p>
         <p className="text-sm text-ink-muted">{c.headline.note}</p>
-        {c.headline.promo && <p className="mx-auto inline-flex rounded-full bg-brand px-3 py-1 text-sm font-semibold text-brand-ink">{c.headline.promo}</p>}
         <div className="pt-2">{pdfButton}</div>
       </header>
+
+      {c.headline.promo && (
+        <FoundingPromoNotice
+          slotsLeft={c.headline.promo.slotsLeft}
+          terms={c.headline.promo.terms}
+          action={
+            <Button asChild className="sm:w-full">
+              <Link href="/get-started">Get started</Link>
+            </Button>
+          }
+        />
+      )}
 
       <section aria-label="Plans" className="grid items-stretch gap-4 md:grid-cols-3">
         {c.cards.map((card) => <Card key={card.tier} card={card} />)}
@@ -162,7 +174,7 @@ function Card({ card }: { card: PlanCard }) {
       </p>
       <p className="-mt-2 text-sm text-ink-muted">
         {card.setupWas && <Was>{card.setupWas}</Was>}
-        <span className={card.setupWas ? "font-semibold text-ink" : undefined}>{card.setup}</span>
+        <span className={card.setupWas ? "font-semibold text-brand" : undefined}>{card.setup}</span>
       </p>
       <ul className="mb-2 space-y-2.5">
         {card.top.map((t) => (

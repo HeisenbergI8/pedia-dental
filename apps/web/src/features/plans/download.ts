@@ -1,4 +1,4 @@
-import { DEFAULT_BRAND_COLOR, TIER_LABEL, Tier } from "@pedia/shared";
+import { DEFAULT_BRAND_COLOR, TIER_LABEL, Tier, foundingSlotsText } from "@pedia/shared";
 import type { DocContent } from "@/features/documents/content";
 import { downloadPdf } from "@/features/documents/download";
 import type { PlansContent } from "./plans-content";
@@ -17,7 +17,8 @@ export function plansPdf(c: PlansContent, on: string): DocContent {
     fileName: "primolar-plans.pdf",
     letterhead: { clinicName: "Primolar", branchLine: "Pediatric dental clinic software", logoUrl: null, ring: DEFAULT_BRAND_COLOR },
     blocks: [
-      { kind: "text", heading: c.headline.title, paragraphs: [c.headline.lead, c.headline.note, ...(c.headline.promo ? [c.headline.promo] : [])] },
+      { kind: "text", heading: c.headline.title, paragraphs: [c.headline.lead, c.headline.note] },
+      ...(c.headline.promo ? [{ kind: "text" as const, heading: foundingSlotsText(c.headline.promo.slotsLeft), paragraphs: [`${c.headline.promo.offer}.`, c.headline.promo.terms] }] : []),
       ...c.cards.map((card) => ({
         kind: "rows" as const,
         heading: `${card.name}${card.popular ? " (most popular)" : ""}: ${card.price} a month`,
