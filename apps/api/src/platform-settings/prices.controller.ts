@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Put } from "@nestjs/common";
-import { PriceList } from "@pedia/shared";
+import { FoundingPromo, PriceList } from "@pedia/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { PlatformSettingsService } from "./platform-settings.service";
 import { OperatorAudited } from "../operator-audit/operator-audited";
@@ -16,6 +16,12 @@ export class PricesController {
     return this.settings.prices();
   }
 
+  /** Founding Clinic Promo (decision 8): the Plans page and Get started show FREE setup while this is above 0. */
+  @Get("signups/founding-promo")
+  publicFoundingPromo(): Promise<FoundingPromo> {
+    return this.settings.foundingPromo();
+  }
+
   @Get("operator/prices")
   prices(): Promise<PriceList> {
     return this.settings.prices();
@@ -30,5 +36,20 @@ export class PricesController {
   })
   save(@Body(new ZodValidationPipe(PriceList)) list: PriceList): Promise<PriceList> {
     return this.settings.savePrices(list);
+  }
+
+  @Get("operator/founding-promo")
+  foundingPromo(): Promise<FoundingPromo> {
+    return this.settings.foundingPromo();
+  }
+
+  @Put("operator/founding-promo")
+  @OperatorAudited({
+    action: "update", record: "Founding Clinic Promo", detail: "Free setup slots saved",
+    before: (refs) => refs.get(PlatformSettingsService, { strict: false }).foundingPromo(),
+    values: ({ before, answer }) => ({ ...(before ? { slotsLeftBefore: (before as FoundingPromo).slotsLeft } : {}), slotsLeftAfter: (answer as FoundingPromo).slotsLeft }),
+  })
+  saveFoundingPromo(@Body(new ZodValidationPipe(FoundingPromo)) input: FoundingPromo): Promise<FoundingPromo> {
+    return this.settings.saveFoundingPromo(input);
   }
 }

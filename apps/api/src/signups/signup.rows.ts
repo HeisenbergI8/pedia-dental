@@ -19,7 +19,7 @@ export function toSignupRow(s: Signup): Prisma.SignupCreateInput {
     branding: b.choice, brandColor: b.choice === "own" ? b.brandColor : null, headingFont: b.choice === "own" ? b.headingFont : null,
     brief: b.choice === "designed" ? b.brief : null, logoKey: s.logoRef ?? null, referenceKeys: s.referenceRefs,
     quoteSetupFee: s.quote.setupFee, quoteFirstMonth: s.quote.firstMonth, quoteDesignAddOn: s.quote.designAddOn,
-    quoteTotal: s.quote.total, quoteVat: s.quote.vat,
+    quoteTotal: s.quote.total, quoteVat: s.quote.vat, quoteListSetupFee: s.quote.foundingPromo?.listSetupFee ?? null,
     paymentMethod: s.payment?.method ?? null, paymentReference: s.payment?.reference ?? null,
     paidOn: s.payment ? day(s.payment.paidOn) : null, paymentAmount: s.payment?.amount ?? null,
     paymentRecordedAt: s.payment ? new Date(s.payment.recordedAt) : null,
@@ -46,7 +46,10 @@ export function toSignup(r: SignupRow): Signup {
     branch: { name: r.branchName, address: r.branchAddress, phone: r.branchPhone, openingHours: OpeningHours.parse(r.branchOpeningHours) },
     owner: { fullName: r.ownerName, email: r.ownerEmail, role: r.ownerRole },
     branding, logoRef: opt(r.logoKey), referenceRefs: ReferenceKeys.parse(r.referenceKeys),
-    quote: { setupFee: r.quoteSetupFee, firstMonth: r.quoteFirstMonth, designAddOn: r.quoteDesignAddOn, total: r.quoteTotal, vat: r.quoteVat },
+    quote: {
+      setupFee: r.quoteSetupFee, firstMonth: r.quoteFirstMonth, designAddOn: r.quoteDesignAddOn, total: r.quoteTotal, vat: r.quoteVat,
+      ...(r.quoteListSetupFee !== null && { foundingPromo: { listSetupFee: r.quoteListSetupFee } }),
+    },
     ...(r.paymentMethod && {
       payment: {
         method: r.paymentMethod, reference: opt(r.paymentReference), paidOn: isoDay(r.paidOn!), amount: r.paymentAmount!,

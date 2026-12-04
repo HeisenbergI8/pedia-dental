@@ -210,6 +210,27 @@ async function signOutOperator(page: Page) {
   await expect(page).toHaveURL(/\/operator\/login/);
 }
 
+const slotsBox = (page: Page) => page.getByLabel("Free setup slots left", { exact: true });
+
+/** The console's Price list, signed in as the operator. */
+async function openPriceList(page: Page) {
+  await signInOperator(page);
+  await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Price list" }).click();
+  await expect(slotsBox(page)).toBeVisible();
+}
+
+/** Founding Clinic Promo: sets the free setup slots through the console (the MSW demo starts every test with 3). */
+async function setFoundingSlots(page: Page, slots: number) {
+  await openPriceList(page);
+  await slotsBox(page).fill(String(slots));
+  await page.getByRole("button", { name: "Save slots" }).click();
+  await expect(page.getByText("Free setup slots saved")).toBeVisible();
+  await signOutOperator(page);
+}
+
+/** A test that reads the normal setup fee turns the promo off first, rather than changing its figures. */
+const turnFoundingPromoOff = (page: Page) => setFoundingSlots(page, 0);
+
 /** The new Owner signs in with the temporary password, chooses their own, and passes the first-sign-in notices. */
 async function ownerFirstSignIn(page: Page, email: string, password: string) {
   const signInForm = page.getByRole("region", { name: "Sign in" });
@@ -258,7 +279,7 @@ test.describe("happy paths", () => {
     await submitSignup(page);
 
     await expect(page.getByRole("heading", { level: 1, name: `Thank you. ${c.name} is signed up` })).toBeVisible();
-    await expect(page.getByText("Waiting for setup fee")).toBeVisible();
+    await expect(page.getByText("Waiting for payment")).toBeVisible();
     await expect(page.getByText(`${c.name} · Clinic plan · Use my own`)).toBeVisible();
     const reference = await readReference(page);
 
@@ -313,6 +334,7 @@ test.describe("happy paths", () => {
   });
 
   test("a clinic asks Primolar to design its look, with a brief and reference images, and pays the design fee", async ({ page }) => {
+    await turnFoundingPromoOff(page);
     const c = clinic();
     await openGetStarted(page);
     await fillClinic(page, c, {
@@ -339,6 +361,7 @@ test.describe("happy paths", () => {
   });
 
   test("the amount due follows the plan and look the clinic picks, VAT included", async ({ page }) => {
+    await turnFoundingPromoOff(page);
     await openGetStarted(page);
     await fillClinicStep(page, clinic());
     await next(page, "Plan");
@@ -393,12 +416,88 @@ test.describe("happy paths", () => {
     await checkReference(page, `  ${HAGIKGIK.reference.toLowerCase()} `);
     await expect(page).toHaveURL(new RegExp(`/get-started/${HAGIKGIK.reference}$`));
     await expect(page.getByRole("heading", { level: 1, name: `Thank you. ${HAGIKGIK.name} is signed up` })).toBeVisible();
-    await expect(page.getByText("Waiting for setup fee")).toBeVisible();
+    await expect(page.getByText("Waiting for payment")).toBeVisible();
     await expect(page.getByText("Primolar will send you payment details.")).toBeVisible(); // B12 decision 23: no QR yet
     await expect(page.getByText(`${HAGIKGIK.name} · Clinic plan · Design it for me`)).toBeVisible();
     // A bookmarked status page still opens after a reload.
     await page.reload();
     await expect(page.getByText(HAGIKGIK.reference, { exact: true })).toBeVisible();
+  });
+
+  test("the Founding Clinic Promo shows FREE setup on the Plans page and Get started, and the quote keeps it", async ({ page }) => {
+    await page.goto("/plans");
+    await expect(page.getByText("Founding Clinic Promo: only 3 slots left")).toBeVisible();
+    const starter = page.getByRole("article", { name: "Starter plan" });
+    await expect(starter.locator("s")).toHaveText(/Normally ₱5,000\.00/);
+    await expect(starter.getByText("FREE setup")).toBeVisible();
+    const setupRow = page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "One-time setup" }) });
+    await expect(setupRow.getByRole("cell")).toHaveText([/FREE$/, /FREE$/, /FREE$/]);
+
+    const c = clinic();
+    await openGetStarted(page);
+    await fillClinicStep(page, c);
+    await next(page, "Plan");
+    await expect(plan(page, "Starter")).toContainText(/Normally ₱5,000\.00 FREE setup/);
+    await expect(page.getByText(/Due when you sign up: .*15,000\.00, your first month\. Setup is FREE with the Founding Clinic Promo\./)).toBeVisible();
+    await next(page, "First branch");
+    await fillBranchStep(page, c);
+    await next(page, "Owner");
+    await fillOwnerStep(page, c);
+    await next(page, "Your clinic's look");
+    await next(page, "Check and send");
+    await expect(amountRow(page, "Setup fee (Founding Clinic Promo)")).toHaveText(/Normally ₱5,000\.00 FREE/);
+    await expect(amountRow(page, "Total")).toHaveText(/15,000/);
+    await submitSignup(page);
+
+    await expect(page.getByRole("heading", { level: 1, name: `Thank you. ${c.name} is signed up` })).toBeVisible();
+    await expect(amountRow(page, "Setup fee (Founding Clinic Promo)")).toHaveText(/FREE/);
+    await expect(amountRow(page, "Total")).toHaveText(/15,000/);
+    await page.goto("/plans");
+    await expect(page.getByText("Founding Clinic Promo: only 2 slots left")).toBeVisible();
+  });
+
+  test("when the last free setup slot goes, the Plans page and Get started show the normal setup fee", async ({ page }) => {
+    await setFoundingSlots(page, 1);
+    await signUp(page, clinic());
+    await page.goto("/plans");
+    await expect(page.getByRole("article", { name: "Starter plan" }).getByText("₱5,000.00 one-time setup")).toBeVisible();
+    await expect(page.getByText(/Founding Clinic Promo/)).toHaveCount(0);
+    await openGetStarted(page);
+    await fillClinicStep(page, clinic());
+    await next(page, "Plan");
+    await expect(plan(page, "Starter")).toContainText("₱5,000.00 setup");
+    await expect(page.getByText(/Due when you sign up: .*20,000\.00, the setup fee and your first month\./)).toBeVisible();
+  });
+
+  test("the Founding Clinic Promo: the console sets the slots, marks a sign-up that holds one, and gives it back on reject", async ({ page }) => {
+    const slots = slotsBox(page);
+    const kept = clinic();
+    await signUp(page, kept);
+    const back = clinic();
+    await signUp(page, back);
+    await openPriceList(page);
+    await expect(slots).toHaveValue("1");
+
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Sign-ups" }).click();
+    await page.getByRole("link", { name: back.name, exact: true }).click();
+    await expect(page.getByText("Holds a Founding Clinic Promo slot: free setup (normally ₱5,000.00). Rejecting this sign-up gives the slot back.")).toBeVisible();
+    await page.getByRole("button", { name: "Reject" }).click();
+    const dialog = page.getByRole("dialog", { name: `Reject ${back.name}?` });
+    await dialog.getByLabel("Reason for the client").fill("Signed up twice");
+    await dialog.getByRole("button", { name: "Reject sign-up" }).click();
+    await expect(page.getByText(`${back.name} rejected`)).toBeVisible();
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Price list" }).click();
+    await expect(slots).toHaveValue("2");
+
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Sign-ups" }).click();
+    await page.getByRole("link", { name: kept.name, exact: true }).click();
+    await recordPayment(page);
+    await approve(page, kept);
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Clinic accounts" }).click();
+    await page.getByRole("link", { name: kept.name, exact: true }).click();
+    // The first payment is the quote without the setup fee. Its invoice line "Setup fee: FREE (Founding Clinic Promo)"
+    // is printed only in the invoice PDF; the API and mock tests check the stored line.
+    await expect(page.getByRole("table", { name: "Payments to Primolar" }).locator("tbody tr").last()).toContainText("₱15,000.00");
   });
 
   test("a client copies the reference from the thank-you page", async ({ page, context }) => {
@@ -773,7 +872,7 @@ test.describe("failed paths", () => {
     await expect(page.getByRole("dialog", { name: "Record payment" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByText("Waiting for setup fee").first()).toBeVisible();
+    await expect(page.getByText("Waiting for payment").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve and create clinic" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Record payment" })).toBeFocused();
   });
@@ -913,6 +1012,7 @@ test.describe("edge cases", () => {
   });
 
   test("a whole sign-up can be filled and sent with the keyboard only", async ({ page }) => {
+    await turnFoundingPromoOff(page); // it reads the normal amount due
     const c = clinic();
     await openGetStarted(page);
     await field(page, "Clinic name").focus();

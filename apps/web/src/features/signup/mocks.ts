@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { GetStartedInput, RECEIPT_RULES, ReceiptUploadInput, SIGNUP_LIMIT_MESSAGE } from "@pedia/shared";
+import { FoundingPromo, GetStartedInput, RECEIPT_RULES, ReceiptUploadInput, SIGNUP_LIMIT_MESSAGE } from "@pedia/shared";
 import { env } from "@/lib/env";
 import { platform } from "@/mocks/db";
 import { onlineAgreement } from "@pedia/seed";
@@ -20,6 +20,9 @@ const NOT_FOUND = () => new HttpResponse("We can't find a sign-up with that refe
 export const signupHandlers = [
   // The plans' prices, for the form's running total (billing #23). Registered before :reference.
   http.get(url("/signups/prices"), () => HttpResponse.json(platform.prices)),
+
+  // Founding Clinic Promo (decision 8): the Plans page and Get started show FREE setup while this is above 0.
+  http.get(url("/signups/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft } satisfies FoundingPromo)),
 
   // Billing #10–#11: refused on a duplicate with "contact Primolar"; otherwise waiting for its setup fee.
   http.post(url("/signups"), async ({ request }) => {

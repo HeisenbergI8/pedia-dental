@@ -83,6 +83,10 @@ describe("the operator's audit trail", () => {
     const support = { email: "help@primolar.demo", chatUrl: "https://chat.primolar.demo/help" };
     expect((await http().put("/api/operator/support").set("Cookie", op).send(support)).status).toBe(200);
     expect(await valuesOf("Support details")).toEqual([support]);
+
+    const slotsBefore = (await http().get("/api/operator/founding-promo").set("Cookie", op)).body.slotsLeft;
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 4 })).status).toBe(200);
+    expect(await valuesOf("Founding Clinic Promo")).toEqual([{ slotsLeftBefore: slotsBefore, slotsLeftAfter: 4 }]);
   });
 
   it("is append-only", async () => {

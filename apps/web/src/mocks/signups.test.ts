@@ -8,6 +8,7 @@ import {
   SIGNUP_REFUSED_MESSAGE,
   SignupStatusView,
   UNPAID_SIGNUP_REASON,
+  FoundingPromo,
   amountDue,
   type GetStartedInput,
 } from "@pedia/shared";
@@ -39,6 +40,7 @@ beforeEach(resetSignupHits); // B12 decision 14: each test starts under the hour
 beforeAll(() => {
   server.listen({ onUnhandledFrame: "error" });
   vi.stubGlobal("document", { cookie: "" }); // no session of any kind: the form is public (billing #4)
+  platform.foundingSlotsLeft = 0; // the promo has its own describe; every other case quotes the normal setup fee
 });
 afterAll(() => {
   server.close();
@@ -156,5 +158,57 @@ describe("B12: the hourly limit and rejected sign-ups' files (decisions 14, 15)"
     expect((await api(`/signups/${recent.reference}`, SignupStatusView)).status).toBe("waiting");
     expect((await api(`/signups/${checking.reference}`, SignupStatusView)).status).toBe("waiting");
     expect((await submit(form("Unpaid", { choice: "default" }))).status).toBe("waiting"); // the name and email are free again
+  });
+
+  it("returns the slot when an unpaid sign-up expires", async () => {
+    platform.foundingSlotsLeft = 1;
+    const made = await submit(form("PromoUnpaid", { choice: "default" }));
+    expect([made.quote.foundingPromo, platform.foundingSlotsLeft]).toEqual([{ listSetupFee: platform.prices.plans.small.setupFee }, 0]);
+    Object.assign(platform.signups.find((s) => s.reference === made.reference)!, { submittedAt: new Date(Date.now() - 15 * 86_400_000).toISOString() });
+    resetPurge();
+    await api("/signups/prices", z.unknown()); // any request runs the daily jobs
+    expect(await api(`/signups/${made.reference}`, SignupStatusView)).toMatchObject({ status: "rejected", rejectionReason: UNPAID_SIGNUP_REASON });
+    expect(platform.foundingSlotsLeft).toBe(1);
+    platform.foundingSlotsLeft = 0;
+  });
+});
+
+describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
+  const slotsLeft = async () => (await api("/signups/founding-promo", FoundingPromo)).slotsLeft;
+  beforeEach(() => {
+    platform.foundingSlotsLeft = 2;
+  });
+  afterAll(() => {
+    platform.foundingSlotsLeft = 0;
+  });
+
+  it("takes a free setup slot at submission: setup fee ₱0, the promo marked, one slot fewer", async () => {
+    const view = await submit(form("Promo1", { choice: "designed", brief: "Teal, friendly" }, "mid"), { references: [png()] });
+    expect(view.quote).toEqual(amountDue(platform.prices, "mid", "designed", true));
+    expect(view.quote).toMatchObject({ setupFee: 0, foundingPromo: { listSetupFee: platform.prices.plans.mid.setupFee } });
+    expect(await slotsLeft()).toBe(1);
+  });
+
+  it("charges the normal setup fee once the slots run out, and the public count reads 0", async () => {
+    platform.foundingSlotsLeft = 1;
+    await submit(form("Promo2", { choice: "default" }));
+    const after = await submit(form("Promo3", { choice: "default" }));
+    expect(after.quote).toEqual(amountDue(platform.prices, "small", "default"));
+    expect(after.quote.foundingPromo).toBeUndefined();
+    expect(await slotsLeft()).toBe(0);
+  });
+
+  it("never gives the last slot to two sign-ups sent at once", async () => {
+    platform.foundingSlotsLeft = 1;
+    const results = await Promise.all([0, 1, 2, 3, 4].map((i) => submit(form(`Race${i}`, { choice: "default" }))));
+    expect(results.filter((r) => r.quote.foundingPromo)).toHaveLength(1);
+    expect(await slotsLeft()).toBe(0);
+  });
+
+  it("never spends a slot on a refused sign-up", async () => {
+    const taken = form("Promo4", { choice: "default" });
+    await submit(taken); // takes one (2 → 1)
+    await expect(submit(taken)).rejects.toMatchObject({ status: 409 }); // the same name again: refused before the slot
+    expect(await slotsLeft()).toBe(1);
   });
 });

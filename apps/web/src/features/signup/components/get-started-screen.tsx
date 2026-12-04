@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckIcon } from "lucide-react";
 import { FormProvider, useForm, useFormContext, useWatch, type FieldErrors, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BRANDING_CHOICE_LABEL, GetStartedInput, TIER_LABEL, amountDue, brandColorProblem, formatPeso, openingHoursSummary, type PriceList } from "@pedia/shared";
+import { BRANDING_CHOICE_LABEL, FOUNDING_PROMO, GetStartedInput, TIER_LABEL, amountDue, brandColorProblem, formatPeso, openingHoursSummary, type PriceList } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { CheckField } from "@/components/check-field";
 import { ErrorState } from "@/components/error-state";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { usePrices, useSubmitSignup } from "../api";
+import { useFoundingPromo, usePrices, useSubmitSignup } from "../api";
 import {
   AmountDueSummary,
   SignupBranchFields,
@@ -60,6 +60,8 @@ function firstError(errors: FieldErrors, prefix = ""): string | undefined {
 /** Billing #4–#11: the public form, one step at a time. No sign-in; the clinic exists only once Primolar approves it (#12). */
 export function GetStartedScreen() {
   const prices = usePrices();
+  // Decision 8: waited for, so the fee never flips from full to FREE; a failed read quotes the normal fee.
+  const promo = useFoundingPromo();
   return (
     <SignupFrame>
       <header className="space-y-2">
@@ -75,15 +77,15 @@ export function GetStartedScreen() {
           </a>
         </p>
       </header>
-      {prices.isLoading && <Loading label="Loading plans and prices" />}
+      {(prices.isLoading || promo.isLoading) && <Loading label="Loading plans and prices" />}
       {prices.error && <ErrorState what="the plans and prices" onRetry={() => void prices.refetch()} />}
-      {prices.data && <SignupSteps prices={prices.data} />}
+      {prices.data && !promo.isLoading && <SignupSteps prices={prices.data} foundingPromo={(promo.data?.slotsLeft ?? 0) > 0} />}
       <CheckSignup />
     </SignupFrame>
   );
 }
 
-function SignupSteps({ prices }: { prices: PriceList }) {
+function SignupSteps({ prices, foundingPromo }: { prices: PriceList; foundingPromo: boolean }) {
   const router = useRouter();
   const send = useSubmitSignup();
   const [files, setFiles] = useState<SignupFiles>({ references: [] });
@@ -137,7 +139,8 @@ function SignupSteps({ prices }: { prices: PriceList }) {
       send.mutate(
         { input, logo: files.logo, references: files.references },
         {
-          onSuccess: (view) => router.push(`/get-started/${view.reference}`),
+          // The form showed FREE but the last slot went first: the status page says why the fee is back.
+          onSuccess: (view) => router.push(`/get-started/${view.reference}${foundingPromo && !view.quote.foundingPromo ? "?promo=ended" : ""}`),
           // Billing #10: a duplicate name or email is fixed on step 1, under its field.
           onError: (e) =>
             showDuplicate(e, (field, error) => {
@@ -159,7 +162,8 @@ function SignupSteps({ prices }: { prices: PriceList }) {
   useEffect(() => {
     if (send.error && !fieldConflict) refusal.current?.focus();
   }, [send.error, fieldConflict]);
-  const quote = amountDue(prices, tier, choice);
+  // Decision 8: shown while slots are left. The server takes the slot at submission and its answer is the real quote.
+  const quote = amountDue(prices, tier, choice, foundingPromo);
   const last = step === REVIEW;
 
   return (
@@ -182,10 +186,12 @@ function SignupSteps({ prices }: { prices: PriceList }) {
             {step === 0 && <SignupClinicFields />}
             {step === 1 && (
               <>
-                <SignupPlanFields prices={prices} />
+                <SignupPlanFields prices={prices} foundingPromo={foundingPromo} />
                 <p className="rounded-lg bg-selected px-4 py-3 text-sm text-ink-muted">
-                  Due when you sign up: <span className="font-semibold text-ink tabular-nums">{formatPeso(quote.total)}</span>, the setup fee and your
-                  first month{quote.designAddOn > 0 ? ", and the design" : ""}.
+                  Due when you sign up: <span className="font-semibold text-ink tabular-nums">{formatPeso(quote.total)}</span>,{" "}
+                  {quote.foundingPromo
+                    ? `your first month${quote.designAddOn > 0 ? " and the design" : ""}. Setup is FREE with the ${FOUNDING_PROMO}.`
+                    : `the setup fee and your first month${quote.designAddOn > 0 ? ", and the design" : ""}.`}
                 </p>
               </>
             )}
@@ -198,8 +204,8 @@ function SignupSteps({ prices }: { prices: PriceList }) {
                 <Review files={files} onChange={(at) => go(at)} />
                 <AmountDueSummary quote={quote} />
                 <p className="text-sm text-ink-muted">
-                  Paid once, upfront: the setup fee and your first month{quote.designAddOn > 0 ? ", and the design" : ""}. You&apos;ll
-                  see how to pay on the next page.
+                  Paid once, upfront: {quote.foundingPromo ? "your first month" : "the setup fee and your first month"}
+                  {quote.designAddOn > 0 ? ", and the design" : ""}. You&apos;ll see how to pay on the next page.
                 </p>
                 <CheckField name="acceptTerms">
                   I&apos;m authorised to act for this clinic and accept the{" "}

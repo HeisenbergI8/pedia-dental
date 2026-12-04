@@ -12,6 +12,7 @@ import { SectionCard } from "@/components/section-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useOperatorPrices, useSavePrices } from "../api";
+import { FoundingPromoCard } from "./founding-promo-card";
 import { PaymentQrCard } from "./payment-qr-card";
 import { SupportSettingsCard } from "./support-cards";
 
@@ -54,6 +55,7 @@ export function PriceListScreen() {
       {prices.isLoading && <Loading label="Loading the price list" />}
       {prices.error && <ErrorState what="the price list" onRetry={() => void prices.refetch()} />}
       {prices.data && <PriceFields key={JSON.stringify(prices.data)} prices={prices.data} />}
+      <FoundingPromoCard />
       <PaymentQrCard />
       <SupportSettingsCard />
     </div>

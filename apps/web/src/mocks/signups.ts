@@ -137,6 +137,10 @@ export function brandingRefusal(branding: BrandingInput, hasLogo: boolean): Resp
  */
 export async function addSignup(input: SignupInput, files: { logo?: Blob; references: Blob[] }, source: Signup["source"], agreement: AgreementRecord): Promise<Signup> {
   const id = `signup_${shortId()}`;
+  // Founding Clinic Promo (decision 5): a form sign-up takes a free setup slot if one is left; a console one never does.
+  // Taken before any await, so two sign-ups in flight can't both take the last one.
+  const promo = source === "form" && platform.foundingSlotsLeft > 0;
+  if (promo) platform.foundingSlotsLeft -= 1;
   const signup: Signup = {
     // The four parts by name: the form's acceptance flag and the console's signed-on-file fields aren't stored as such.
     account: input.account,
@@ -148,7 +152,7 @@ export async function addSignup(input: SignupInput, files: { logo?: Blob; refere
     source,
     submittedAt: new Date().toISOString(),
     referenceRefs: [],
-    quote: amountDue(platform.prices, input.account.tier, input.branding.choice),
+    quote: amountDue(platform.prices, input.account.tier, input.branding.choice, promo),
     status: "waiting",
     agreement, // privacy #7, #8
   };
@@ -257,13 +261,21 @@ export const resetSignupHits = () => {
   signupHits = [];
 };
 
+/** Decision 7: a rejected sign-up that held a Founding Clinic Promo slot gives it back. The operator's reject and expireUnpaid. */
+export function returnFoundingSlot(s: Signup): void {
+  if (s.quote.foundingPromo) platform.foundingSlotsLeft += 1;
+}
+
 /**
  * #17: the API's nightly `signups.expire-unpaid`. A waiting sign-up still unpaid 14 days after it was submitted is
  * rejected ("Not paid within 14 days"), freeing its name and email; one with a receipt waiting is left alone.
  */
 function expireUnpaid(day: string): boolean {
   const due = platform.signups.filter((s) => unpaidSignupExpired(s, day) && latestReceipt({ kind: "signup", signupId: s.id })?.status !== "pending");
-  for (const s of due) Object.assign(s, { status: "rejected", rejection: { reason: UNPAID_SIGNUP_REASON, at: new Date().toISOString() } });
+  for (const s of due) {
+    Object.assign(s, { status: "rejected", rejection: { reason: UNPAID_SIGNUP_REASON, at: new Date().toISOString() } });
+    returnFoundingSlot(s);
+  }
   return due.length > 0;
 }
 

@@ -38,7 +38,8 @@ beforeEach(async () => {
   clock.set(new Date(start));
   await resetDatabase(prisma);
   await seedDatabase(prisma, new Hasher(), { DEMO_LOGINS: true }, seedPlatform(), app.get(FileStorage));
-  await prisma.platformSettings.update({ where: { id: "primolar" }, data: { paymentQrKey: "platform/payment-qr/qr.png", paymentQrUpdatedAt: new Date(start) } });
+  // foundingSlotsLeft 0: the promo is tested in signups.int.test.ts; these keep the amounts as written.
+  await prisma.platformSettings.update({ where: { id: "primolar" }, data: { paymentQrKey: "platform/payment-qr/qr.png", paymentQrUpdatedAt: new Date(start), foundingSlotsLeft: 0 } });
   op = await asOperator(app);
 }, 60_000);
 
@@ -307,5 +308,24 @@ describe("a sign-up's receipt (decision 7) and the purge (decision 15)", () => {
     expect(await signups.purgeRejectedFiles()).toBe(1); // Hagikgik, rejected 31 days ago; "unpaid" 29
     clock.set(new Date(start + 45 * 86_400_000));
     expect(await signups.purgeRejectedFiles()).toBe(1);
+  });
+
+  it("returns the slot when an unpaid sign-up expires", async () => {
+    await prisma.platformSettings.update({ where: { id: "primolar" }, data: { foundingSlotsLeft: 1 } });
+    const input = {
+      account: { name: "Ngipin Promo Dental", contactEmail: "hello@promo.demo", tin: "567-890-123", tier: "small" },
+      branch: { name: "Tagaytay", address: "1 Aguinaldo Hi-way, Tagaytay", phone: "(046) 483 0000", openingHours: DEFAULT_OPENING_HOURS },
+      owner: { fullName: "Dr. Promo Cruz", email: "owner@promo.demo", role: "admin" },
+      branding: { choice: "default" },
+      acceptTerms: true,
+    };
+    const res = await http().post("/api/signups").field("data", JSON.stringify(input));
+    expect(SignupStatusView.parse(res.body).quote.foundingPromo).toBeDefined();
+    const slots = async () => (await prisma.platformSettings.findUniqueOrThrow({ where: { id: "primolar" } })).foundingSlotsLeft;
+    expect(await slots()).toBe(0);
+    clock.set(new Date(start + 15 * 86_400_000));
+    expect(await app.get(SignupsService).expireUnpaid()).toBe(2); // it and the seeded Hagikgik, which held no slot
+    expect(SignupStatusView.parse((await http().get(`/api/signups/${res.body.reference}`)).body)).toMatchObject({ status: "rejected", rejectionReason: UNPAID_SIGNUP_REASON });
+    expect(await slots()).toBe(1);
   });
 });

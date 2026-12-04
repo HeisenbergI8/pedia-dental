@@ -25,7 +25,7 @@ const forWhat = (r: ReceiptToCheck) =>
     ? `Text top-up, ${r.packs} pack${r.packs === 1 ? "" : "s"} (${(r.parts ?? 0).toLocaleString("en-PH")} texts)`
     : r.periodStart
       ? `The month from ${format(parseISO(r.periodStart), "d MMMM yyyy")}`
-      : "Setup fee and first month";
+      : "Sign-up payment";
 const KIND_LABEL: Record<ReceiptToCheck["payer"]["kind"], string> = { signup: "New sign-up", subscription: "Monthly plan", text_topup: "Text top-up" };
 
 /** The receipt large enough to read on the card; a tap opens it full size here, not in a new tab. */

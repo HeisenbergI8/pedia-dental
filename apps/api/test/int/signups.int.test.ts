@@ -29,6 +29,7 @@ beforeAll(async () => {
   prisma = app.get(PrismaService);
   await resetDatabase(prisma);
   await seedDatabase(prisma, new Hasher(), { DEMO_LOGINS: true }, seedPlatform());
+  await setSlots(0); // the promo has its own describe; every other test here quotes the normal setup fee
   op = await asOperator(app);
 }, 60_000);
 afterAll(() => app.close());
@@ -58,6 +59,8 @@ function multipart(req: request.Test, data: unknown, files: Files = {}) {
 }
 const submit = (input: GetStartedInput, files?: Files) => multipart(http().post("/api/signups"), input, files);
 const signupOf = async (reference: string) => Signup.parse((await http().get("/api/operator/signups").set("Cookie", op)).body.find((s: Signup) => s.reference === reference));
+const setSlots = (slotsLeft: number) => prisma.platformSettings.update({ where: { id: "primolar" }, data: { foundingSlotsLeft: slotsLeft } });
+const slotsLeft = async () => (await http().get("/api/signups/founding-promo")).body.slotsLeft as number;
 const pay = (id: string) => http().post(`/api/operator/signups/${id}/payment`).set("Cookie", op).send({ method: "gcash", paidOn: "2026-10-18", reference: "GC-1" });
 
 describe("the public Get started form on MySQL (billing #4–#11)", () => {
@@ -135,14 +138,14 @@ describe("the public Get started form on MySQL (billing #4–#11)", () => {
 describe("sign-ups in the console on MySQL (billing #12–#15)", () => {
   it("lists the demo sign-up waiting for its setup fee", async () => {
     const rows = Signup.array().parse((await http().get("/api/operator/signups").set("Cookie", op)).body);
-    expect(signupStatusLabel(rows.find((s) => s.id === "signup_hagikgik")!)).toBe("Waiting for setup fee");
+    expect(signupStatusLabel(rows.find((s) => s.id === "signup_hagikgik")!)).toBe("Waiting for payment");
   });
 
   it("won't approve before the setup fee, records it once as the quoted total, then approves into a working clinic", async () => {
     const made = await submit(form({ choice: "own", brandColor: "#0d6e8c", headingFont: "poppins" }), { logo: [PNG, "image/png"] });
     const s = await signupOf(made.body.reference);
     const early = await http().post(`/api/operator/signups/${s.id}/approve`).set("Cookie", op);
-    expect([early.status, early.text]).toEqual([409, "Record the setup fee before approving"]);
+    expect([early.status, early.text]).toEqual([409, "Record the payment before approving"]);
     expect(Signup.parse((await pay(s.id)).body).payment?.amount).toBe(s.quote.total);
     expect([(await pay(s.id)).status, (await pay(s.id)).text]).toEqual([409, "The setup fee is already recorded"]);
     const counter = (await prisma.invoiceCounter.findUniqueOrThrow({ where: { id: "primolar" } })).next;
@@ -348,5 +351,96 @@ describe("the price list (billing #23, A2)", () => {
     } finally {
       await http().put("/api/operator/prices").set("Cookie", op).send(SEED_PRICES);
     }
+  });
+});
+
+describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
+  beforeEach(() => setSlots(2));
+  afterAll(() => setSlots(0));
+
+  it("takes a free setup slot at submission: setup fee ₱0, the promo marked, one slot fewer", async () => {
+    const res = await submit(form({ choice: "designed", brief: "Teal, friendly" }, "mid"), { references: [PNG] });
+    expect(res.status).toBe(201);
+    const view = SignupStatusView.parse(res.body);
+    expect(view.quote).toEqual(amountDue(SEED_PRICES, "mid", "designed", true));
+    expect(view.quote).toMatchObject({ setupFee: 0, foundingPromo: { listSetupFee: SEED_PRICES.plans.mid.setupFee } });
+    expect(await slotsLeft()).toBe(1);
+  });
+
+  it("charges the normal setup fee once the slots run out, and the public count reads 0", async () => {
+    await setSlots(1);
+    expect((await submit(form({ choice: "default" }))).status).toBe(201);
+    const after = await submit(form({ choice: "default" }));
+    expect(after.status).toBe(201);
+    const view = SignupStatusView.parse(after.body);
+    expect(view.quote.foundingPromo).toBeUndefined();
+    expect(view.quote).toEqual(amountDue(SEED_PRICES, "small", "default"));
+    expect(await slotsLeft()).toBe(0);
+  });
+
+  it("never gives the last slot to two sign-ups sent at once", async () => {
+    await setSlots(1);
+    const results = await Promise.all([0, 1, 2, 3, 4].map(() => submit(form({ choice: "default" }))));
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+    expect(results.filter((r) => r.body.quote.foundingPromo).length).toBe(1);
+    expect(await slotsLeft()).toBe(0);
+  });
+
+  it("never spends a slot on a refused sign-up", async () => {
+    const taken = form({ choice: "default" });
+    expect((await submit(taken)).status).toBe(201); // takes one (2 → 1)
+    expect((await submit(taken)).status).toBe(409); // the same name again: refused before the slot
+    expect(await slotsLeft()).toBe(1);
+  });
+
+  it("returns the slot when the operator rejects a sign-up that held one, and not for one that didn't", async () => {
+    await setSlots(1);
+    const held = await signupOf((await submit(form({ choice: "default" }))).body.reference);
+    const plain = await signupOf((await submit(form({ choice: "default" }))).body.reference);
+    expect([!!held.quote.foundingPromo, !!plain.quote.foundingPromo, await slotsLeft()]).toEqual([true, false, 0]);
+    const reject = (id: string, reason: string) => http().post(`/api/operator/signups/${id}/reject`).set("Cookie", op).send({ reason });
+    expect((await reject(plain.id, "Test")).status).toBe(200);
+    expect(await slotsLeft()).toBe(0);
+    expect((await reject(held.id, "Test")).status).toBe(200);
+    expect(await slotsLeft()).toBe(1);
+    expect((await reject(held.id, "Again")).status).toBe(409);
+    expect(await slotsLeft()).toBe(1); // never returned twice
+  });
+
+  it("keeps the free setup through a plan change, payment and approval, and invoices it as FREE (Founding Clinic Promo)", async () => {
+    const s = await signupOf((await submit(form({ choice: "default" }, "small"))).body.reference);
+    await setSlots(0); // decision 6: the slots running out meanwhile changes nothing for it
+    const { acceptTerms: _, ...input } = form({ choice: "default" }, "big", s.account.name);
+    const fixed = await multipart(http().put(`/api/operator/signups/${s.id}`).set("Cookie", op), { ...input, account: { ...input.account, contactEmail: s.account.contactEmail } });
+    expect(fixed.status).toBe(200);
+    expect(Signup.parse(fixed.body).quote).toEqual(amountDue(SEED_PRICES, "big", "default", true));
+    expect((await pay(s.id)).status).toBe(200);
+    const approved = await http().post(`/api/operator/signups/${s.id}/approve`).set("Cookie", op);
+    expect(approved.status).toBe(201);
+    const made = CreateAccountResult.parse(approved.body);
+    const sub = (await http().get(`/api/operator/accounts/${made.overview.account.id}/subscription`).set("Cookie", op)).body;
+    const first = sub.payments.at(-1); // newest first: the upfront payment is the oldest
+    expect(first.lines[0]).toEqual({ label: "Setup fee: FREE (Founding Clinic Promo)", amount: 0 });
+    expect(first.amount).toBe(amountDue(SEED_PRICES, "big", "default", true).total);
+  });
+
+  it("keeps a held slot's quote when the operator changes the count", async () => {
+    const s = await signupOf((await submit(form({ choice: "default" }))).body.reference);
+    expect(s.quote.foundingPromo).toBeDefined();
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 0 })).status).toBe(200);
+    expect((await signupOf(s.reference)).quote).toEqual(s.quote);
+    expect((await http().put("/api/operator/founding-promo").set("Cookie", op).send({ slotsLeft: 9 })).status).toBe(200);
+    expect((await signupOf(s.reference)).quote).toEqual(s.quote);
+  });
+
+  it("never takes a slot for a clinic made in the console", async () => {
+    const { acceptTerms: _, ...input } = form({ choice: "default" }, "mid");
+    const data = { ...input, payment: { method: "bank_transfer", paidOn: "2026-10-18", reference: "BT-1" }, signedOnFile: true, signedOn: "2026-10-17" };
+    const res = await http().post("/api/operator/accounts").set("Cookie", op).field("data", JSON.stringify(data));
+    expect(res.status).toBe(201);
+    const made = CreateAccountResult.parse(res.body);
+    const row = await prisma.signup.findUniqueOrThrow({ where: { clinicId: made.overview.account.id } });
+    expect([row.source, row.quoteListSetupFee, row.quoteSetupFee]).toEqual(["console", null, SEED_PRICES.plans.mid.setupFee]);
+    expect(await slotsLeft()).toBe(2);
   });
 });

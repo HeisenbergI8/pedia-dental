@@ -12,7 +12,8 @@ export { emptyDb, seedPlatform, type Db, type Platform } from "@pedia/seed";
 // v32: B13c2b: each Db gains privacyRequests; patients may carry restrictedAt.
 // v34: feature 16 (revised), D11: each Db may carry a custom letterhead.
 // v33: feature 16 (revised): new prices and the text pack; Platform gains support and supportContacts (and, in phase 4, top-ups).
-const KEY = "pedia-dental:mock-db:v34";
+// v35: Founding Clinic Promo: Platform gains foundingSlotsLeft (3 in the demo); a quote may carry foundingPromo.
+const KEY = "pedia-dental:mock-db:v35";
 
 function load(): Platform {
   if (typeof window === "undefined") return seedPlatform();

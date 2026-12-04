@@ -12,6 +12,8 @@ type Method = "get" | "put" | "post" | "delete";
 const OPERATOR_ROUTES: [Method, string][] = [
   ["get", "/operator/prices"],
   ["put", "/operator/prices"],
+  ["get", "/operator/founding-promo"],
+  ["put", "/operator/founding-promo"],
   ["get", "/operator/payment-qr"],
   ["put", "/operator/payment-qr"],
   ["get", "/operator/signups"],
@@ -47,6 +49,7 @@ const CLINIC_ROUTES: [Method, string][] = [
 /** B12's public routes: no session of any kind, so neither 401 nor 403; and served (not Nest's 404). */
 const PUBLIC_ROUTES: [Method, string][] = [
   ["get", "/signups/prices"],
+  ["get", "/signups/founding-promo"],
   ["get", "/signups/payment-qr/image"],
   ["post", "/signups"],
   ["get", "/signups/PRM-AAAA-BBBB"],

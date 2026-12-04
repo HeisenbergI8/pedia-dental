@@ -11,6 +11,7 @@ import {
   subscriptionDueOn,
   subscriptionMonthLine,
   subscriptionStatus,
+  upfrontLines,
   vatPart,
   type RecordUpfrontPaymentInput,
   type Signup,
@@ -80,11 +81,7 @@ export function startSubscription(signup: Signup, clinicId: string): void {
   const anchor = today();
   const { quote, payment } = signup;
   if (!payment) throw new Error(`startSubscription: ${signup.id} has no upfront payment`); // never a free first month
-  const lines = [
-    { label: "Setup fee", amount: quote.setupFee },
-    { label: "First month", amount: quote.firstMonth },
-    ...(quote.designAddOn ? [{ label: "Design it for me", amount: quote.designAddOn }] : []),
-  ];
+  const lines = upfrontLines(quote); // decision 8: the same lines as the API's SubscriptionRecordsService.start
   const first: SubscriptionPayment[] = [
     { ...payment, id: `subpay_${crypto.randomUUID()}`, invoiceNo: nextInvoiceNo(), tier: signup.account.tier, periodStart: anchor, periodEnd: subscriptionDueOn(anchor, 1), lines },
   ];

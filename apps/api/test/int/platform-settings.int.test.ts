@@ -128,3 +128,16 @@ describe("Primolar's payment QR on MySQL (B12 decisions 5, 23)", () => {
     expect((await prisma.platformSettings.findUniqueOrThrow({ where: { id: "primolar" } })).paymentQrKey).toBe(before.paymentQrKey);
   });
 });
+
+describe("the Founding Clinic Promo's slots (decision 3)", () => {
+  it("is the operator's to set: a whole number 0 or more, refused for anyone else", async () => {
+    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: seedPlatform().foundingSlotsLeft });
+    const put = (body: unknown, cookie = op) => http().put("/api/operator/founding-promo").set("Cookie", cookie).send(body as object);
+    const saved = await put({ slotsLeft: 5 });
+    expect([saved.status, saved.body]).toEqual([200, { slotsLeft: 5 }]);
+    expect((await http().get("/api/operator/founding-promo").set("Cookie", op)).body).toEqual({ slotsLeft: 5 });
+    for (const bad of [-1, 2.5, "5", null]) expect((await put({ slotsLeft: bad })).status, String(bad)).toBe(400);
+    expect((await put({ slotsLeft: 1 }, "")).status).toBe(401);
+    expect((await http().get("/api/signups/founding-promo")).body).toEqual({ slotsLeft: 5 });
+  });
+});

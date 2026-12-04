@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { PriceList } from "../schemas/signup";
+import { Tier } from "../schemas/tenancy";
 import { pesos } from "./money";
 import {
   DUPLICATE_EMAIL_MESSAGE,
   SIGNUP_REFUSED_MESSAGE,
   UNPAID_SIGNUP_REASON,
   amountDue,
+  foundingSlotsText,
   publicClashMessage,
+  upfrontLines,
   unpaidSignupExpired,
   duplicateField,
   duplicateNameMessage,
@@ -61,7 +64,7 @@ describe("duplicate refusals map to their field (billing #10)", () => {
 describe("sign-up status labels (A3, billing #14)", () => {
   const paid = { amount: 1, method: "gcash" as const, paidOn: "2026-10-13", recordedAt: "2026-10-13T00:00:00.000Z" };
   it("names each state the console and the client see", () => {
-    expect(signupStatusLabel({ status: "waiting" })).toBe("Waiting for setup fee");
+    expect(signupStatusLabel({ status: "waiting" })).toBe("Waiting for payment");
     expect(signupStatusLabel({ status: "waiting", payment: paid })).toBe("Paid, ready to approve");
     expect(signupStatusLabel({ status: "approved", payment: paid })).toBe("Approved");
     expect(signupStatusLabel({ status: "rejected" })).toBe("Rejected");
@@ -93,5 +96,32 @@ describe("unpaid sign-ups and the public form's words (#17, #29)", () => {
     expect(publicClashMessage(false)).toBe(SIGNUP_REFUSED_MESSAGE);
     expect(publicClashMessage(true)).toBe(DUPLICATE_EMAIL_MESSAGE);
     expect(duplicateField(SIGNUP_REFUSED_MESSAGE)).toBeUndefined(); // the form shows it as the form's own error
+  });
+});
+
+describe("the Founding Clinic Promo quote (decisions 1, 4, 6)", () => {
+  it("frees the setup fee on every plan, keeps the first month and the design, and records the fee it replaced", () => {
+    for (const tier of Tier.options) {
+      const normal = amountDue(PRICES, tier, "designed");
+      const promo = amountDue(PRICES, tier, "designed", true);
+      const total = normal.total - normal.setupFee;
+      expect(promo).toEqual({ ...normal, setupFee: 0, total, vat: vatPart(total), foundingPromo: { listSetupFee: normal.setupFee } });
+    }
+  });
+
+  it("leaves a quote without the promo exactly as before (no foundingPromo key)", () => {
+    expect("foundingPromo" in amountDue(PRICES, "small", "default")).toBe(false);
+  });
+
+  it("invoices the free setup as one ₱0 line with the promo's name, never 'waived'", () => {
+    const lines = upfrontLines(amountDue(PRICES, "mid", "default", true));
+    expect(lines[0]).toEqual({ label: "Setup fee: FREE (Founding Clinic Promo)", amount: 0 });
+    expect(JSON.stringify(lines)).not.toMatch(/waive/i);
+    expect(upfrontLines(amountDue(PRICES, "mid", "default"))[0]!.label).toBe("Setup fee");
+  });
+
+  it("says slot or slots", () => {
+    expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: only 1 slot left");
+    expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: only 3 slots left");
   });
 });

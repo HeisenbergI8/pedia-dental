@@ -44,6 +44,9 @@ test("the operator uploads Primolar's payment QR with its caption", async ({ pag
   await card.getByLabel(/Text under the QR/).fill(`GCash: Primolar Inc. (run ${RUN})`);
   await viaApi(page, /^\/api\/operator\/payment-qr$/, "PUT", 200, () => card.getByRole("button", { name: "Save payment QR" }).click());
   await expect(page.getByRole("img", { name: "Primolar's payment QR code" })).toBeVisible();
+  // Founding Clinic Promo: one free setup slot for this run's sign-up, whatever earlier runs left.
+  await page.getByLabel("Free setup slots left", { exact: true }).fill("1");
+  await viaApi(page, /^\/api\/operator\/founding-promo$/, "PUT", 200, () => page.getByRole("button", { name: "Save slots" }).click());
 });
 
 test("a clinic signs up, sees the QR and its amount, and sends a receipt (decisions 5, 7)", async ({ page }) => {
@@ -62,6 +65,7 @@ test("a clinic signs up, sees the QR and its amount, and sends a receipt (decisi
   await fill("Contact email", CLINIC.contactEmail);
   await fill("TIN", "123456789");
   await toStep("Plan");
+  await expect(page.getByRole("radio", { name: /^Starter/ })).toContainText("FREE setup"); // the slot the operator set
   await toStep("First branch");
   await fill("Branch name", "Las Piñas");
   await fill("Address", "12 Alabang–Zapote Road, Las Piñas");
@@ -75,6 +79,8 @@ test("a clinic signs up, sees the QR and its amount, and sends a receipt (decisi
   await viaApi(page, /^\/api\/signups$/, "POST", 201, () => page.getByRole("button", { name: "Send sign-up" }).click());
   await expect(page).toHaveURL(/\/get-started\/PRM-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   reference = new URL(page.url()).pathname.split("/").pop()!;
+  // The API's quote kept the promo (SignupStatusView.quote.foundingPromo).
+  await expect(page.getByRole("region", { name: "Amount due" }).getByText("Setup fee (Founding Clinic Promo)", { exact: true })).toBeVisible();
 
   await expect(page.getByRole("img", { name: "Primolar's payment QR code" })).toBeVisible();
   await expect(page.getByText(`GCash: Primolar Inc. (run ${RUN})`)).toBeVisible();
@@ -97,11 +103,14 @@ test("the operator confirms the receipt from Payments to check, approves, and re
   await nav(page).getByRole("link", { name: "Sign-ups" }).click();
   await page.getByRole("link", { name: CLINIC.name, exact: true }).click();
   await expect(page.getByRole("heading", { name: CLINIC.name })).toBeVisible();
+  await expect(page.getByText(/^Holds a Founding Clinic Promo slot/)).toBeVisible();
   await viaApi(page, /\/approve$/, "POST", 201, () => page.getByRole("button", { name: "Approve and create clinic" }).click());
   const created = page.getByRole("dialog", { name: `${CLINIC.name} is on Primolar` });
   temporaryPassword = (await created.locator("dt:has-text('Temporary password') + dd").innerText()).trim();
   expect(temporaryPassword.length).toBeGreaterThan(5);
   await created.getByRole("button", { name: "I've passed it on" }).click();
+  await nav(page).getByRole("link", { name: "Price list" }).click();
+  await expect(page.getByLabel("Free setup slots left", { exact: true })).toHaveValue("0"); // taken by this run's sign-up
 });
 
 test("the new Owner signs in, chooses a password, and sees Storage and Texts on Settings → Plan", async ({ page }) => {
@@ -122,7 +131,7 @@ test("the new Owner signs in, chooses a password, and sees Storage and Texts on 
   const panel = page.getByRole("tabpanel", { name: "Plan" });
   await expect(panel.getByText("Storage", { exact: true })).toBeVisible();
   await expect(panel.getByText(/^Texts in \w+$/)).toBeVisible();
-  await expect(panel.getByText(/ of 2 GB$/)).toBeVisible();
+  await expect(panel.getByText(/ of 25 GB$/)).toBeVisible();
 });
 
 test("Ngiti's Owner sends a receipt, the operator rejects it, the Owner reads why and sends another, which is confirmed (decision 21)", async ({ page, browser }) => {

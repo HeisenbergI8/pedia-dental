@@ -17,14 +17,14 @@ export function plansPdf(c: PlansContent, on: string): DocContent {
     fileName: "primolar-plans.pdf",
     letterhead: { clinicName: "Primolar", branchLine: "Pediatric dental clinic software", logoUrl: null, ring: DEFAULT_BRAND_COLOR },
     blocks: [
-      { kind: "text", heading: c.headline.title, paragraphs: [c.headline.lead, c.headline.note] },
+      { kind: "text", heading: c.headline.title, paragraphs: [c.headline.lead, c.headline.note, ...(c.headline.promo ? [c.headline.promo] : [])] },
       ...c.cards.map((card) => ({
         kind: "rows" as const,
         heading: `${card.name}${card.popular ? " (most popular)" : ""}: ${card.price} a month`,
-        rows: [["Who it's for", card.forWho], ["Setup", card.setup], ["Includes", card.top.join("; ")]] as [string, string][],
+        rows: [["Who it's for", card.forWho], ["Setup", card.setupWas ? `${card.setup} (normally ${card.setupWas})` : card.setup], ["Includes", card.top.join("; ")]] as [string, string][],
       })),
       { kind: "rows", heading: "Every plan includes", rows: c.everyPlan.map((e): [string, string] => [e.title, e.detail]) },
-      { kind: "table", heading: "Compare the plans", head: ["", ...tiers.map((t) => TIER_LABEL[t])], rows: c.table.map((r) => [r.row, ...tiers.map((t) => r.cells[t])]) },
+      { kind: "table", heading: "Compare the plans", head: ["", ...tiers.map((t) => TIER_LABEL[t])], rows: c.table.map((r) => [r.row, ...tiers.map((t) => (r.was ? `${r.cells[t]} (normally ${r.was[t]})` : r.cells[t]))]) },
       { kind: "text", heading: "Questions clinics ask", paragraphs: c.faq.flatMap((f) => [f.q, f.a]) },
     ],
     footnote: "Prices include VAT. Get started at the Primolar sign-up page.",

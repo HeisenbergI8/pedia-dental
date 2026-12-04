@@ -7,6 +7,7 @@ import {
   BrandingChoice,
   DEFAULT_BRAND_COLOR,
   DEFAULT_OPENING_HOURS,
+  FOUNDING_PROMO,
   LOGO_RULES,
   REFERENCE_IMAGE_RULES,
   TIER_LABEL,
@@ -74,14 +75,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * console's CreateAccountInput does), on one page in five fieldsets. The public form shows the same parts one step at a
  * time (`SignupClinicFields` … `SignupLookFields`). `hasStoredLogo`: a fix may keep the logo already on the sign-up.
  */
-export function SignupFields({ prices, ...look }: { prices: PriceList } & LookProps) {
+export function SignupFields({ prices, foundingPromo = false, ...look }: { prices: PriceList; foundingPromo?: boolean } & LookProps) {
   return (
     <div className="space-y-6">
       <Section title="Your clinic">
         <SignupClinicFields />
       </Section>
       <Section title="Plan">
-        <SignupPlanFields prices={prices} />
+        <SignupPlanFields prices={prices} foundingPromo={foundingPromo} />
       </Section>
       <Section title="First branch">
         <SignupBranchFields />
@@ -119,8 +120,8 @@ export function SignupClinicFields() {
   );
 }
 
-/** The three plans as cards, the monthly price large so they compare at a glance. */
-export function SignupPlanFields({ prices }: { prices: PriceList }) {
+/** The three plans as cards, the monthly price large so they compare at a glance. `foundingPromo`: setup shown FREE. */
+export function SignupPlanFields({ prices, foundingPromo = false }: { prices: PriceList; foundingPromo?: boolean }) {
   const form = useFormContext<SignupInput>();
   return (
     <FormField name="account.tier" label="Choose a plan" hint={<>Prices include VAT. Every plan has your logo, colour and heading font. <ComparePlansLink /></>}>
@@ -143,7 +144,15 @@ export function SignupPlanFields({ prices }: { prices: PriceList }) {
                     <span className="block py-0.5 font-title text-lg font-semibold whitespace-nowrap text-ink tabular-nums">
                       {formatPeso(prices.plans[t].monthlyFee)} <span className="font-sans text-xs font-normal text-ink-muted">a month</span>
                     </span>
-                    {formatPeso(prices.plans[t].setupFee)} setup · {limitText(t)}
+                    {foundingPromo ? (
+                      <>
+                        <Was>{formatPeso(prices.plans[t].setupFee)}</Was>
+                        <span className="font-semibold text-ink">FREE</span> setup
+                      </>
+                    ) : (
+                      <>{formatPeso(prices.plans[t].setupFee)} setup</>
+                    )}{" "}
+                    · {limitText(t)}
                   </>
                 ),
               }))}
@@ -298,17 +307,26 @@ export function SignupLookFields({ prices, files, onFilesChange, logoError, hasS
 
 /** Billing #22, #24: each part, the total, and the VAT inside it. Prices are VAT-inclusive. */
 export function AmountDueSummary({ quote, title = "Amount due" }: { quote: AmountDue; title?: string }) {
-  const row = (label: string, amount: number) => (
+  const row = (label: string, amount: number, was?: number) => (
     <div className="flex justify-between gap-4">
       <dt className="text-ink-muted">{label}</dt>
-      <dd className="tabular-nums">{formatPeso(amount)}</dd>
+      <dd className="tabular-nums">
+        {was === undefined ? (
+          formatPeso(amount)
+        ) : (
+          <>
+            <Was>{formatPeso(was)}</Was>
+            <span className="font-semibold">FREE</span>
+          </>
+        )}
+      </dd>
     </div>
   );
   return (
     <section aria-label={title} className="space-y-2 rounded-lg bg-selected p-4 text-sm">
       <h3 className="font-semibold">{title}</h3>
       <dl className="space-y-1">
-        {row("Setup fee", quote.setupFee)}
+        {row(quote.foundingPromo ? `Setup fee (${FOUNDING_PROMO})` : "Setup fee", quote.setupFee, quote.foundingPromo?.listSetupFee)}
         {row("First month", quote.firstMonth)}
         {quote.designAddOn > 0 && row("Design it for me", quote.designAddOn)}
         <div className="flex justify-between gap-4 border-t border-line pt-1 font-semibold">
@@ -318,5 +336,20 @@ export function AmountDueSummary({ quote, title = "Amount due" }: { quote: Amoun
       </dl>
       <p className="text-ink-muted">Includes VAT (12%) of {formatPeso(quote.vat)}.</p>
     </section>
+  );
+}
+
+/**
+ * Founding Clinic Promo (decision 8): the normal setup fee, crossed out, then a space. A strike-through alone is silent
+ * to screen readers, so it says "Normally". The Plans page uses it too.
+ */
+export function Was({ children }: { children: string }) {
+  return (
+    <>
+      <s className="text-ink-muted">
+        <span className="sr-only">Normally </span>
+        {children}
+      </s>{" "}
+    </>
   );
 }

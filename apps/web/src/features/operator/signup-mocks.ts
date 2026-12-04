@@ -1,9 +1,9 @@
 import { http, HttpResponse } from "msw";
-import { PriceList, SupportSettings, RecordUpfrontPaymentInput, RejectSignupInput, SignupInput, amountDue, paidOnProblem, type CreateAccountResult } from "@pedia/shared";
+import { FoundingPromo, PriceList, SupportSettings, RecordUpfrontPaymentInput, RejectSignupInput, SignupInput, amountDue, paidOnProblem, type CreateAccountResult } from "@pedia/shared";
 import { env } from "@/lib/env";
 import { today } from "@/mocks/clock";
 import { persist, platform } from "@/mocks/db";
-import { brandingRefusal, createClinic, duplicateOf, fileResponse, readSignupForm, replaceFile, keepFile } from "@/mocks/signups";
+import { brandingRefusal, createClinic, duplicateOf, fileResponse, readSignupForm, replaceFile, keepFile, returnFoundingSlot } from "@/mocks/signups";
 import { rejectSignupReceipts } from "@/mocks/receipts";
 import { overviewOf } from "./mocks";
 
@@ -54,7 +54,7 @@ export const operatorSignupHandlers = [
     const requote = form.data.account.tier !== signup.account.tier || form.data.branding.choice !== signup.branding.choice;
     if (requote && signup.payment) return refuse(409, PAID_PLAN_LOCKED);
     Object.assign(signup, form.data);
-    if (requote) signup.quote = amountDue(platform.prices, signup.account.tier, signup.branding.choice);
+    if (requote) signup.quote = amountDue(platform.prices, signup.account.tier, signup.branding.choice, !!signup.quote.foundingPromo); // decision 6
     if (form.logo) signup.logoRef = await replaceFile(signup.logoRef, `${signup.id}_logo`, form.logo);
     if (form.references.length) signup.referenceRefs = await Promise.all(form.references.map((f) => keepFile(`${signup.id}_ref`, f)));
     persist();
@@ -88,6 +88,7 @@ export const operatorSignupHandlers = [
     signup.status = "rejected";
     signup.rejection = { reason: parsed.data.reason, at: new Date().toISOString() };
     rejectSignupReceipts(signup.id); // B12: its waiting receipt is answered too
+    returnFoundingSlot(signup); // Founding Clinic Promo, decision 7
     persist();
     return HttpResponse.json(signup);
   }),
@@ -98,7 +99,7 @@ export const operatorSignupHandlers = [
     if (!signup) return notFound();
     const decided = stillWaiting(signup);
     if (decided) return decided;
-    if (!signup.payment) return refuse(409, "Record the setup fee before approving");
+    if (!signup.payment) return refuse(409, "Record the payment before approving");
     const clash = duplicateOf(signup.account, signup.id);
     if (clash) return refuse(409, clash);
     const made = await createClinic(signup);
@@ -107,6 +108,16 @@ export const operatorSignupHandlers = [
   }),
 
   http.get(url("/operator/prices"), () => HttpResponse.json(platform.prices)),
+
+  // Founding Clinic Promo (decision 3): the operator sets the count outright; held quotes never move (decision 6).
+  http.get(url("/operator/founding-promo"), () => HttpResponse.json({ slotsLeft: platform.foundingSlotsLeft } satisfies FoundingPromo)),
+  http.put(url("/operator/founding-promo"), async ({ request }) => {
+    const parsed = FoundingPromo.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    platform.foundingSlotsLeft = parsed.data.slotsLeft;
+    persist();
+    return HttpResponse.json(parsed.data);
+  }),
 
   // D12: Primolar's support email and chat link, what "Contact support" opens.
   http.get(url("/operator/support"), () => HttpResponse.json(platform.support)),

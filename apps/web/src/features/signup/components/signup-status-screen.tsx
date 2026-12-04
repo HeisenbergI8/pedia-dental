@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { SearchXIcon } from "lucide-react";
 import { toast } from "sonner";
-import { TIER_LABEL, BRANDING_CHOICE_LABEL, signupStatusLabel, type SignupStatusView } from "@pedia/shared";
+import { TIER_LABEL, BRANDING_CHOICE_LABEL, FOUNDING_PROMO_ENDED, signupStatusLabel, type SignupStatusView } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -43,8 +44,14 @@ const HEADLINE = (v: SignupStatusView) =>
         : `Thank you. ${v.clinicName} is signed up`;
 
 function Outcome({ view }: { view: SignupStatusView }) {
+  const promoEnded = useSearchParams().get("promo") === "ended" && !view.quote.foundingPromo && view.status === "waiting" && !view.paid;
   return (
     <div className="space-y-6">
+      {promoEnded && (
+        <p role="status" className="rounded-lg border border-warning-line bg-warning-bg p-4 text-sm text-warning">
+          {FOUNDING_PROMO_ENDED}
+        </p>
+      )}
       <header className="space-y-3">
         <Badge variant="secondary">{signupStatusLabel(view)}</Badge>
         <h1 className="text-3xl font-semibold tracking-tight">{HEADLINE(view)}</h1>

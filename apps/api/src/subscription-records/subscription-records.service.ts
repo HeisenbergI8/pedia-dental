@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   RECEIPT_RULES, ReceiptUploadInput, billedTier, downgradeProblem, isTierUpgrade, keptPrice, nextBoundary,
-  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, unpaidFrom, vatPart,
+  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, unpaidFrom, upfrontLines, vatPart,
   type AccountStatus, type AmountDue, type ConfirmReceiptInput, type RecordUpfrontPaymentInput, type Subscription,
   type SubscriptionPayment, type SubscriptionView, type Tier, type UpfrontPayment,
 } from "@pedia/shared";
@@ -92,11 +92,7 @@ export class SubscriptionRecordsService {
    */
   async start(tx: Tx, s: { clinicId: string; tier: Tier; quote: AmountDue; payment: UpfrontPayment }): Promise<void> {
     const anchor = this.clock.today();
-    const lines = [
-      { label: "Setup fee", amount: s.quote.setupFee },
-      { label: "First month", amount: s.quote.firstMonth },
-      ...(s.quote.designAddOn ? [{ label: "Design it for me", amount: s.quote.designAddOn }] : []),
-    ];
+    const lines = upfrontLines(s.quote); // decision 8: "Setup fee: FREE (Founding Clinic Promo)", ₱0, on a promo quote
     await tx.subscription.create({ data: { clinicId: s.clinicId, anchor: new Date(`${anchor}T00:00:00.000Z`), paidMonths: 1 }, select: { clinicId: true } });
     const payment: SubscriptionPayment = {
       ...s.payment, id: randomUUID(), invoiceNo: await nextInvoiceNo(tx), tier: s.tier, periodStart: anchor, periodEnd: subscriptionDueOn(anchor, 1), lines,

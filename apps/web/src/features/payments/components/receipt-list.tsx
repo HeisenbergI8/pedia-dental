@@ -5,7 +5,7 @@ import { RECEIPT_STATUS_LABEL, formatPeso, type ReceiptView } from "@pedia/share
 /** What a receipt paid for: a text top-up (bot report #18), a month, or a sign-up's setup fee and first month. */
 export function receiptFor({ periodStart, packs, parts }: Pick<ReceiptView, "periodStart" | "packs" | "parts">): string {
   if (packs) return `Text top-up, ${packs} pack${packs === 1 ? "" : "s"} (${(parts ?? 0).toLocaleString("en-PH")} texts)`;
-  return periodStart ? `Month from ${format(parseISO(periodStart), "d MMMM yyyy")}` : "Setup fee and first month";
+  return periodStart ? `Month from ${format(parseISO(periodStart), "d MMMM yyyy")}` : "Sign-up payment";
 }
 
 /** B12 decisions 6, 24: receipts sent, newest first; each opens its image in a new tab. The status is words. */

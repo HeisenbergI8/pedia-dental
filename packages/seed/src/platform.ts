@@ -118,6 +118,7 @@ export type Platform = {
   support: SupportSettings; // D12: Primolar's support email and chat link; null until the operator sets them
   supportContacts: Record<string, SupportContact>; // D12: a Pro clinic's named contact, by clinic id
   textTopUps: TextTopUp[]; // feature 16 (revised): confirmed top-ups; Primolar's, like subscriptions, never in a tenant
+  foundingSlotsLeft: number; // Founding Clinic Promo (decision 3): free setup slots left; 0 = off
 };
 
 export const seedPlatform = (): Platform => {
@@ -142,5 +143,6 @@ export const seedPlatform = (): Platform => {
     support: { email: null, chatUrl: null },
     supportContacts: {},
     textTopUps: [],
+    foundingSlotsLeft: 3, // decision 10: the demo shows the promo (production starts at 0, the migration's default)
   };
 };

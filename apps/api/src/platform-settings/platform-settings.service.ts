@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
-  PaymentQrInput, PaymentQrView, PriceChange, PriceList, QR_RULES, clinicSupportView, monthlyFeeOn,
+  FoundingPromo, PaymentQrInput, PaymentQrView, PriceChange, PriceList, QR_RULES, clinicSupportView, monthlyFeeOn,
   type ClinicSupportView, type SupportContact, type SupportSettings, type Tier,
 } from "@pedia/shared";
 import type { Request } from "express";
@@ -105,6 +105,39 @@ export class PlatformSettingsService {
     await this.prisma.platformSettings.update({ where: { id: ID }, data: { supportEmail: s.email, supportChatUrl: s.chatUrl }, select: { id: true } });
     this.log.log({ operatorId: requireContext().operatorId }, "Support details saved");
     return s;
+  }
+
+  /** Founding Clinic Promo (decision 3): GET /signups/founding-promo and GET /operator/founding-promo. */
+  async foundingPromo(db: Db = this.prisma): Promise<FoundingPromo> {
+    const r = await db.platformSettings.findUniqueOrThrow({ where: { id: ID }, select: { foundingSlotsLeft: true } });
+    return { slotsLeft: r.foundingSlotsLeft };
+  }
+
+  /**
+   * PUT /operator/founding-promo: the operator sets the count outright (decision 3). Under the platform lock, so it
+   * never interleaves with a sign-up taking a slot. Sign-ups already holding a slot keep their quote (decision 6).
+   */
+  async saveFoundingPromo(input: FoundingPromo): Promise<FoundingPromo> {
+    await runInTransaction(this.prisma, async (tx) => {
+      await this.lockPlatform(tx);
+      await tx.platformSettings.update({ where: { id: ID }, data: { foundingSlotsLeft: input.slotsLeft }, select: { id: true } });
+    });
+    this.log.log({ operatorId: requireContext().operatorId, slotsLeft: input.slotsLeft }, "Founding promo slots saved");
+    return input;
+  }
+
+  /**
+   * Decision 5: take one free setup slot if one is left; true when taken. The caller holds the platform lock (E6), and
+   * the decrement is conditional as well, so the last slot goes to exactly one sign-up even if a path ever forgot the lock.
+   */
+  async takeFoundingSlot(tx: Tx): Promise<boolean> {
+    const { count } = await tx.platformSettings.updateMany({ where: { id: ID, foundingSlotsLeft: { gt: 0 } }, data: { foundingSlotsLeft: { decrement: 1 } } });
+    return count === 1;
+  }
+
+  /** Decision 7: a rejected sign-up that held a slot gives it back. The caller holds the platform lock. */
+  async returnFoundingSlot(tx: Tx): Promise<void> {
+    await tx.platformSettings.update({ where: { id: ID }, data: { foundingSlotsLeft: { increment: 1 } }, select: { id: true } });
   }
 
   /** GET /operator/accounts/:id/support-contact: the clinic's named contact, kept on any plan so an upgrade has it. */

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import {
   BRANDING_CHOICE_LABEL,
   DESIGN_STATUS_LABEL,
+  FOUNDING_PROMO,
   HEADING_FONT_LABEL,
   RecordUpfrontPaymentInput,
   RejectSignupInput,
@@ -84,7 +85,7 @@ export function SignupDetail({ id }: { id: string }) {
               </Button>
               <Button variant="outline" onClick={() => openDialog("fix")}>Fix details</Button>
               <Button variant="ghost" onClick={() => openDialog("reject")}>Reject</Button>
-              {!s.payment && <p id="approve-hint" className="w-full text-sm text-ink-muted">Approve opens once the setup fee is recorded.</p>}
+              {!s.payment && <p id="approve-hint" className="w-full text-sm text-ink-muted">Approve opens once the payment is recorded.</p>}
             </div>
           )}
           {s.approval && (
@@ -103,6 +104,12 @@ export function SignupDetail({ id }: { id: string }) {
             <Look s={s} />
           </div>
           <SectionCard title="Payment">
+            {s.quote.foundingPromo && s.status !== "rejected" && (
+              <p className="rounded-lg border border-info-line bg-info-bg px-4 py-3 text-sm">
+                Holds a {FOUNDING_PROMO} slot: free setup (normally {formatPeso(s.quote.foundingPromo.listSetupFee)}).
+                {s.status === "waiting" && " Rejecting this sign-up gives the slot back."}
+              </p>
+            )}
             {receipt && (
               <p role="status" className="rounded-lg border border-info-line bg-info-bg px-4 py-3 text-sm">
                 A payment receipt is waiting (ref <span className="font-mono">{receipt.reference}</span>).{" "}
@@ -216,7 +223,7 @@ function PaymentDialog({ s, onClose, returnFocus }: DialogProps) {
       <DialogContent onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>Record payment</DialogTitle>
-          <DialogDescription>{formatPeso(s.quote.total)}: the setup fee, first month{s.quote.designAddOn ? " and design" : ""}, in one payment.</DialogDescription>
+          <DialogDescription>{formatPeso(s.quote.total)}: {s.quote.foundingPromo ? "the first month" : "the setup fee, first month"}{s.quote.designAddOn ? " and design" : ""}, in one payment.{s.quote.foundingPromo ? ` Setup is FREE with the ${FOUNDING_PROMO}.` : ""}</DialogDescription>
         </DialogHeader>
         <FormProvider {...form}>
           <form onSubmit={submit} noValidate className="space-y-4">
@@ -253,7 +260,7 @@ function FixDialog({ s, onClose, returnFocus }: DialogProps) {
   const fieldConflict = !!(form.formState.errors.account?.name || form.formState.errors.account?.contactEmail);
   const choice = form.watch("branding.choice");
   const tier = form.watch("account.tier");
-  const requoted = prices.data && (tier !== s.account.tier || choice !== s.branding.choice) ? amountDue(prices.data, tier, choice) : undefined;
+  const requoted = prices.data && (tier !== s.account.tier || choice !== s.branding.choice) ? amountDue(prices.data, tier, choice, !!s.quote.foundingPromo) : undefined; // decision 6: a fix keeps the promo
   // Billing #24: the recorded payment covers this plan and look, so changing either would approve the clinic underpaid.
   const locked = !!s.payment && !!requoted;
   return (
@@ -266,7 +273,7 @@ function FixDialog({ s, onClose, returnFocus }: DialogProps) {
         {prices.data ? (
           <FormProvider {...form}>
             <form onSubmit={submit} noValidate className="space-y-6">
-              <SignupFields prices={prices.data} files={files} onFilesChange={setFiles} hasStoredLogo={!!s.logoRef} />
+              <SignupFields prices={prices.data} foundingPromo={!!s.quote.foundingPromo} files={files} onFilesChange={setFiles} hasStoredLogo={!!s.logoRef} />
               {requoted && !locked && <AmountDueSummary quote={requoted} title="New amount due" />}
               {locked && (
                 <p role="alert" className="rounded-lg border border-warning-line bg-warning-bg p-3 text-sm text-warning">

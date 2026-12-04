@@ -1,15 +1,16 @@
-import { GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, type PriceList } from "@pedia/shared";
+import { GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingSlotsText, type PriceList } from "@pedia/shared";
 
 /**
  * D16: the Plans page's sections, in order, as data. The page and its PDF both render this, so neither can drift from
  * the app (D18): every figure comes from TIER_LIMITS, TIER_SUPPORT and the public price list, never typed here.
  */
-export type PlanCard = { tier: Tier; name: string; forWho: string; price: string; setup: string; top: string[]; popular: boolean };
+/** `setupWas`: the normal setup fee, shown crossed out, only while the Founding Clinic Promo has slots (decision 8). */
+export type PlanCard = { tier: Tier; name: string; forWho: string; price: string; setup: string; setupWas?: string; top: string[]; popular: boolean };
 export type PlansContent = {
-  headline: { title: string; lead: string; note: string };
+  headline: { title: string; lead: string; note: string; promo?: string }; // promo: "Founding Clinic Promo: only N slots left"
   cards: PlanCard[];
   everyPlan: { title: string; detail: string }[];
-  table: { row: string; cells: Record<Tier, string> }[];
+  table: { row: string; cells: Record<Tier, string>; was?: Record<Tier, string> }[]; // was: crossed-out values
   faq: { q: string; a: string }[];
 };
 
@@ -40,22 +41,25 @@ function highlights(t: Tier): string[] {
   return [...lines, "Money dashboard for your clinic", `${formatStorage(l.storageBytes)} for photos and X-rays`];
 }
 
-export function plansContent(prices: PriceList): PlansContent {
+export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansContent {
   const tiers = Tier.options;
   const pack = prices.textPack;
+  const promo = foundingSlotsLeft > 0; // decisions 8, 9: back to the normal fee on its own when the slots run out
+  const setupFee = (t: Tier) => formatPeso(prices.plans[t].setupFee);
   const yes = (on: boolean, text: string, off = "—") => (on ? text : off);
   return {
     headline: {
       title: "Less paperwork. Fewer missed visits. More smiles.",
       lead: "Clinic software made for pediatric dentists. Every plan has the full dental chart, patient records and automatic reminders to parents. Pick the size that fits your clinic.",
       note: "Prices include VAT. Pay monthly by GCash, Maya or bank QR. Change plans any time.",
+      ...(promo && { promo: foundingSlotsText(foundingSlotsLeft) }),
     },
     cards: tiers.map((t) => ({
       tier: t,
       name: TIER_LABEL[t],
       forWho: forWho(t),
       price: formatPeso(prices.plans[t].monthlyFee),
-      setup: `${formatPeso(prices.plans[t].setupFee)} one-time setup`,
+      ...(promo ? { setup: "FREE setup", setupWas: setupFee(t) } : { setup: `${setupFee(t)} one-time setup` }),
       top: highlights(t),
       popular: t === POPULAR,
     })),
@@ -74,7 +78,9 @@ export function plansContent(prices: PriceList): PlansContent {
     ],
     table: [
       { row: "Monthly price", cells: per(tiers, (t) => formatPeso(prices.plans[t].monthlyFee)) },
-      { row: "One-time setup", cells: per(tiers, (t) => formatPeso(prices.plans[t].setupFee)) },
+      promo
+        ? { row: "One-time setup", cells: per(tiers, () => "FREE"), was: per(tiers, setupFee) }
+        : { row: "One-time setup", cells: per(tiers, setupFee) },
       { row: "Branches", cells: per(tiers, (t) => (TIER_LIMITS[t].branches === null ? "Unlimited" : TIER_LIMITS[t].branches === 1 ? "1" : `Up to ${TIER_LIMITS[t].branches}`)) },
       { row: "Staff accounts", cells: per(tiers, (t) => (TIER_LIMITS[t].staffLogins === null ? "Unlimited" : count(TIER_LIMITS[t].staffLogins!))) },
       { row: "Parent texts a month", cells: per(tiers, (t) => count(TIER_LIMITS[t].textParts)) },

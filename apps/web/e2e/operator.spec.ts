@@ -483,7 +483,7 @@ test.describe("failed paths", () => {
     await page.getByRole("link", { name: "Hagikgik Kids Dental" }).click();
     const approve = page.getByRole("button", { name: "Approve and create clinic" });
     await expect(approve).toBeDisabled();
-    await expect(page.getByText(/Approve opens once the setup fee is recorded/)).toBeVisible();
+    await expect(page.getByText(/Approve opens once the payment is recorded/)).toBeVisible();
   });
 
   test("rejecting without a reason is refused and Keep it leaves the sign-up waiting", async ({ page }) => {
@@ -714,7 +714,7 @@ test.describe("edge cases", () => {
     await openConsole(page);
     await goToNav(page, "Sign-ups");
     await openHagikgik(page);
-    await expect(page.getByText(/Approve opens once the setup fee is recorded/)).toBeVisible();
+    await expect(page.getByText(/Approve opens once the payment is recorded/)).toBeVisible();
     await expect(page.getByText(/billing #\d+/)).toHaveCount(0);
   });
 });

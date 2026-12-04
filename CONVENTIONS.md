@@ -141,6 +141,13 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - Sign-up money: prices are VAT-inclusive centavos in `Platform.prices`. A sign-up's amount due is `amountDue`
   (`domain/signup.ts`), quoted at submission and kept on the sign-up; the VAT part is `vatPart`. Duplicate clinic names
   use `sameClinicName` everywhere.
+- Founding Clinic Promo (2026-12-04): free setup for the next form sign-ups while `foundingSlotsLeft` (the platform row;
+  `Platform.foundingSlotsLeft` in the mock) is above 0; 0 = off and every screen reads as before. A form sign-up takes a
+  slot at submission under the platform lock (`takeFoundingSlot`: a conditional decrement), and its quote keeps
+  `foundingPromo.listSetupFee` for good: a fix, a payment, an approval or the operator changing the count never moves it.
+  Rejecting it (by the operator or the 14-day expiry) gives the slot back (`returnFoundingSlot`, platform lock first).
+  Console creations never take one. The words are `FOUNDING_PROMO`, `setupFeeLabel`, `upfrontLines`, `foundingSlotsText`
+  (`domain/signup.ts`): "FREE", never "waived". Routes: `GET /signups/founding-promo`, `GET`/`PUT /operator/founding-promo`.
 - Subscriptions (billing #25–#30): one per clinic in `Platform.subscriptions`. Due dates come only from
   `subscriptionDueOn(anchor, paidMonths)` and every state from `subscriptionStatus` (`domain/subscription.ts`); a payment
   moves the schedule by one month, never by the date paid. The mock's "today" is `today()` (`mocks/clock.ts`); never
@@ -221,9 +228,9 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - **A new route needs its API controller and its MSW handler.** `passthrough.test.ts` fails when a handler's route is
   missing from `API_ROUTES`; a new web handler test needs a twin API test or a line in `apps/api/test/port-ledger.ts`.
 - In `enabled` mode only, mock data lives in `localStorage`. After changing `seed()` or `Db`, bump the key in `mocks/db.ts`
-  or clear storage, or you'll keep seeing old data. The key is `pedia-dental:mock-db:v34`; each bump gets a
+  or clear storage, or you'll keep seeing old data. The key is `pedia-dental:mock-db:v35`; each bump gets a
   one-line comment above it saying why.
-- The mock store is partitioned by clinic account: `Platform = { accounts, tenants, signups, prices, subscriptions, agreements, priceChanges, paymentQr, receipts, support, supportContacts, textTopUps }`
+- The mock store is partitioned by clinic account: `Platform = { accounts, tenants, signups, prices, subscriptions, agreements, priceChanges, paymentQr, receipts, support, supportContacts, textTopUps, foundingSlotsLeft }`
   in `mocks/db.ts`. Sign-ups, prices, subscriptions and agreements are Primolar's, never inside a tenant. `db` is a
   live binding to the signed-in account's `Db`, repointed by `sessionOf()` (`selectTenant`). Never cache `db` in a
   module-level variable, and never call `selectTenant` from a feature handler. Stamp new records with

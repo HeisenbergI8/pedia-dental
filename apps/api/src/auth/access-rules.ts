@@ -143,6 +143,8 @@ export const OPERATOR_RULES: readonly Route[] = [
   { method: "PUT", path: "/operator/prices" },
   { method: "GET", path: "/operator/support" },
   { method: "PUT", path: "/operator/support" },
+  { method: "GET", path: "/operator/founding-promo" }, // Founding Clinic Promo (decision 3)
+  { method: "PUT", path: "/operator/founding-promo" },
   // B12: the payment QR and Payments to check (decisions 5–8).
   { method: "GET", path: "/operator/payment-qr" },
   { method: "PUT", path: "/operator/payment-qr" },
@@ -155,6 +157,7 @@ export const OPERATOR_RULES: readonly Route[] = [
 /** PUBLIC_RULES in the mock (no session of any kind), plus the API's own: the health check and B10's local file links. */
 export const PUBLIC_RULES: readonly Route[] = [
   { method: "GET", path: "/signups/prices" },
+  { method: "GET", path: "/signups/founding-promo" }, // Founding Clinic Promo (decision 8)
   { method: "POST", path: "/signups" },
   { method: "GET", path: "/signups/:reference" },
   { method: "GET", path: "/signups/payment-qr/image" }, // B12 decision 5

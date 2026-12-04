@@ -10,8 +10,9 @@ import { Tier } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 import { Button } from "@/components/ui/button";
+import { Was } from "@/features/signup/components/signup-fields";
 import { SignupFrame } from "@/features/signup/components/signup-frame";
-import { usePrices } from "@/features/signup/api";
+import { useFoundingPromo, usePrices } from "@/features/signup/api";
 import { formatDate } from "@/lib/format";
 import { downloadPlans } from "../download";
 import { plansContent, type PlanCard, type PlansContent } from "../plans-content";
@@ -21,11 +22,13 @@ const EVERY_PLAN_ICONS = [SmileIcon, UsersIcon, ClipboardListIcon, CalendarDaysI
 /** D15–D18: the public Plans page. Every figure comes from plansContent over the public price list, as the PDF does. */
 export function PlansScreen() {
   const prices = usePrices();
+  // Waited for, so the fee never flips from full to FREE; a failed read shows the normal fees (the server decides anyway).
+  const promo = useFoundingPromo();
   return (
     <SignupFrame wide>
-      {prices.isLoading && <Loading label="Loading the plans" />}
+      {(prices.isLoading || promo.isLoading) && <Loading label="Loading the plans" />}
       {prices.error && <ErrorState what="the plans" onRetry={() => void prices.refetch()} />}
-      {prices.data && <Plans content={plansContent(prices.data)} />}
+      {prices.data && !promo.isLoading && <Plans content={plansContent(prices.data, promo.data?.slotsLeft ?? 0)} />}
     </SignupFrame>
   );
 }
@@ -50,6 +53,7 @@ function Plans({ content: c }: { content: PlansContent }) {
         <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
         <p className="text-lg text-ink-muted text-balance">{c.headline.lead}</p>
         <p className="text-sm text-ink-muted">{c.headline.note}</p>
+        {c.headline.promo && <p className="mx-auto inline-flex rounded-full bg-brand px-3 py-1 text-sm font-semibold text-brand-ink">{c.headline.promo}</p>}
         <div className="pt-2">{pdfButton}</div>
       </header>
 
@@ -96,7 +100,10 @@ function Plans({ content: c }: { content: PlansContent }) {
                 <tr key={r.row} className="border-b border-line-soft last:border-0">
                   <th scope="row" className="w-1/3 p-4 text-left font-medium text-ink-muted">{r.row}</th>
                   {Tier.options.map((t) => (
-                    <td key={t} className={`p-4 ${t === "mid" ? "border-x-2 border-brand-ring font-medium" : ""}`}>{r.cells[t]}</td>
+                    <td key={t} className={`p-4 ${t === "mid" ? "border-x-2 border-brand-ring font-medium" : ""}`}>
+                      {r.was && <Was>{r.was[t]}</Was>}
+                      {r.cells[t]}
+                    </td>
                   ))}
                 </tr>
               ))}
@@ -153,7 +160,10 @@ function Card({ card }: { card: PlanCard }) {
       <p>
         <span className="font-title text-4xl font-semibold tabular-nums">{card.price}</span> <span className="text-ink-muted">/ month</span>
       </p>
-      <p className="-mt-2 text-sm text-ink-muted">{card.setup}</p>
+      <p className="-mt-2 text-sm text-ink-muted">
+        {card.setupWas && <Was>{card.setupWas}</Was>}
+        <span className={card.setupWas ? "font-semibold text-ink" : undefined}>{card.setup}</span>
+      </p>
       <ul className="mb-2 space-y-2.5">
         {card.top.map((t) => (
           <li key={t} className="grid grid-cols-[1.25rem_1fr] items-start gap-2">

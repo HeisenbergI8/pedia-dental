@@ -47,7 +47,7 @@ describe("what a sent receipt paid for (bot report #18)", () => {
 
   it("keeps a month's and a sign-up's wording", () => {
     expect(receiptFor({ ...receipt, periodStart: "2026-11-01" })).toBe("Month from 1 November 2026");
-    expect(receiptFor(receipt)).toBe("Setup fee and first month");
+    expect(receiptFor(receipt)).toBe("Sign-up payment");
   });
 });
 

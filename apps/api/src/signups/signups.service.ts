@@ -41,7 +41,7 @@ export type MadeClinic = { clinicId: string; temporaryPassword: string; pin: str
 /**
  * Sign-ups and the clinics made from them (billing #10–#17, B12): the only reader and writer of Signup. Files are
  * Primolar's (platform/signups), stored before each transaction and removed when it refuses. Locks: the platform row
- * (prices, duplicate names), then the sign-up, then whatever the step writes (E6). No path takes a sign-up first.
+ * (prices, duplicate names, the Founding Clinic Promo's slots), then the sign-up, then whatever the step writes (E6). No path takes a sign-up first.
  */
 @Injectable()
 export class SignupsService {
@@ -109,14 +109,18 @@ export class SignupsService {
     return { logoKey, referenceKeys };
   }
 
-  /** The new waiting sign-up (A2: quoted from today's list). The caller holds the platform lock and checked duplicates. */
+  /**
+   * The new waiting sign-up (A2: quoted from today's list). The caller holds the platform lock and checked duplicates.
+   * A form sign-up takes a Founding Clinic Promo slot when one is left (decision 5); a console one never does.
+   */
   private async insert(tx: Tx, input: SignupInput, source: Signup["source"], agreement: AgreementRecord, files: { logoKey?: string; referenceKeys: string[] }): Promise<Signup> {
+    const promo = source === "form" && (await this.settings.takeFoundingSlot(tx));
     const signup: Signup = {
       account: input.account, branch: input.branch, owner: input.owner, branding: input.branding,
       id: randomUUID(), reference: await this.newReference(tx), source, submittedAt: this.clock.now().toISOString(),
       ...(input.branding.choice === "own" && files.logoKey ? { logoRef: files.logoKey } : {}),
       referenceRefs: files.referenceKeys,
-      quote: amountDue(await this.settings.prices(tx), input.account.tier, input.branding.choice),
+      quote: amountDue(await this.settings.prices(tx), input.account.tier, input.branding.choice, promo),
       status: "waiting", agreement,
     };
     await tx.signup.create({ data: toSignupRow(signup), select: { id: true } });
@@ -213,7 +217,7 @@ export class SignupsService {
           const replaced = [stored.logoKey && s.logoRef, ...(stored.referenceKeys.length ? s.referenceRefs : [])].filter((k): k is string => !!k);
           const next: Signup = {
             ...s, account: input.account, branch: input.branch, owner: input.owner, branding: input.branding,
-            ...(requote && { quote: amountDue(await this.settings.prices(tx), input.account.tier, input.branding.choice) }),
+            ...(requote && { quote: amountDue(await this.settings.prices(tx), input.account.tier, input.branding.choice, !!s.quote.foundingPromo) }), // decision 6
             ...(stored.logoKey && { logoRef: stored.logoKey }),
             ...(stored.referenceKeys.length && { referenceRefs: stored.referenceKeys }),
           };
@@ -249,11 +253,13 @@ export class SignupsService {
   /** POST /operator/signups/:id/reject (billing #13, #14): the reason as written; its waiting receipt is answered too. */
   async reject(id: string, reason: string): Promise<Signup> {
     return runInTransaction(this.prisma, async (tx) => {
+      await this.settings.lockPlatform(tx); // E6: first, before the sign-up; the promo's count lives on the platform row
       const s = await this.lockSignup(tx, id);
       SignupsService.waiting(s);
       const next: Signup = { ...s, status: "rejected", rejection: { reason, at: this.clock.now().toISOString() } };
       await tx.signup.update({ where: { id }, data: toSignupRow(next), select: { id: true } });
       await this.receipts.rejectPendingOf(tx, { kind: "signup", signupId: id }, "The sign-up was rejected");
+      if (s.quote.foundingPromo) await this.settings.returnFoundingSlot(tx); // decision 7
       return next;
     });
   }
@@ -263,7 +269,7 @@ export class SignupsService {
     return this.make(async (tx) => {
       const s = await this.lockSignup(tx, id);
       SignupsService.waiting(s);
-      if (!s.payment) throw new ConflictException("Record the setup fee before approving");
+      if (!s.payment) throw new ConflictException("Record the payment before approving");
       const clash = await this.duplicateOf(tx, s.account, s.id);
       if (clash) throw new ConflictException(clash.message);
       return s;
@@ -412,11 +418,13 @@ export class SignupsService {
       });
       for (const s of batch.map(toSignup).filter((x) => unpaidSignupExpired(x, today))) {
         const done = await runInTransaction(this.prisma, async (tx) => {
-          const locked = await this.lockSignup(tx, s.id); // addReceipt and the operator's steps take this lock first too
+          await this.settings.lockPlatform(tx); // E6: the promo's count lives on the platform row
+          const locked = await this.lockSignup(tx, s.id); // addReceipt and the operator's steps take this lock too
           if (!unpaidSignupExpired(locked, today)) return false;
           if ((await this.receipts.latestFor({ kind: "signup", signupId: s.id }))?.status === "pending") return false;
           const next: Signup = { ...locked, status: "rejected", rejection: { reason: UNPAID_SIGNUP_REASON, at: this.clock.now().toISOString() } };
           await tx.signup.update({ where: { id: s.id }, data: toSignupRow(next), select: { id: true } });
+          if (locked.quote.foundingPromo) await this.settings.returnFoundingSlot(tx); // decision 7
           return true;
         });
         if (done) expired++;

@@ -1,4 +1,5 @@
 import type { AmountDue, BrandingChoice, PriceList, Signup } from "../schemas/signup";
+import type { SubscriptionLine } from "../schemas/subscription";
 import type { Tier } from "../schemas/tenancy";
 import { cleanName } from "../schemas/common";
 import { differenceInCalendarDays, parseISO } from "date-fns";
@@ -10,14 +11,38 @@ export const VAT_RATE = 0.12;
 /** The VAT inside a VAT-inclusive amount, to the centavo: 12/112 of it. */
 export const vatPart = (inclusive: number) => Math.round((inclusive * VAT_RATE) / (1 + VAT_RATE));
 
-/** Billing #24: setup fee + first month (+ the design add-on), in one payment, quoted from today's price list (A2). */
-export function amountDue(prices: PriceList, tier: Tier, choice: BrandingChoice): AmountDue {
-  const { setupFee, monthlyFee } = prices.plans[tier];
+/** The promo's name, as clinics see it (decision 2: never "waived"). */
+export const FOUNDING_PROMO = "Founding Clinic Promo";
+
+/**
+ * Billing #24: setup fee + first month (+ the design add-on), in one payment, quoted from today's price list (A2).
+ * `foundingPromo`: this sign-up holds a free setup slot (decisions 1, 4, 5): the setup fee is 0 on every plan and the
+ * plan's fee is kept as `listSetupFee`, to show crossed out. The caller decides whether a slot is held; this never reads
+ * the count.
+ */
+export function amountDue(prices: PriceList, tier: Tier, choice: BrandingChoice, foundingPromo = false): AmountDue {
+  const { setupFee: listSetupFee, monthlyFee } = prices.plans[tier];
+  const setupFee = foundingPromo ? 0 : listSetupFee;
   // Feature 16 (revised): Pro includes Design it for me.
   const designAddOn = choice === "designed" && !TIER_LIMITS[tier].designIncluded ? prices.designAddOn : 0;
   const total = setupFee + monthlyFee + designAddOn;
-  return { setupFee, firstMonth: monthlyFee, designAddOn, total, vat: vatPart(total) };
+  return { setupFee, firstMonth: monthlyFee, designAddOn, total, vat: vatPart(total), ...(foundingPromo && { foundingPromo: { listSetupFee } }) };
 }
+
+/** Decision 8: the setup line's words on the first invoice. */
+export const setupFeeLabel = (quote: Pick<AmountDue, "foundingPromo">) => (quote.foundingPromo ? `Setup fee: FREE (${FOUNDING_PROMO})` : "Setup fee");
+
+/** Billing #24, S12: the first invoice's lines from the upfront quote. The API's and the mock's `start` both use this. */
+export const upfrontLines = (quote: AmountDue): SubscriptionLine[] => [
+  { label: setupFeeLabel(quote), amount: quote.setupFee },
+  { label: "First month", amount: quote.firstMonth },
+  ...(quote.designAddOn ? [{ label: "Design it for me", amount: quote.designAddOn }] : []),
+];
+
+/** Decision 8: "Founding Clinic Promo: only 3 slots left" / "only 1 slot left". Only called while slots are left. */
+/** Shown after sending when the form showed FREE setup but the last slot went first: the server's quote is the real one. */
+export const FOUNDING_PROMO_ENDED = `The ${FOUNDING_PROMO} slots ran out just before your form was sent, so the normal setup fee applies. Contact Primolar if you have questions.`;
+export const foundingSlotsText = (slotsLeft: number) => `${FOUNDING_PROMO}: only ${slotsLeft} ${slotsLeft === 1 ? "slot" : "slots"} left`;
 
 /**
  * "Bulilit  Smiles " and "bulilit smiles" are one clinic: spaces collapsed, case ignored (platform #63, billing #10), and
@@ -46,7 +71,7 @@ export function signupStatusLabel(s: Pick<Signup, "status"> & { payment?: unknow
   const paid = s.paid ?? !!s.payment;
   if (s.status === "approved") return "Approved";
   if (s.status === "rejected") return paid ? "Rejected, refunded" : "Rejected";
-  return paid ? "Paid, ready to approve" : "Waiting for setup fee";
+  return paid ? "Paid, ready to approve" : "Waiting for payment";
 }
 
 /** A7: Design it for me takes up to three examples of looks they like. Photos, so bigger than a logo. */

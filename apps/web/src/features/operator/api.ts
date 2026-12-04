@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   AccountOverview,
   CreateAccountResult,
+  FoundingPromo,
   OperatorSession,
   OwnerCandidate,
   PaymentQrView,
@@ -40,6 +41,7 @@ export const operatorKeys = {
   paymentQr: () => [...operatorKeys.all, "payment-qr"] as const,
   receipts: () => [...operatorKeys.all, "receipts"] as const,
   support: () => [...operatorKeys.all, "support"] as const,
+  foundingPromo: () => [...operatorKeys.all, "founding-promo"] as const,
   supportContact: (id: string) => [...operatorKeys.all, "accounts", id, "support-contact"] as const,
 };
 const post = (body?: unknown) => ({ method: "POST", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -122,6 +124,10 @@ export const useCancelSubscription = (id: string) =>
 export const useSupportSettings = () => useQuery({ queryKey: operatorKeys.support(), queryFn: () => api("/operator/support", SupportSettings) });
 export const useSaveSupportSettings = () =>
   useAccountAction((input: SupportSettings) => api("/operator/support", SupportSettings, { method: "PUT", body: JSON.stringify(input) }));
+/** Founding Clinic Promo (decision 3): free setup slots left. Every console action invalidates "operator", so a reject refreshes it. */
+export const useOperatorFoundingPromo = () => useQuery({ queryKey: operatorKeys.foundingPromo(), queryFn: () => api("/operator/founding-promo", FoundingPromo) });
+export const useSaveFoundingPromo = () =>
+  useAccountAction((input: FoundingPromo) => api("/operator/founding-promo", FoundingPromo, { method: "PUT", body: JSON.stringify(input) }));
 export const useSupportContact = (id: string) =>
   useQuery({ queryKey: operatorKeys.supportContact(id), queryFn: () => api(`/operator/accounts/${id}/support-contact`, SupportContact.nullable()) });
 export const useSaveSupportContact = (id: string) =>

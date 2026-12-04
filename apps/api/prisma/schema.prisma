@@ -1292,6 +1292,9 @@ model PlatformSettings {
   paymentQrKey       String?   @db.VarChar(191)
   paymentQrCaption   String?   @db.VarChar(120)
   paymentQrUpdatedAt DateTime?
+  /// Founding Clinic Promo (decision 3): free setup slots left. 0 = off. Taken by a form sign-up under the platform
+  /// lock, returned when that sign-up is rejected. Production starts at 0 until the operator sets it.
+  foundingSlotsLeft  Int       @default(0)
 }
 
 /// B12 decision 11: each saved price change keeps the list in force before `on` (Manila), so a month is billed at its
@@ -1347,6 +1350,8 @@ model Signup {
   quoteDesignAddOn   Int
   quoteTotal         Int
   quoteVat           Int
+  /// Founding Clinic Promo: the plan's setup fee this sign-up was shown crossed out; null = it holds no slot.
+  quoteListSetupFee  Int?
   paymentMethod      PaymentMethod?
   paymentReference   String?         @db.VarChar(60)
   paidOn             DateTime?       @db.Date

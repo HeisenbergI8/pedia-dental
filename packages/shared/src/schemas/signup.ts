@@ -76,6 +76,20 @@ export type PriceList = z.infer<typeof PriceList>;
 export const PriceChange = z.object({ on: isoDate(), before: PriceList });
 export type PriceChange = z.infer<typeof PriceChange>;
 
+/**
+ * GET /signups/founding-promo, GET and PUT /operator/founding-promo (Founding Clinic Promo, decision 3): how many free
+ * setup slots are left. 0 = the promo is off and every screen reads as before. Not part of PriceList: it is not a price,
+ * is never versioned by `priceOn`, and moves on every form sign-up, so it has its own save.
+ */
+export const FoundingPromo = z.object({
+  slotsLeft: z
+    .number({ error: "Enter a whole number of slots" })
+    .int("Enter a whole number of slots")
+    .min(0, "Can't be below zero")
+    .max(1000, "At most 1,000 slots"),
+});
+export type FoundingPromo = z.infer<typeof FoundingPromo>;
+
 /** What a sign-up pays upfront (billing #24), quoted when it is submitted (A2). `vat` is the part of `total` that is VAT. */
 export const AmountDue = z.object({
   setupFee: Centavos,
@@ -83,6 +97,9 @@ export const AmountDue = z.object({
   designAddOn: Centavos, // 0 unless Design it for me
   total: Centavos,
   vat: Centavos,
+  // Founding Clinic Promo (decisions 1, 5, 6): this sign-up took a free setup slot at submission. `setupFee` is then 0
+  // and `listSetupFee` is the plan's setup fee it was shown crossed out. Kept for good: the count changing never moves it.
+  foundingPromo: z.object({ listSetupFee: Centavos.nonnegative() }).optional(),
 });
 export type AmountDue = z.infer<typeof AmountDue>;
 

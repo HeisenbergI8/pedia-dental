@@ -8,6 +8,7 @@ import {
   CreateAccountResult,
   DEFAULT_BRAND_COLOR,
   DEFAULT_OPENING_HOURS,
+  FoundingPromo,
   PriceList,
   Session,
   Signup,
@@ -65,7 +66,10 @@ async function ownerOpens(made: CreateAccountResult): Promise<ClinicContext> {
 }
 
 beforeEach(resetSignupHits); // B12 decision 14: each test starts under the hourly sign-up limit
-beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+beforeAll(() => {
+  server.listen({ onUnhandledFrame: "error" });
+  platform.foundingSlotsLeft = 0; // the promo has its own describe; every other case quotes the normal setup fee
+});
 afterAll(() => {
   server.close();
   vi.unstubAllGlobals();
@@ -75,7 +79,7 @@ describe("sign-ups in the console (billing #12–#15)", () => {
   it("lists the demo sign-up waiting for its setup fee", async () => {
     asOperator();
     const rows = await api("/operator/signups", z.array(Signup));
-    expect(signupStatusLabel(rows.find((s) => s.id === "signup_hagikgik")!)).toBe("Waiting for setup fee");
+    expect(signupStatusLabel(rows.find((s) => s.id === "signup_hagikgik")!)).toBe("Waiting for payment");
   });
 
   it("won't approve before the setup fee is recorded, then records it as the quoted total, once", async () => {
@@ -197,6 +201,73 @@ describe("Design it for me (billing #17–#20)", () => {
     asOperator();
     const res = api("/operator/accounts/clinic_demo/branding", AccountOverview, multipart("PUT", { brandColor: "#0f766e", headingFont: "nunito" }, { logo: svg() }));
     expect(await status(res)).toBe(409);
+  });
+});
+
+describe("the Founding Clinic Promo (free setup for the first clinics)", () => {
+  const slotsLeft = async () => (await api("/signups/founding-promo", FoundingPromo)).slotsLeft;
+  const setSlots = (slotsLeft: number) => api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft }));
+  beforeEach(() => {
+    platform.foundingSlotsLeft = 2;
+  });
+  afterAll(() => {
+    platform.foundingSlotsLeft = 0;
+  });
+
+  it("returns the slot when the operator rejects a sign-up that held one, and not for one that didn't", async () => {
+    platform.foundingSlotsLeft = 1;
+    const held = await submitted(input("held", { choice: "default" }));
+    const plain = await submitted(input("plain", { choice: "default" }));
+    expect([!!held.quote.foundingPromo, !!plain.quote.foundingPromo, await slotsLeft()]).toEqual([true, false, 0]);
+    const reject = (id: string, reason: string) => api(`/operator/signups/${id}/reject`, Signup, json("POST", { reason }));
+    await reject(plain.id, "Test");
+    expect(await slotsLeft()).toBe(0);
+    await reject(held.id, "Test");
+    expect(await slotsLeft()).toBe(1);
+    expect(await status(reject(held.id, "Again"))).toBe(409);
+    expect(await slotsLeft()).toBe(1); // never returned twice
+  });
+
+  it("keeps the free setup through a plan change, payment and approval, and invoices it as FREE (Founding Clinic Promo)", async () => {
+    const s = await submitted({ ...input("kept", { choice: "default" }), account: { ...input("kept", { choice: "default" }).account, tier: "small" } });
+    platform.foundingSlotsLeft = 0; // decision 6: the slots running out meanwhile changes nothing for it
+    const fixed = await api(`/operator/signups/${s.id}`, Signup, multipart("PUT", { ...input("kept", { choice: "default" }), account: { ...s.account, tier: "big" } }));
+    expect(fixed.quote).toEqual(amountDue(platform.prices, "big", "default", true));
+    await pay(s.id);
+    const made = await approve(s.id);
+    const first = platform.subscriptions.find((x) => x.clinicId === made.overview.account.id)!.payments[0]!;
+    expect(first.lines[0]).toEqual({ label: "Setup fee: FREE (Founding Clinic Promo)", amount: 0 });
+    expect(first.amount).toBe(fixed.quote.total);
+  });
+
+  it("keeps a held slot's quote when the operator changes the count", async () => {
+    const s = await submitted(input("count", { choice: "default" }));
+    expect(s.quote.foundingPromo).toBeDefined();
+    await setSlots(0);
+    expect(platform.signups.find((x) => x.id === s.id)!.quote).toEqual(s.quote);
+    await setSlots(9);
+    expect(platform.signups.find((x) => x.id === s.id)!.quote).toEqual(s.quote);
+  });
+
+  it("never takes a slot for a clinic made in the console", async () => {
+    asOperator();
+    const { acceptTerms: _, ...direct } = input("console", { choice: "default" });
+    const data = { ...direct, payment: { method: "bank_transfer", paidOn: "2026-10-13" }, signedOnFile: true, signedOn: "2026-10-01" };
+    const made = await api("/operator/accounts", CreateAccountResult, multipart("POST", data));
+    expect(platform.signups.find((x) => x.approval?.clinicId === made.overview.account.id)!.quote.foundingPromo).toBeUndefined();
+    expect(await slotsLeft()).toBe(2);
+  });
+
+  it("is the operator's to set: a whole number 0 or more, refused for anyone else", async () => {
+    cookies();
+    expect(await slotsLeft()).toBe(2);
+    asOperator();
+    expect(await setSlots(5)).toEqual({ slotsLeft: 5 });
+    expect(await api("/operator/founding-promo", FoundingPromo)).toEqual({ slotsLeft: 5 });
+    for (const bad of [-1, 2.5, "5", null]) expect(await status(api("/operator/founding-promo", FoundingPromo, json("PUT", { slotsLeft: bad }))), String(bad)).toBe(400);
+    cookies();
+    expect(await status(setSlots(1))).toBe(401);
+    expect(await slotsLeft()).toBe(5);
   });
 });
 

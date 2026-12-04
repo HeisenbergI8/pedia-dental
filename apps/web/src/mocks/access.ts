@@ -293,6 +293,8 @@ export const OPERATOR_RULES: Pick<Rule, "method" | "path">[] = [
   { method: "PUT", path: "/operator/prices" },
   { method: "GET", path: "/operator/support" },
   { method: "PUT", path: "/operator/support" },
+  { method: "GET", path: "/operator/founding-promo" }, // Founding Clinic Promo (decision 3)
+  { method: "PUT", path: "/operator/founding-promo" },
   // B12: the payment QR and Payments to check (decisions 5–8).
   { method: "GET", path: "/operator/payment-qr" },
   { method: "PUT", path: "/operator/payment-qr" },
@@ -308,6 +310,7 @@ export const OPERATOR_RULES: Pick<Rule, "method" | "path">[] = [
  */
 export const PUBLIC_RULES: Pick<Rule, "method" | "path">[] = [
   { method: "GET", path: "/signups/prices" },
+  { method: "GET", path: "/signups/founding-promo" }, // Founding Clinic Promo (decision 8)
   { method: "POST", path: "/signups" },
   { method: "GET", path: "/signups/:reference" },
   { method: "GET", path: "/signups/payment-qr/image" }, // B12 decision 5: the QR is meant to be shared
