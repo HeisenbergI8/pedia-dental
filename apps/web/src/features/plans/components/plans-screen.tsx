@@ -50,24 +50,27 @@ function Plans({ content: c }: { content: PlansContent }) {
 
   return (
     <div className="space-y-14">
-      <header className="mx-auto max-w-2xl space-y-3 text-center">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
-        <p className="text-lg text-ink-muted text-balance">{c.headline.lead}</p>
+      {/* The promo sits in the hero, so it is on the first screen at 1280 and on a 375 phone. */}
+      <header className="space-y-6 text-center">
+        <div className="mx-auto max-w-2xl space-y-3">
+          <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{c.headline.title}</h1>
+          <p className="text-ink-muted text-balance sm:text-lg">{c.headline.lead}</p>
+        </div>
+        {c.headline.promo && (
+          <div className="mx-auto max-w-4xl">
+            <FoundingPromoNotice
+              note={c.headline.promo}
+              action={
+                <Button asChild className="bg-on-deep text-brand-deep hover:bg-on-deep/90 sm:w-full">
+                  <Link href="/get-started">Get started</Link>
+                </Button>
+              }
+            />
+          </div>
+        )}
         <p className="text-sm text-ink-muted">{c.headline.note}</p>
-        <div className="pt-2">{pdfButton}</div>
+        <div>{pdfButton}</div>
       </header>
-
-      {c.headline.promo && (
-        <FoundingPromoNotice
-          slotsLeft={c.headline.promo.slotsLeft}
-          terms={c.headline.promo.terms}
-          action={
-            <Button asChild className="sm:w-full">
-              <Link href="/get-started">Get started</Link>
-            </Button>
-          }
-        />
-      )}
 
       <section aria-label="Plans" className="grid items-stretch gap-4 md:grid-cols-3">
         {c.cards.map((card) => <Card key={card.tier} card={card} />)}

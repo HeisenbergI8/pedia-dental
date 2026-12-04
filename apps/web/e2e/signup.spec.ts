@@ -426,7 +426,7 @@ test.describe("happy paths", () => {
 
   test("the Founding Clinic Promo shows FREE setup on the Plans page and Get started, and the quote keeps it", async ({ page }) => {
     await page.goto("/plans");
-    const notice = page.getByRole("region", { name: "Setup is free for the first clinics that join Primolar." });
+    const notice = page.getByRole("region", { name: "Free setup, worth up to ₱20,000." });
     await expect(notice).toContainText("Founding Clinic Promo");
     await expect(notice).toContainText("3 slots left");
     const starter = page.getByRole("article", { name: "Starter plan" });
@@ -441,7 +441,7 @@ test.describe("happy paths", () => {
     await next(page, "Plan");
     await expect(plan(page, "Starter")).toContainText(/Normally ₱5,000\.00 FREE setup/);
     await expect(page.getByText(/Due when you sign up: .*15,000\.00, your first month\. Setup is FREE with the Founding Clinic Promo\./)).toBeVisible();
-    await expect(page.getByRole("region", { name: "Setup is free for the first clinics that join Primolar." })).toContainText("3 slots left");
+    await expect(page.getByRole("region", { name: "Free setup, worth up to ₱20,000." })).toContainText("3 slots left");
     await next(page, "First branch");
     await fillBranchStep(page, c);
     await next(page, "Owner");
@@ -456,7 +456,7 @@ test.describe("happy paths", () => {
     await expect(amountRow(page, "Setup fee (Founding Clinic Promo)")).toHaveText(/FREE/);
     await expect(amountRow(page, "Total")).toHaveText(/15,000/);
     await page.goto("/plans");
-    await expect(page.getByRole("region", { name: "Setup is free for the first clinics that join Primolar." })).toContainText("2 slots left");
+    await expect(page.getByRole("region", { name: "Free setup, worth up to ₱20,000." })).toContainText("2 slots left");
   });
 
   test("when the last free setup slot goes, the Plans page and Get started show the normal setup fee", async ({ page }) => {

@@ -7,6 +7,8 @@ import {
   SIGNUP_REFUSED_MESSAGE,
   UNPAID_SIGNUP_REASON,
   amountDue,
+  foundingPromoOffer,
+  foundingPromoTerms,
   foundingSlotsText,
   publicClashMessage,
   upfrontLines,
@@ -123,5 +125,10 @@ describe("the Founding Clinic Promo quote (decisions 1, 4, 6)", () => {
   it("says slot or slots", () => {
     expect(foundingSlotsText(1)).toBe("Founding Clinic Promo: 1 slot left");
     expect(foundingSlotsText(3)).toBe("Founding Clinic Promo: 3 slots left");
+  });
+
+  it("speaks in whole pesos and says when it ends", () => {
+    expect(foundingPromoOffer(2_000_000)).toBe("Free setup, worth up to ₱20,000");
+    expect(foundingPromoTerms(500_000, 500_000)).toContain("Setup is normally ₱5,000. When the last slot is taken");
   });
 });

@@ -26,6 +26,7 @@ import {
   showDuplicate,
   type SignupFiles,
 } from "./signup-fields";
+import { foundingPromoNote } from "@/features/plans/plans-content";
 import { FoundingPromoNotice } from "./founding-promo-notice";
 import { SignupFrame } from "./signup-frame";
 
@@ -188,7 +189,7 @@ function SignupSteps({ prices, foundingSlotsLeft }: { prices: PriceList; foundin
             {step === 0 && <SignupClinicFields />}
             {step === 1 && (
               <>
-                {foundingPromo && <FoundingPromoNotice slotsLeft={foundingSlotsLeft} />}
+                {foundingPromo && <FoundingPromoNotice compact note={foundingPromoNote(prices, foundingSlotsLeft)} />}
                 <SignupPlanFields prices={prices} foundingPromo={foundingPromo} />
                 <p className="rounded-lg bg-selected px-4 py-3 text-sm text-ink-muted">
                   Due when you sign up: <span className="font-semibold text-ink tabular-nums">{formatPeso(quote.total)}</span>,{" "}

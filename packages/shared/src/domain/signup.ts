@@ -3,6 +3,7 @@ import type { SubscriptionLine } from "../schemas/subscription";
 import type { Tier } from "../schemas/tenancy";
 import { cleanName } from "../schemas/common";
 import { differenceInCalendarDays, parseISO } from "date-fns";
+import { formatPeso } from "./money";
 import { TIER_LIMITS } from "./tenancy";
 
 /** Billing #22: every price includes 12% VAT. */
@@ -45,10 +46,14 @@ export const FOUNDING_PROMO_ENDED = `The ${FOUNDING_PROMO} slots ran out just be
 export const slotsLeftText = (slotsLeft: number) => `${slotsLeft} ${slotsLeft === 1 ? "slot" : "slots"} left`;
 /** "Founding Clinic Promo: 3 slots left", the promo on one line (the PDF). */
 export const foundingSlotsText = (slotsLeft: number) => `${FOUNDING_PROMO}: ${slotsLeftText(slotsLeft)}`;
-/** The promo's offer and its honest end, said once for the Plans page, its PDF and Get started. */
-export const FOUNDING_PROMO_OFFER = "Setup is free for the first clinics that join Primolar";
-export const foundingPromoTerms = (normalFees: string) =>
-  `No setup fee on any plan. It is normally ${normalFees}. When the last slot is taken, the normal setup fee applies again.`;
+/** "₱20,000": the promo speaks in whole pesos (setup fees are whole), so the hook reads at headline size. */
+const wholePeso = (centavos: number) => formatPeso(centavos).replace(/\.00$/, "");
+/** The promo's hook, its terms and its honest end, said once for the Plans page, its PDF and Get started. */
+export const foundingPromoOffer = (topSetupFee: number) => `Free setup, worth up to ${wholePeso(topSetupFee)}`;
+export const foundingPromoTerms = (lowSetupFee: number, topSetupFee: number) =>
+  `For the first clinics that join Primolar, on any plan. Setup is normally ${
+    lowSetupFee === topSetupFee ? wholePeso(topSetupFee) : `${wholePeso(lowSetupFee)} to ${wholePeso(topSetupFee)}`
+  }. When the last slot is taken, the normal setup fee applies again.`;
 
 /**
  * "Bulilit  Smiles " and "bulilit smiles" are one clinic: spaces collapsed, case ignored (platform #63, billing #10), and

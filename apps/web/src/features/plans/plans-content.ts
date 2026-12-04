@@ -1,5 +1,5 @@
 import {
-  FOUNDING_PROMO_OFFER, GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingPromoTerms, type PriceList,
+  GRACE_DAYS, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, Tier, formatPeso, formatStorage, foundingPromoOffer, foundingPromoTerms, type PriceList,
 } from "@pedia/shared";
 
 /**
@@ -46,11 +46,11 @@ function highlights(t: Tier): string[] {
   return [...lines, "Money dashboard for your clinic", `${formatStorage(l.storageBytes)} for photos and X-rays`];
 }
 
-/** "₱5,000.00 to ₱15,000.00": the plans' normal setup fees, lowest to highest. */
-function setupRange(prices: PriceList): string {
+/** The promo while slots are left, from the plans' setup fees; Get started shows the same note. */
+export function foundingPromoNote(prices: PriceList, slotsLeft: number): FoundingPromoNote {
   const fees = Tier.options.map((t) => prices.plans[t].setupFee);
   const [low, high] = [Math.min(...fees), Math.max(...fees)];
-  return low === high ? formatPeso(low) : `${formatPeso(low)} to ${formatPeso(high)}`;
+  return { offer: foundingPromoOffer(high), terms: foundingPromoTerms(low, high), slotsLeft };
 }
 
 export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansContent {
@@ -64,7 +64,7 @@ export function plansContent(prices: PriceList, foundingSlotsLeft = 0): PlansCon
       title: "Less paperwork. Fewer missed visits. More smiles.",
       lead: "Clinic software made for pediatric dentists. Every plan has the full dental chart, patient records and automatic reminders to parents. Pick the size that fits your clinic.",
       note: "Prices include VAT. Pay monthly by GCash, Maya or bank QR. Change plans any time.",
-      ...(promo && { promo: { offer: FOUNDING_PROMO_OFFER, terms: foundingPromoTerms(setupRange(prices)), slotsLeft: foundingSlotsLeft } }),
+      ...(promo && { promo: foundingPromoNote(prices, foundingSlotsLeft) }),
     },
     cards: tiers.map((t) => ({
       tier: t,
