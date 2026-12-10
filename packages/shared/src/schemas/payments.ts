@@ -48,6 +48,8 @@ export type TextTopUpInput = z.infer<typeof TextTopUpInput>;
 
 /** D8: a clinic paused for non-payment pays its month before it buys texts. */
 export const TOPUP_PAUSED = "Pay your monthly fee first, then buy more texts.";
+/** Free trial (decision 21): texts are off during a trial, so no top-ups are sold until it is paid. */
+export const TOPUP_TRIAL = "Texts start once you pay for Primolar, so text top-ups aren't sold during the free trial.";
 
 export const ReceiptStatus = z.enum(["pending", "confirmed", "rejected"]);
 export type ReceiptStatus = z.infer<typeof ReceiptStatus>;

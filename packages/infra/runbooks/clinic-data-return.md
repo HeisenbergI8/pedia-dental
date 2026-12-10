@@ -163,7 +163,7 @@ gcloud run jobs execute primolar-release --region asia-southeast1 --wait \
 
 - If the clinic's name has a single quote (`'`) in it, write the command into a file instead, as in step 3.4.
 - The release job signs in as the master user, so the script has the rights it needs.
-- It refuses, and deletes nothing, unless the subscription has ended, the account is paused and the name matches.
+- It refuses, and deletes nothing, unless the subscription has ended (cancelled with its paid month over, or an unpaid free trial past its last day), the account is paused and the name matches.
 - Running it again after a crash is safe; after it has finished it does nothing.
 - The files go through the outbox within minutes. Check the API's log for `storage.delete` failures (Logs Explorer:
   `resource.type="cloud_run_revision" resource.labels.service_name="primolar-api" "storage.delete"`).

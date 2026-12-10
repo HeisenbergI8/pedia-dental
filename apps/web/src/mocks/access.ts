@@ -286,6 +286,8 @@ export const OPERATOR_RULES: Pick<Rule, "method" | "path">[] = [
   { method: "GET", path: "/operator/accounts/:id/subscription" },
   { method: "POST", path: "/operator/accounts/:id/subscription/payments" },
   { method: "POST", path: "/operator/accounts/:id/subscription/cancel" },
+  { method: "POST", path: "/operator/accounts/:id/trial/extend" }, // free trial, decision 10
+  { method: "POST", path: "/operator/accounts/:id/trial/end" },
   { method: "GET", path: "/operator/signups" },
   { method: "GET", path: "/operator/signups/:id/files/:key" },
   { method: "PUT", path: "/operator/signups/:id" },

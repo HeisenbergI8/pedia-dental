@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { PriceList } from "../schemas/signup";
-import { downgradeProblem, isTierUpgrade, limitTier, priceOn, primolarInvoiceNo, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionReminder, subscriptionStatus, textTopUpLine } from "./subscription";
+import {
+  downgradeProblem, extendedTrialEnd, isTierUpgrade, limitTier, priceOn, primolarInvoiceNo, settleStep, subscriptionDueOn, subscriptionMonthLine,
+  subscriptionReminder, subscriptionStatus, textTopUpLine, trialDaysLeft, trialEndsOn,
+} from "./subscription";
 
 describe("subscriptionDueOn (billing #26)", () => {
   it("falls on the last day of a shorter month for an approval on the 31st, then returns to the 31st", () => {
@@ -107,6 +110,49 @@ describe("settleStep (S2, B12 E5)", () => {
     const suspended = { tier: "mid" as const, status: "suspended" as const };
     expect(settleStep({ ...sub, pause: "manual" }, suspended, "2026-10-18")).toEqual({});
     expect(settleStep({ anchor: "2026-01-10", paidMonths: 9, pause: "manual" }, suspended, "2026-10-18")).toEqual({});
+  });
+});
+
+describe("free trial (decisions 3, 7, 9, 10, 12, 23)", () => {
+  const trial = { anchor: "2026-12-10", paidMonths: 0, trial: { endsOn: "2026-12-13", slot: false } };
+  const active = { tier: "small" as const, status: "active" as const };
+  const suspended = { tier: "small" as const, status: "suspended" as const };
+
+  it("runs 3 full days: started the 10th, usable 10 to 12, locked from the 13th", () => {
+    expect(trialEndsOn("2026-12-10")).toBe("2026-12-13");
+    expect([trialDaysLeft("2026-12-13", "2026-12-10"), trialDaysLeft("2026-12-13", "2026-12-12"), trialDaysLeft("2026-12-13", "2026-12-14")]).toEqual([3, 1, 0]);
+  });
+
+  it("adds 3 days from the later of its end and today, so a locked trial gets 3 usable days too", () => {
+    expect(extendedTrialEnd("2026-12-13", "2026-12-11")).toBe("2026-12-16");
+    expect(extendedTrialEnd("2026-12-13", "2026-12-15")).toBe("2026-12-18");
+  });
+
+  it("is a trial until its first locked day, then ended, never overdue (no grace)", () => {
+    expect(subscriptionStatus(trial, "2026-12-10")).toMatchObject({ state: "trial", daysUntilDue: 3, nextDue: "2026-12-13" });
+    expect(subscriptionStatus(trial, "2026-12-12")).toMatchObject({ state: "trial", daysUntilDue: 1 });
+    expect(subscriptionStatus(trial, "2026-12-13").state).toBe("trial_ended");
+    expect(subscriptionStatus(trial, "2026-12-30").state).toBe("trial_ended");
+  });
+
+  it("pauses on its first locked day, giving a held slot back; a hand pause stays but the slot still comes back", () => {
+    expect(settleStep(trial, active, "2026-12-12")).toEqual({});
+    expect(settleStep(trial, active, "2026-12-13")).toEqual({ status: "suspended", pause: "trial" });
+    const held = { ...trial, trial: { endsOn: "2026-12-13", slot: true } };
+    expect(settleStep(held, active, "2026-12-13")).toEqual({ status: "suspended", pause: "trial", returnSlot: true });
+    expect(settleStep({ ...held, pause: "manual" }, suspended, "2026-12-13")).toEqual({ returnSlot: true });
+  });
+
+  it("lifts its own pause once Add 3 more days reopens it", () => {
+    const extended = { ...trial, pause: "trial" as const, trial: { endsOn: "2026-12-16", slot: false } };
+    expect(settleStep(extended, suspended, "2026-12-14")).toEqual({ status: "active", pause: null });
+  });
+
+  it("tells the Owner the days left, the last usable day and what to pay; on the last day, that it ends today", () => {
+    const view = (today: string) => ({ ...subscriptionStatus(trial, today), nextAmount: 2_000_000 });
+    expect(subscriptionReminder(view("2026-12-10"))).toBe("Free trial: 3 days left, last day is 12 December. To keep using Primolar after that, pay ₱20,000.00.");
+    expect(subscriptionReminder(view("2026-12-12"))).toBe("Free trial ends today. To keep using Primolar after today, pay ₱20,000.00.");
+    expect(subscriptionReminder(view("2026-12-13"))).toBeUndefined();
   });
 });
 

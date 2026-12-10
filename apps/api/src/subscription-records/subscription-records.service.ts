@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
-  RECEIPT_RULES, ReceiptUploadInput, billedTier, downgradeProblem, isTierUpgrade, keptPrice, nextBoundary,
-  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, unpaidFrom, upfrontLines, vatPart,
+  BILLING_ONLY_PAUSES, RECEIPT_RULES, ReceiptUploadInput, billedTier, downgradeProblem, extendedTrialEnd, isTierUpgrade, keptPrice, nextBoundary,
+  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, trialEndsOn, trialQuote, unpaidFrom, upfrontLines, vatPart,
   type AccountStatus, type AmountDue, type ConfirmReceiptInput, type RecordUpfrontPaymentInput, type Subscription,
   type SubscriptionPayment, type SubscriptionView, type Tier, type UpfrontPayment,
 } from "@pedia/shared";
@@ -30,6 +30,11 @@ export const CANCELLED_NO_PAYMENTS = "This subscription is cancelled, so Primola
 export const MONTH_ALREADY_PAID = "This month is already paid.";
 /** #18: the same reference on the same paid date, already recorded for this clinic. */
 export const PAYMENT_ALREADY_RECORDED = "This payment is already recorded";
+/** Free trial (decision 10): a trial has no paid month to run out; it ends with End trial now. */
+export const ON_TRIAL_NO_CANCEL = "This clinic is on a free trial, so there is nothing to cancel. Use End trial now instead.";
+export const NOT_ON_TRIAL = "This clinic isn't on a free trial.";
+export const PURGED_TRIAL = "This clinic's data was deleted at its request, so its free trial can't be reopened or paid.";
+export const TRIAL_ENDED_REFUSAL = "This clinic's free trial has ended. Record the payment, or add 3 more days, to reopen it.";
 const CANCELLED_NO_RECEIPTS = "This subscription is cancelled, so Primolar takes no more payments for it.";
 const RECEIPT_MONTH_PAID = "This month is already paid. Reject the receipt if it was sent twice.";
 const AMOUNT_CHANGED = "The amount due has changed since this receipt was sent. Reject it and ask for a new one.";
@@ -100,6 +105,18 @@ export class SubscriptionRecordsService {
     await this.insertPayment(tx, s.clinicId, payment, null);
   }
 
+  /** Free trial (decisions 3, 7, 14): anchored today, nothing paid, locked from TRIAL_DAYS days on. No invoice, no payment. */
+  async startTrial(tx: Tx, s: { clinicId: string; slot: boolean }): Promise<void> {
+    const today = this.clock.today();
+    await tx.subscription.create({
+      data: {
+        clinicId: s.clinicId, anchor: new Date(`${today}T00:00:00.000Z`), paidMonths: 0,
+        trialEndsOn: new Date(`${trialEndsOn(today)}T00:00:00.000Z`), trialSlot: s.slot,
+      },
+      select: { clinicId: true },
+    });
+  }
+
   private async insertPayment(tx: Tx, clinicId: string, p: SubscriptionPayment, receiptId: string | null): Promise<void> {
     try {
       await tx.subscriptionPayment.create({ data: paymentRow(clinicId, p, receiptId), select: { id: true } });
@@ -117,7 +134,9 @@ export class SubscriptionRecordsService {
     const today = this.clock.today();
     const { state, nextDue, payBy, daysUntilDue } = subscriptionStatus(sub, today);
     const nextTier = billedTier(sub, account.tier);
-    const nextAmount = await this.settings.monthlyFee(nextTier, nextDue, db);
+    // Free trial: what converting costs now, instead of a month's fee.
+    const quote = sub.trial ? await this.trialQuoteNow(db, sub.trial, account.tier) : undefined;
+    const nextAmount = quote ? quote.total : await this.settings.monthlyFee(nextTier, nextDue, db);
     return {
       clinicId,
       billedTo: { name: account.name, tin: account.tin, contactEmail: account.contactEmail },
@@ -129,7 +148,7 @@ export class SubscriptionRecordsService {
       payBy,
       daysUntilDue,
       nextAmount,
-      nextVat: vatPart(nextAmount),
+      nextVat: quote ? quote.vat : vatPart(nextAmount),
       cancelledAt: sub.cancelledAt ?? null,
       pausedFor: sub.pause ?? null,
       payments: [...sub.payments].reverse(),
@@ -137,14 +156,29 @@ export class SubscriptionRecordsService {
       receipts: await this.receipts.ofClinic(clinicId, db),
       paymentQr: await this.settings.qr(db),
       today,
+      trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, quote } : null,
     };
   }
 
-  /** The step that settles one clinic, in the caller's transaction after both locks (E5: the shared settleStep). */
-  private async settleIn(tx: Tx, clinicId: string, account: Account): Promise<void> {
+  /**
+   * Free trial (decisions 19, 20): what paying a trial costs today, at today's list: setup FREE while it holds a founding
+   * slot, or while one is left for it to take when it pays.
+   */
+  private async trialQuoteNow(db: Db, trial: NonNullable<Subscription["trial"]>, tier: Tier): Promise<AmountDue> {
+    const free = trial.slot || (await this.settings.foundingPromo(db)).slotsLeft > 0;
+    return trialQuote(await this.settings.prices(db), tier, free);
+  }
+
+  /**
+   * The step that settles one clinic, in the caller's transaction after both locks (E5: the shared settleStep). A
+   * founding slot goes back only when the caller took the platform lock first (E6); otherwise the next settle does it.
+   */
+  private async settleIn(tx: Tx, clinicId: string, account: Account, platformLocked = false): Promise<void> {
     const sub = await this.read(tx, clinicId);
     if (!sub) return;
     const patch = settleStep(sub, account, this.clock.today());
+    if (!platformLocked) delete patch.returnSlot;
+    if (patch.returnSlot) await this.settings.returnFoundingSlot(tx); // free trial, decision 7
     if (patch.tier || patch.status) {
       await tx.clinicAccount.update({ where: { id: clinicId }, data: { ...(patch.tier && { tier: patch.tier }), ...(patch.status && { status: patch.status }) }, select: { id: true } });
     }
@@ -155,11 +189,15 @@ export class SubscriptionRecordsService {
 
   /** S2 (decision 4): applies a downgrade whose date has come and pauses a lapsed or ended clinic. Idempotent. */
   async settle(clinicId: string): Promise<void> {
+    // Free trial (decision 7): an ending trial may give its founding slot back, and the platform row is E6's first lock.
+    // Only set at creation, so a read before the transaction can't miss one (a slot cleared in between is harmless).
+    const holdsSlot = !!(await this.prisma.subscription.findUnique({ where: { clinicId }, select: { trialSlot: true } }))?.trialSlot;
     await runInTransaction(this.prisma, async (tx) => {
+      if (holdsSlot) await this.settings.lockPlatform(tx);
       const account = await tx.$queryRaw<Account[]>`SELECT tier, status FROM ClinicAccount WHERE id = ${clinicId} FOR UPDATE`;
       if (!account[0]) return;
       await this.lock(tx, clinicId);
-      await this.settleIn(tx, clinicId, account[0]);
+      await this.settleIn(tx, clinicId, account[0], holdsSlot);
     });
   }
 
@@ -190,6 +228,7 @@ export class SubscriptionRecordsService {
   async recordPayment(tx: Tx, clinicId: string, account: Account, input: RecordUpfrontPaymentInput, receiptId: string | null = null): Promise<void> {
     const sub = await this.mustRead(tx, clinicId);
     if (sub.cancelledAt) throw new ConflictException(CANCELLED_NO_PAYMENTS);
+    if (sub.trial) return this.convertTrial(tx, clinicId, account, { trial: sub.trial, pause: sub.pause }, input, receiptId);
     const periodStart = unpaidFrom(sub);
     const tier = billedTier(sub, account.tier, periodStart);
     const amount = await this.settings.monthlyFee(tier, periodStart, tx);
@@ -202,6 +241,55 @@ export class SubscriptionRecordsService {
       ...input, id: randomUUID(), invoiceNo, tier, periodStart, periodEnd: subscriptionDueOn(sub.anchor, paidMonths),
       lines: [{ label: subscriptionMonthLine(tier, periodStart), amount }], amount, recordedAt: this.clock.now().toISOString(),
     }, receiptId);
+  }
+
+  /**
+   * Free trial (decisions 6, 9, 13, 14, 19, 20): a payment converts it. The first paid month starts today, the day it is
+   * recorded (the trial days are a bonus); its invoice is the upfront lines at today's list for the plan the clinic is on
+   * now. A held slot is used; a trial without one (it lapsed and gave it back, or none were left) takes one if any are
+   * left now. A trial pause lifts at once. The caller took the platform lock first (`onTrial`), then account and
+   * subscription.
+   */
+  /** A purged trial (B13c2b-2 D13) has no staff, patients or files left: extending or paying it would reopen an empty shell. */
+  private async refuseIfPurged(tx: Tx, clinicId: string): Promise<void> {
+    const { purgedAt } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { purgedAt: true } });
+    if (purgedAt) throw new ConflictException(PURGED_TRIAL);
+  }
+
+  private async convertTrial(
+    tx: Tx, clinicId: string, account: Account, { trial, pause }: Pick<Subscription, "pause"> & { trial: NonNullable<Subscription["trial"]> },
+    input: RecordUpfrontPaymentInput, receiptId: string | null,
+  ): Promise<void> {
+    await this.refuseIfPurged(tx, clinicId);
+    const anchor = this.clock.today();
+    const freeSetup = trial.slot || (await this.settings.takeFoundingSlot(tx));
+    const quote = trialQuote(await this.settings.prices(tx), account.tier, freeSetup);
+    const lifts = pause === "trial"; // a pause made by hand stays (#27)
+    await tx.subscription.update({
+      where: { clinicId },
+      data: { anchor: new Date(`${anchor}T00:00:00.000Z`), paidMonths: 1, trialEndsOn: null, trialSlot: false, ...(lifts && { pause: null }) },
+      select: { clinicId: true },
+    });
+    if (lifts) await tx.clinicAccount.update({ where: { id: clinicId }, data: { status: "active" }, select: { id: true } });
+    const invoiceNo = await nextInvoiceNo(tx); // the counter is the last lock (E6)
+    await this.insertPayment(tx, clinicId, {
+      ...input, id: randomUUID(), invoiceNo, tier: account.tier, periodStart: anchor, periodEnd: subscriptionDueOn(anchor, 1),
+      lines: upfrontLines(quote), amount: quote.total, recordedAt: this.clock.now().toISOString(),
+    }, receiptId);
+  }
+
+  /**
+   * Free trial: is this clinic on one? Read before the transaction so a payment that may take a founding slot locks the
+   * platform row first (E6). A trial only ever ends, so a stale "yes" just takes a lock it didn't need.
+   */
+  private async onTrial(clinicId: string): Promise<boolean> {
+    return !!(await this.prisma.subscription.findUnique({ where: { clinicId }, select: { trialEndsOn: true } }))?.trialEndsOn;
+  }
+
+  /** What the first unpaid period costs now: a trial's setup + first month (trialQuoteNow), else the month's fee. */
+  private async dueNow(tx: Tx, sub: Subscription, tier: Tier): Promise<number> {
+    if (sub.trial) return (await this.trialQuoteNow(tx, sub.trial, tier)).total;
+    return this.settings.monthlyFee(billedTier(sub, tier), unpaidFrom(sub), tx);
   }
 
   /** Issue 13: a payment is dated today at the latest, by the API's clock (400). */
@@ -219,8 +307,10 @@ export class SubscriptionRecordsService {
     this.paidOnCheck(input.paidOn);
     const actor = requireContext().operatorId ?? "operator";
     const request = { route: "POST /operator/accounts/:id/subscription/payments", params: { id: clinicId }, actor, body: input };
+    const trial = await this.onTrial(clinicId);
     return requestContext.within({ clinicId }, () =>
       this.keys.once(key, request, async (tx) => {
+        if (trial) await this.settings.lockPlatform(tx); // converting may take a founding slot (decision 19)
         const account = await this.lockAccount(tx, clinicId);
         await this.lock(tx, clinicId);
         const paidOn = new Date(`${input.paidOn}T00:00:00.000Z`);
@@ -244,6 +334,15 @@ export class SubscriptionRecordsService {
         await this.lock(tx, clinicId);
         const sub = await this.mustRead(tx, clinicId);
         if (sub.cancelledAt) throw new ConflictException("This subscription is cancelled, so its plan no longer changes.");
+        if (sub.trial) {
+          // Free trial (decision 4): the plan changes at once, up or down (nothing is billed yet), and the amount owed
+          // follows it (trialQuote reads the tier). A downgrade the clinic doesn't fit is refused, as everywhere.
+          const down = tier !== account.tier && !isTierUpgrade(account.tier, tier);
+          const over = down ? downgradeProblem(tier, await countUsage(tx)) : undefined;
+          if (over) throw new ConflictException(over);
+          await tx.clinicAccount.update({ where: { id: clinicId }, data: { tier }, select: { id: true } });
+          return;
+        }
         const boundary = nextBoundary(sub, this.clock.today());
         if (isTierUpgrade(account.tier, tier)) {
           const kept = keptPrice(sub, account.tier, boundary);
@@ -273,8 +372,42 @@ export class SubscriptionRecordsService {
       await this.lock(tx, clinicId);
       const sub = await this.mustRead(tx, clinicId);
       if (sub.cancelledAt) throw new ConflictException("This subscription is already cancelled.");
+      if (sub.trial) throw new ConflictException(ON_TRIAL_NO_CANCEL); // decision 10: End trial now is the way out
       await tx.subscription.update({ where: { clinicId }, data: { cancelledAt: this.clock.now(), downgradeTier: null, downgradeOn: null }, select: { clinicId: true } });
       await this.settleIn(tx, clinicId, account);
+    });
+    return this.view(clinicId);
+  }
+
+  /**
+   * Decision 10, Add 3 more days (repeatable): from the later of the trial's end and today (extendedTrialEnd). A locked
+   * trial reopens at once: the settle in the same transaction lifts its `trial` pause. A returned slot stays returned.
+   */
+  async extendTrial(clinicId: string): Promise<SubscriptionView> {
+    await runInTransaction(this.prisma, async (tx) => {
+      const account = await this.lockAccount(tx, clinicId);
+      await this.lock(tx, clinicId);
+      const sub = await this.mustRead(tx, clinicId);
+      if (!sub.trial) throw new ConflictException(NOT_ON_TRIAL);
+      await this.refuseIfPurged(tx, clinicId);
+      const endsOn = extendedTrialEnd(sub.trial.endsOn, this.clock.today());
+      await tx.subscription.update({ where: { clinicId }, data: { trialEndsOn: new Date(`${endsOn}T00:00:00.000Z`) }, select: { clinicId: true } });
+      await this.settleIn(tx, clinicId, account);
+    });
+    return this.view(clinicId);
+  }
+
+  /** Decision 10, End trial now: locks at once (its first locked day becomes today) and gives a held slot back (7). */
+  async endTrial(clinicId: string): Promise<SubscriptionView> {
+    await runInTransaction(this.prisma, async (tx) => {
+      await this.settings.lockPlatform(tx); // E6: first; the slot's count lives on the platform row
+      const account = await this.lockAccount(tx, clinicId);
+      await this.lock(tx, clinicId);
+      const sub = await this.mustRead(tx, clinicId);
+      if (!sub.trial) throw new ConflictException(NOT_ON_TRIAL);
+      const today = this.clock.today();
+      if (sub.trial.endsOn > today) await tx.subscription.update({ where: { clinicId }, data: { trialEndsOn: new Date(`${today}T00:00:00.000Z`) }, select: { clinicId: true } });
+      await this.settleIn(tx, clinicId, account, true);
     });
     return this.view(clinicId);
   }
@@ -288,6 +421,7 @@ export class SubscriptionRecordsService {
     const state = sub && subscriptionStatus(sub, this.clock.today()).state;
     if (state === "lapsed") return "This clinic's Primolar payment is past its grace period. Record the payment to reactivate it.";
     if (state === "ended") return "This clinic's subscription is cancelled and its paid month has ended.";
+    if (state === "trial_ended") return TRIAL_ENDED_REFUSAL;
     return undefined;
   }
 
@@ -311,10 +445,10 @@ export class SubscriptionRecordsService {
     return row?.downgradeTier ? { tier: row.downgradeTier } : null;
   }
 
-  /** B12 decision 25: an account paused by its own unpaid subscription (not by hand, not a cancellation). */
+  /** B12 decision 25, free trial decision 9: an account paused by its own unpaid subscription or trial (not by hand, not a cancellation). */
   async pausedForPayment(clinicId: string, db: Db = this.prisma): Promise<boolean> {
     const row = await db.subscription.findUnique({ where: { clinicId }, select: { pause: true } });
-    return row?.pause === "overdue";
+    return !!row?.pause && BILLING_ONLY_PAUSES.includes(row.pause);
   }
 
   /**
@@ -332,8 +466,8 @@ export class SubscriptionRecordsService {
           await this.lock(tx, clinicId);
           const sub = await this.mustRead(tx, clinicId);
           if (sub.cancelledAt) throw new ConflictException(CANCELLED_NO_RECEIPTS);
-          const periodStart = unpaidFrom(sub);
-          const amountDue = await this.settings.monthlyFee(billedTier(sub, account.tier), periodStart, tx);
+          const periodStart = unpaidFrom(sub); // a trial's first day while on one
+          const amountDue = await this.dueNow(tx, sub, account.tier); // a trial's: setup + first month
           await this.receipts.add(tx, { payer: { kind: "subscription", clinicId }, reference: form.data.reference, amountDue, periodStart, fileKey: key, bytes: file.bytes });
           await this.audit.record("create", "Primolar payment receipt", undefined, tx); // as the mock's rule records it
         }),
@@ -350,7 +484,9 @@ export class SubscriptionRecordsService {
    */
   async confirmReceipt(clinicId: string, receiptId: string, input: ConfirmReceiptInput): Promise<void> {
     this.paidOnCheck(input.paidOn);
+    const trial = await this.onTrial(clinicId);
     await runInTransaction(this.prisma, async (tx) => {
+      if (trial) await this.settings.lockPlatform(tx); // converting may take a founding slot (decision 19)
       const account = await this.lockAccount(tx, clinicId);
       await this.lock(tx, clinicId);
       const receipt = await this.receipts.lock(tx, receiptId);
@@ -359,7 +495,7 @@ export class SubscriptionRecordsService {
       if (sub.cancelledAt) throw new ConflictException(CANCELLED_NO_PAYMENTS);
       const periodStart = unpaidFrom(sub);
       if (receipt.periodStart?.toISOString().slice(0, 10) !== periodStart) throw new ConflictException(RECEIPT_MONTH_PAID);
-      if (receipt.amountDue !== (await this.settings.monthlyFee(billedTier(sub, account.tier), periodStart, tx))) throw new ConflictException(AMOUNT_CHANGED);
+      if (receipt.amountDue !== (await this.dueNow(tx, sub, account.tier))) throw new ConflictException(AMOUNT_CHANGED);
       await this.recordPayment(tx, clinicId, account, { ...input, reference: receipt.reference }, receiptId);
       await this.receipts.decide(tx, receiptId, { status: "confirmed" });
     });

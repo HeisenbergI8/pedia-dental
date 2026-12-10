@@ -1,0 +1,108 @@
+"use client";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { TIER_LABEL, formatBillingDate, formatPeso, trialDaysLeft, trialLastDay, type AccountOverview } from "@pedia/shared";
+import { Loading } from "@/components/brand";
+import { ErrorState } from "@/components/error-state";
+import { SectionCard } from "@/components/section-card";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAccountSubscription, useEndTrial, useExtendTrial } from "../api";
+import { MonthPaymentDialog, ReceiptsSent } from "./subscription-card";
+
+const daysLeft = (n: number) => (n === 1 ? "today is the last day" : `${n} days left`);
+
+/**
+ * Free trial (preview screen 2, decisions 1, 6, 8, 23): in place of the Subscription card until the clinic pays. The
+ * dates name the last usable day; Record payment turns it into a paid month from that day.
+ */
+export function TrialCard({ row }: { row: AccountOverview }) {
+  const sub = useAccountSubscription(row.account.id);
+  const extend = useExtendTrial(row.account.id);
+  const [open, setOpen] = useState<"payment" | "end">();
+  const summary = useRef<HTMLDListElement>(null);
+  if (sub.isLoading) return <Loading label="Loading the free trial" />;
+  if (!sub.data?.trial) return <ErrorState what="the free trial" onRetry={() => void sub.refetch()} />;
+  const s = sub.data;
+  const { startedOn, endsOn } = s.trial!;
+  const ended = s.state === "trial_ended";
+  const close = () => setOpen(undefined);
+  const returnFocus = () => summary.current?.focus();
+
+  return (
+    <SectionCard
+      title="Free trial"
+      description={ended ? "Ended unpaid: the clinic is paused and every record is kept. Recording the payment reopens it." : "Nothing paid yet."}
+    >
+      <dl ref={summary} tabIndex={-1} className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm outline-none">
+        <dt className="text-ink-muted">Started</dt>
+        <dd>{formatBillingDate(startedOn)}</dd>
+        <dt className="text-ink-muted">Last day</dt>
+        <dd>
+          {formatBillingDate(trialLastDay(endsOn))}
+          {!ended && <span className="text-ink-muted"> ({daysLeft(trialDaysLeft(endsOn, s.today))})</span>}
+        </dd>
+        <dt className="text-ink-muted">To keep it</dt>
+        <dd className="tabular-nums">
+          {formatPeso(s.nextAmount)} <span className="text-ink-muted">(setup + first month, {TIER_LABEL[s.nextTier]}, includes VAT)</span>
+        </dd>
+        <dt className="text-ink-muted">Texts</dt>
+        <dd>Off until paid</dd>
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setOpen("payment")}>Record payment</Button>
+        <Button
+          variant="outline"
+          disabled={extend.isPending}
+          onClick={() =>
+            extend.mutate(undefined, {
+              onSuccess: (after) => toast.success(`${row.account.name}'s free trial now runs to ${formatBillingDate(trialLastDay(after.trial!.endsOn))}`),
+              onError: (e) => toast.error(e.message),
+            })
+          }
+        >
+          Add 3 more days
+        </Button>
+        {!ended && (
+          <Button variant="outline" onClick={() => setOpen("end")}>
+            End trial now
+          </Button>
+        )}
+      </div>
+      <p className="text-sm text-ink-muted">Record payment turns the trial into a normal paid month starting that day. The next due date is a month after.</p>
+      <ReceiptsSent s={s} />
+      {open === "payment" && <MonthPaymentDialog name={row.account.name} s={s} onClose={close} returnFocus={returnFocus} />}
+      {open === "end" && <EndTrialDialog row={row} onClose={close} returnFocus={returnFocus} />}
+    </SectionCard>
+  );
+}
+
+/** Says what ending does before it happens; Add 3 more days undoes it, so the confirm names that way back. */
+function EndTrialDialog({ row, onClose, returnFocus }: { row: AccountOverview; onClose: () => void; returnFocus: () => void }) {
+  const end = useEndTrial(row.account.id);
+  const name = row.account.name;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent onCloseAutoFocus={(e) => (e.preventDefault(), returnFocus())}>
+        <DialogHeader>
+          <DialogTitle>End {name}&apos;s free trial now?</DialogTitle>
+          <DialogDescription>
+            {name} is paused at once: staff can&apos;t sign in, and the Owner can only pay. Nothing is deleted. Recording their payment reopens it, and Add 3
+            more days gives them more time.
+          </DialogDescription>
+        </DialogHeader>
+        {end.error && <p role="alert" className="text-sm text-danger">{end.error.message}</p>}
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Keep the trial</Button>
+          <Button
+            variant="destructive"
+            disabled={end.isPending}
+            onClick={() => end.mutate(undefined, { onSuccess: () => (toast.success(`${name}'s free trial has ended`), onClose()) })}
+          >
+            End trial now
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

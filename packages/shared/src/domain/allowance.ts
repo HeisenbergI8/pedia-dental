@@ -26,9 +26,10 @@ export const storageRefusal = (tier: Tier, usedBytes: number, addingBytes: numbe
 
 /**
  * The month's text allowance in billed parts: the plan's, plus the top-up parts confirmed for that Manila month
- * (D1: no rollover). Every reader of the cap goes through this, never `TIER_LIMITS[tier].textParts` alone.
+ * (D1: no rollover). Every reader of the cap goes through this, never `TIER_LIMITS[tier].textParts` alone. Free trial
+ * (decision 5): 0 while the clinic is on a trial, top-ups included; account texts (FREE_TEXT_KINDS) still go (17).
  */
-export const textAllowance = (tier: Tier, topUpParts: number) => TIER_LIMITS[tier].textParts + topUpParts;
+export const textAllowance = (tier: Tier, topUpParts: number, trial = false) => (trial ? 0 : TIER_LIMITS[tier].textParts + topUpParts);
 
 /** A top-up receipt's parts and amount: the pack on the list when it was sent (D3), times the packs. */
 export const textTopUpQuote = (pack: TextPackPrice, packs: number) => ({ parts: pack.parts * packs, amount: pack.price * packs });
@@ -79,6 +80,10 @@ export function textAllowanceNotice(texts: { inUse: number; limit: number | null
   }
   return undefined;
 }
+
+/** Free trial (decisions 5, 18): no texts to parents until the clinic pays; the QR code invite still works. */
+export const TRIAL_TEXTS_START = "Texting starts once you pay.";
+export const TRIAL_INVITE_NO_TEXT = `This clinic is on a free trial, so the invite can't be texted. ${TRIAL_TEXTS_START} Choose Show QR code here instead, which uses no texts.`;
 
 /**
  * The invite refused before it is queued, when this month's texts can't carry it (staff send invites: they count).

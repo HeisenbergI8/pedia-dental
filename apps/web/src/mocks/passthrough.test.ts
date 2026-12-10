@@ -16,6 +16,8 @@ const B13C2B_ROUTES = 3;
 const TIERS_ROUTES = 5 + 2 + 5; // + the letterhead (D11): GET/PUT, and the image GET/PUT/DELETE // + GET /clinic/text-topups, POST /clinic/text-topups/receipts
 /** Founding Clinic Promo (2026-12-04): GET /signups/founding-promo, GET and PUT /operator/founding-promo. */
 const PROMO_ROUTES = 3;
+/** Free trial (2026-12-10): POST /operator/accounts/:id/trial/extend and /trial/end. */
+const TRIAL_ROUTES = 2;
 
 const routes = [{ method: "GET", path: "/branches" }, { method: "POST", path: "/staff/:id/deactivate" }];
 
@@ -97,7 +99,7 @@ describe("which routes the API serves", () => {
       ["POST", "/auth/password-link"], ["POST", "/auth/password-link/accept"], ["POST", "/auth/password-reset"], ["GET", "/auth/demo-texts"],
     ] as const;
     for (const [method, path] of b11) expect(api(method, path), `${method} ${path}`).toBe(true);
-    expect(API_ROUTES).toHaveLength(14 + b3.length + b4.length + b5.length + b6.length + b7.length + b8.length + b9.length + b10.length + b11.length + B12_ROUTES + B13C2A_ROUTES + B13C2B_ROUTES + TIERS_ROUTES + PROMO_ROUTES);
+    expect(API_ROUTES).toHaveLength(14 + b3.length + b4.length + b5.length + b6.length + b7.length + b8.length + b9.length + b10.length + b11.length + B12_ROUTES + B13C2A_ROUTES + B13C2B_ROUTES + TIERS_ROUTES + PROMO_ROUTES + TRIAL_ROUTES);
     // B13c2a serves the copy; DELETE /notes/:id isn't a route (exact method).
     expect([api("POST", "/patients/p1/exports"), api("DELETE", "/notes/n1")]).toEqual([true, false]);
     expect([api("GET", "/privacy-requests"), api("POST", "/privacy-requests"), api("POST", "/privacy-requests/r1/close")]).toEqual([true, true, true]); // B13c2b

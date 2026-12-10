@@ -118,6 +118,9 @@ export const useRecordSubscriptionPayment = (id: string) =>
 /** Billing #30, S7. */
 export const useCancelSubscription = (id: string) =>
   useAccountAction(() => api(`/operator/accounts/${id}/subscription/cancel`, SubscriptionView, post()));
+/** Free trial, decision 10. Every console action invalidates "operator", so the list's badge and the card refresh. */
+export const useExtendTrial = (id: string) => useAccountAction(() => api(`/operator/accounts/${id}/trial/extend`, SubscriptionView, post()));
+export const useEndTrial = (id: string) => useAccountAction(() => api(`/operator/accounts/${id}/trial/end`, SubscriptionView, post()));
 
 /** B12 decision 5: Primolar's one payment QR. null until the first upload. */
 /** D12: Primolar's support email and chat link, and a clinic's named contact (Pro). */

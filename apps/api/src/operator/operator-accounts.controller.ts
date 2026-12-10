@@ -78,6 +78,22 @@ export class OperatorAccountsController {
     return this.subscriptions.cancel(await this.accounts.exists(id));
   }
 
+  /** Free trial, decision 10: Add 3 more days (repeatable). */
+  @Post(":id/trial/extend")
+  @OperatorAudited({ action: "update", record: "Subscription", detail: "Free trial extended by 3 days" })
+  @HttpCode(200)
+  async extendTrial(@Param("id") id: string): Promise<SubscriptionView> {
+    return this.subscriptions.extendTrial(await this.accounts.exists(id));
+  }
+
+  /** Free trial, decision 10: End trial now (the clinic locks at once). */
+  @Post(":id/trial/end")
+  @OperatorAudited({ action: "update", record: "Subscription", detail: "Free trial ended" })
+  @HttpCode(200)
+  async endTrial(@Param("id") id: string): Promise<SubscriptionView> {
+    return this.subscriptions.endTrial(await this.accounts.exists(id));
+  }
+
   @Post(":id/suspend")
   @OperatorAudited({ action: "update", record: "Clinic account", detail: "Account paused" })
   @HttpCode(200)

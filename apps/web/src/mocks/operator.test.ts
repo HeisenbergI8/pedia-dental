@@ -19,8 +19,10 @@ import {
   limitMessage,
   type CreateAccountInput,
   ClinicSupportView,
+  SubscriptionView,
   SupportContact,
   SupportSettings,
+  trialEndsOn,
 } from "@pedia/shared";
 import { read } from "@/design/source";
 import { signupFormData } from "@/features/signup/form-data";
@@ -136,6 +138,7 @@ const TALA: CreateAccountInput = {
   branch: { name: "Silang", address: "3 Rizal Street, Silang, Cavite", phone: "(046) 400 0300", openingHours: DEFAULT_OPENING_HOURS },
   owner: { fullName: "Dr. Tala Ramos", email: "owner@tala.demo", role: "dentist" },
   branding: { choice: "default" },
+  start: "paid",
   payment: { method: "bank_transfer", paidOn: "2026-10-13" },
   signedOnFile: true,
   signedOn: "2026-10-01",
@@ -291,5 +294,61 @@ describe("audit findings: duplicate names and a stranded old Owner", () => {
     expect(oldOwner.branchIds).toEqual([`${first.id}_2`]);
     asStaff(`demo.${id}.${oldOwner.id}`);
     expect(await status(api("/clinic", ClinicContext))).toBe(200);
+  });
+});
+
+describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
+  const trialOf = (name: string, slug: string): CreateAccountInput => ({
+    ...TALA, account: { ...TALA.account, name, contactEmail: `hello@${slug}.demo`, tier: "small" }, owner: { ...TALA.owner, email: `owner@${slug}.demo` },
+    start: "trial", payment: undefined,
+  });
+  const action = (id: string, what: "extend" | "end") => api(`/operator/accounts/${id}/trial/${what}`, SubscriptionView, send("POST"));
+  let sinag: string;
+
+  it("starts a clinic on a free 3-day trial with no payment, holding a founding slot", async () => {
+    asOperator();
+    Object.assign(platform, { foundingSlotsLeft: 3, foundingSlotsTotal: 5 });
+    const made = await api("/operator/accounts", CreateAccountResult, multipart(trialOf("Sinag Kids Dental", "sinag")));
+    sinag = made.overview.account.id;
+    const endsOn = trialEndsOn(today());
+    expect(made.overview).toMatchObject({ account: { status: "active" }, trial: { endsOn, daysLeft: 3 }, usage: { texts: { limit: 0 } } });
+    expect(platform.foundingSlotsLeft).toBe(2);
+    const view = await api(`/operator/accounts/${sinag}/subscription`, SubscriptionView);
+    expect(view).toMatchObject({ state: "trial", payments: [], pausedFor: null, trial: { startedOn: today(), endsOn, quote: { setupFee: 0, designAddOn: 0 } } });
+    expect(view.nextAmount).toBe(view.trial!.quote.total);
+    const signup = platform.signups.find((s) => s.approval?.clinicId === sinag)!;
+    expect([signup.source, signup.status, signup.payment]).toEqual(["console", "approved", undefined]); // decision 14: nothing paid
+    expect((await accounts()).find((a) => a.account.id === "clinic_demo")!.trial).toBeNull();
+  });
+
+  it("starts one without a slot when none are left, quoting the normal setup fee", async () => {
+    asOperator();
+    platform.foundingSlotsLeft = 0;
+    const made = await api("/operator/accounts", CreateAccountResult, multipart(trialOf("Hiraya Kids Dental", "hiraya")));
+    const view = await api(`/operator/accounts/${made.overview.account.id}/subscription`, SubscriptionView);
+    expect(view.trial!.quote).toMatchObject({ setupFee: platform.prices.plans.small.setupFee });
+    expect(platform.foundingSlotsLeft).toBe(0);
+    platform.foundingSlotsLeft = 2;
+  });
+
+  it("refuses Design it for me in a trial, and a paid start without a payment", async () => {
+    asOperator();
+    const designed = { ...trialOf("Ulap Kids Dental", "ulap"), branding: { choice: "designed" as const, brief: "Calm and playful" } };
+    expect(await status(api("/operator/accounts", CreateAccountResult, multipart(designed)))).toBe(400);
+    expect(await status(api("/operator/accounts", CreateAccountResult, multipart({ ...trialOf("Ulap Kids Dental", "ulap"), start: "paid" })))).toBe(400);
+    expect(platform.accounts.some((a) => a.name === "Ulap Kids Dental")).toBe(false);
+  });
+
+  it("adds 3 more days again and again, and ends a trial at once, giving its slot back; neither works on a paid clinic", async () => {
+    asOperator();
+    const endsOn = trialEndsOn(today());
+    expect((await action(sinag, "extend")).trial!.endsOn).toBe(trialEndsOn(endsOn));
+    expect((await action(sinag, "extend")).trial!.endsOn).toBe(trialEndsOn(trialEndsOn(endsOn)));
+    const slots = platform.foundingSlotsLeft;
+    expect(await action(sinag, "end")).toMatchObject({ state: "trial_ended", pausedFor: "trial", trial: { endsOn: today() } });
+    expect(platform.foundingSlotsLeft).toBe(slots + 1);
+    expect((await accounts()).find((a) => a.account.id === sinag)).toMatchObject({ account: { status: "suspended" }, trial: { daysLeft: 0 } });
+    expect(await status(action("clinic_demo", "extend"))).toBe(409);
+    expect(await status(action("clinic_demo", "end"))).toBe(409);
   });
 });

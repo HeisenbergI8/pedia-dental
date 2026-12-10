@@ -30,6 +30,7 @@ export function toSubscription(r: SubscriptionRow, payments: SubscriptionPayment
     ...(r.priceTier && r.priceTierUntil ? { priceTier: { tier: r.priceTier, until: isoDay(r.priceTierUntil) } } : {}),
     ...(r.cancelledAt ? { cancelledAt: r.cancelledAt.toISOString() } : {}),
     ...(r.pause ? { pause: r.pause } : {}),
+    ...(r.trialEndsOn ? { trial: { endsOn: isoDay(r.trialEndsOn), slot: r.trialSlot } } : {}),
     payments,
   });
 }
@@ -40,6 +41,7 @@ export function subscriptionPatch(p: SettlePatch): Prisma.SubscriptionUpdateInpu
     ...(p.pause !== undefined && { pause: p.pause }),
     ...(p.downgrade === null && { downgradeTier: null, downgradeOn: null }),
     ...(p.priceTier !== undefined && { priceTier: p.priceTier?.tier ?? null, priceTierUntil: p.priceTier ? day(p.priceTier.until) : null }),
+    ...(p.returnSlot && { trialSlot: false }),
   };
 }
 
@@ -50,6 +52,7 @@ export function subscriptionRows(s: Subscription) {
     downgradeTier: s.downgrade?.tier ?? null, downgradeOn: s.downgrade ? day(s.downgrade.on) : null,
     priceTier: s.priceTier?.tier ?? null, priceTierUntil: s.priceTier ? day(s.priceTier.until) : null,
     cancelledAt: s.cancelledAt ? new Date(s.cancelledAt) : null, pause: s.pause ?? null,
+    trialEndsOn: s.trial ? day(s.trial.endsOn) : null, trialSlot: s.trial?.slot ?? false,
   };
   const payments = s.payments.map((p) => paymentRow(s.clinicId, p));
   const lines = s.payments.flatMap((p) => lineRows(p));

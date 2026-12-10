@@ -18,6 +18,14 @@ describe("plan allowances (B12 decisions 1, 2)", () => {
 });
 
 describe("text allowance (B12 decisions 3, 18, 19)", () => {
+  it("is 0 during a free trial, top-ups included (trial decision 5)", () => {
+    expect(textAllowance("small", 100, true)).toBe(0);
+    expect(textAllowance("small", 100)).toBe(TIER_LIMITS.small.textParts + 100);
+    // Decision 17: security texts still go at an allowance of 0; a reminder doesn't.
+    expect(textPartsRefusal("password_reset", 0, 2, textAllowance("small", 0, true), "2026-12")).toBeUndefined();
+    expect(textPartsRefusal("sign_in_changed", 0, 2, textAllowance("small", 0, true), "2026-12")).toBeUndefined();
+    expect(textPartsRefusal("appointment_reminder", 0, 1, textAllowance("small", 0, true), "2026-12")).toBe(FAILURE.textLimit);
+  });
   it("never refuses a reset or a number-change warning; refuses a reminder or an invite that would pass the month", () => {
     const dec = "2026-12";
     expect(textPartsRefusal("password_reset", 3000, 2, 300, dec)).toBeUndefined();

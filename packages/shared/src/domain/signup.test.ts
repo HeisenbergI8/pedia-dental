@@ -19,6 +19,7 @@ import {
   referenceImagesProblem,
   sameClinicName,
   signupStatusLabel,
+  trialQuote,
   vatPart,
 } from "./signup";
 
@@ -121,6 +122,12 @@ describe("the Founding Clinic Promo quote (decisions 1, 4, 6)", () => {
     expect(lines[0]).toEqual({ label: "Setup fee: FREE (Founding Clinic Promo)", amount: 0 });
     expect(JSON.stringify(lines)).not.toMatch(/waive/i);
     expect(upfrontLines(amountDue(PRICES, "mid", "default"))[0]!.label).toBe("Setup fee");
+  });
+
+  it("quotes a free trial as setup + first month, setup FREE with a slot, never a design add-on (trial decisions 6-8)", () => {
+    expect(trialQuote(PRICES, "small", true)).toEqual({ ...amountDue(PRICES, "small", "default", true) });
+    expect(trialQuote(PRICES, "small", true)).toMatchObject({ setupFee: 0, designAddOn: 0, foundingPromo: { listSetupFee: PRICES.plans.small.setupFee } });
+    expect(trialQuote(PRICES, "mid", false).total).toBe(PRICES.plans.mid.setupFee + PRICES.plans.mid.monthlyFee);
   });
 
   it("says slot or slots", () => {

@@ -14,6 +14,7 @@ import { seedDatabase } from "../../src/seed/seed-database";
 import { DELETE_FILE } from "../../src/storage/delete-file.handler";
 import { FileStorage } from "../../src/storage/storage";
 import { StorageService } from "../../src/storage/storage.service";
+import { PURGED_TRIAL, SubscriptionRecordsService } from "../../src/subscription-records/subscription-records.service";
 import { inClinic, resetDatabase } from "./support/database";
 import { createIntApp } from "./support/int-app";
 
@@ -129,6 +130,16 @@ describe("the clinic's data at cancellation (B13c2b-2)", () => {
 
   it("won't reactivate a purged clinic", async () => {
     await expect(app.get(OperatorAccountsService).setStatus(IPIN, "active")).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/can't be reactivated/) });
+    expect((await prisma.clinicAccount.findUniqueOrThrow({ where: { id: IPIN } })).status).toBe("suspended");
+  });
+
+  it("won't reopen or take payment for a purged free trial", async () => {
+    // Free trial: an unpaid trial past its last day may be purged (purgeRefusal); after that, neither way back reopens it.
+    await prisma.subscription.update({ where: { clinicId: IPIN }, data: { anchor: new Date("2020-01-01"), paidMonths: 0, cancelledAt: null, trialEndsOn: new Date("2020-01-04"), trialSlot: false, pause: "trial" } });
+    const subs = app.get(SubscriptionRecordsService);
+    await expect(subs.extendTrial(IPIN)).rejects.toMatchObject({ status: 409, message: PURGED_TRIAL });
+    const pay = prisma.$transaction(async (tx) => subs.recordPayment(tx as never, IPIN, await subs.lockAccount(tx as never, IPIN), { method: "cash", paidOn: "2020-01-05" }));
+    await expect(pay).rejects.toMatchObject({ status: 409, message: PURGED_TRIAL });
     expect((await prisma.clinicAccount.findUniqueOrThrow({ where: { id: IPIN } })).status).toBe("suspended");
   });
 

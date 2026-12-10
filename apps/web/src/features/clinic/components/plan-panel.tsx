@@ -3,7 +3,8 @@ import { ComparePlansLink } from "@/features/plans/components/compare-plans-link
 import type { ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import {
-  SUBSCRIPTION_STATE_LABEL, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, formatBillingDate, formatPeso, formatStorage, type ClinicUsage, type SubscriptionView,
+  SUBSCRIPTION_STATE_LABEL, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, TRIAL_TEXTS_START, formatBillingDate, formatPeso, formatStorage, trialLastDay,
+  type ClinicUsage, type SubscriptionView,
 } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
@@ -47,7 +48,13 @@ export function PlanPanel() {
           <Allowance
             label={`Texts in ${format(parseISO(`${usage.data.month}-01`), "MMMM")}`}
             allowance={usage.data.texts}
-            note={usage.data.textTopUp > 0 ? `Includes ${usage.data.textTopUp.toLocaleString("en-PH")} texts you bought this month.` : undefined}
+            note={
+              sub.data?.trial
+                ? `Free trial: texts to parents are off. ${TRIAL_TEXTS_START}`
+                : usage.data.textTopUp > 0
+                  ? `Includes ${usage.data.textTopUp.toLocaleString("en-PH")} texts you bought this month.`
+                  : undefined
+            }
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -68,8 +75,8 @@ export function PlanPanel() {
           </ul>
         </div>
       </SectionCard>
-      {/* D8: a clinic paused for its monthly fee pays that first. */}
-      {sub.data && !sub.data.pausedFor && <TextTopUpCard />}
+      {/* D8: a clinic paused for its monthly fee pays that first. Trial decision 21: no top-ups before the first payment. */}
+      {sub.data && !sub.data.pausedFor && !sub.data.trial && <TextTopUpCard />}
       <BillingCard />
     </div>
   );
@@ -87,8 +94,8 @@ function BillingCard() {
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-muted">Status</dt>
         <dd>{SUBSCRIPTION_STATE_LABEL[s.state]}</dd>
-        <dt className="text-ink-muted">{s.cancelledAt ? "Ends on" : "Next due"}</dt>
-        <dd>{formatBillingDate(s.nextDue)}</dd>
+        <dt className="text-ink-muted">{s.trial ? "Last free day" : s.cancelledAt ? "Ends on" : "Next due"}</dt>
+        <dd>{formatBillingDate(s.trial ? trialLastDay(s.trial.endsOn) : s.nextDue)}</dd>
         {!s.cancelledAt && (
           <>
             <dt className="text-ink-muted">Amount</dt>
@@ -130,7 +137,10 @@ function PayNow({ subscription: s }: { subscription: SubscriptionView }) {
   const latest = s.receipts[0];
   return (
     <div className="space-y-3 border-t border-line pt-4">
-      <h3 className="text-sm font-semibold">Pay for the month from {formatBillingDate(s.nextDue)}</h3>
+      <h3 className="text-sm font-semibold">
+        {/* Free trial decision 6: the first paid month starts on the day Primolar records the payment, so no date here. */}
+        {s.trial ? "Pay to keep your clinic: your first month starts the day Primolar confirms it" : `Pay for the month from ${formatBillingDate(s.nextDue)}`}
+      </h3>
       {latest?.status !== "pending" && <PayByQr qr={s.paymentQr} amount={s.nextAmount} vat={s.nextVat} />}
       {(s.paymentQr || latest) && (
         <ReceiptUpload

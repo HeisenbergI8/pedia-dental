@@ -86,18 +86,24 @@ export function SubscriptionCard({ row }: { row: AccountOverview }) {
         <h3 className="text-sm font-semibold">Payment history</h3>
         <PaymentHistory subscription={s} />
       </div>
-      {s.receipts.length > 0 && (
-        <div className="space-y-2 border-t border-line pt-4">
-          <h3 className="text-sm font-semibold">Receipts sent</h3>
-          <ReceiptList receipts={s.receipts} imageUrl={receiptImageUrl} />
-          {s.receipts[0]!.status === "pending" && (
-            <Link href="/operator/payments" className="text-sm font-semibold text-brand underline-offset-2 hover:underline">Check it in Payments to check</Link>
-          )}
-        </div>
-      )}
+      <ReceiptsSent s={s} />
       {open === "payment" && <MonthPaymentDialog name={row.account.name} s={s} onClose={close} returnFocus={() => (payButton.current ?? summary.current)?.focus()} />}
       {open === "cancel" && <CancelDialog name={row.account.name} s={s} onClose={close} returnFocus={() => summary.current?.focus()} />}
     </SectionCard>
+  );
+}
+
+/** The Owner's receipts, newest first, with the way to check a waiting one. Nothing when none were sent. */
+export function ReceiptsSent({ s }: { s: SubscriptionView }) {
+  if (s.receipts.length === 0) return null;
+  return (
+    <div className="space-y-2 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Receipts sent</h3>
+      <ReceiptList receipts={s.receipts} imageUrl={receiptImageUrl} />
+      {s.receipts[0]!.status === "pending" && (
+        <Link href="/operator/payments" className="text-sm font-semibold text-brand underline-offset-2 hover:underline">Check it in Payments to check</Link>
+      )}
+    </div>
   );
 }
 
@@ -110,42 +116,53 @@ const PAUSED_FOR: Record<NonNullable<SubscriptionView["pausedFor"]>, string> = {
   overdue: "Non-payment. Recording the payment reactivates it.",
   cancelled: "Cancellation",
   manual: "Paused by Primolar. Only Reactivate reopens it.",
+  trial: "The free trial ended unpaid. Recording the payment reactivates it.",
 };
 
-function MonthPaymentDialog({ name, s, onClose, returnFocus }: DialogProps) {
+/** A free trial's payment (decision 6) is setup and the first month, and that month starts on the day it is recorded. */
+export function MonthPaymentDialog({ name, s, onClose, returnFocus }: DialogProps) {
   const record = useRecordSubscriptionPayment(s.clinicId);
   const idem = useIdempotencyKey(); // #18: one per attempt; kept for a retry whose outcome is unknown (B8 E2)
   const form = useForm<RecordUpfrontPaymentInput>({
     resolver: zodResolver(RecordUpfrontPaymentInput),
     defaultValues: { method: "bank_transfer", reference: "", paidOn: s.today }, // the server's day, so it follows the demo clock
   });
-  const submit = form.handleSubmit((input) =>
-    record.mutate(
-      { ...input, reference: input.reference || undefined, key: idem.current },
-      {
-        onSuccess: (after) => {
-          idem.settle();
-          toast.success(
-            after.pausedFor === "manual"
-              ? "Payment recorded. The clinic stays paused until you reactivate it."
-              : after.pausedFor
-                ? "Payment recorded. The clinic is still behind, so it stays paused."
-                : `Payment recorded for ${name}`,
-          );
-          onClose();
-        },
-        onError: (err) => idem.settle(err),
-      },
-    ),
-  );
+  // mutateAsync, not mutate's callbacks: paying a trial swaps the Trial card (and this dialog) out before those would run.
+  const submit = form.handleSubmit(async (input) => {
+    try {
+      const after = await record.mutateAsync({ ...input, reference: input.reference || undefined, key: idem.current });
+      idem.settle();
+      toast.success(
+        after.pausedFor === "manual"
+          ? "Payment recorded. The clinic stays paused until you reactivate it."
+          : after.pausedFor
+            ? "Payment recorded. The clinic is still behind, so it stays paused."
+            : s.trial
+              ? `Payment recorded. ${name} is now a paying clinic.`
+              : `Payment recorded for ${name}`,
+      );
+      onClose();
+    } catch (err) {
+      idem.settle(err);
+    }
+  });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent onCloseAutoFocus={keepFocus(returnFocus)}>
         <DialogHeader>
           <DialogTitle>Record payment</DialogTitle>
           <DialogDescription>
-            {formatPeso(s.nextAmount)} for the month from {formatBillingDate(s.nextDue)}, {TIER_LABEL[s.nextTier]} plan. The next due
-            date stays on {name}&apos;s schedule.
+            {s.trial ? (
+              <>
+                {formatPeso(s.nextAmount)} for setup and the first month, {TIER_LABEL[s.nextTier]} plan. The free trial becomes a paid month
+                starting on the day you record it, and the next due date is a month after.
+              </>
+            ) : (
+              <>
+                {formatPeso(s.nextAmount)} for the month from {formatBillingDate(s.nextDue)}, {TIER_LABEL[s.nextTier]} plan. The next due
+                date stays on {name}&apos;s schedule.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         <FormProvider {...form}>

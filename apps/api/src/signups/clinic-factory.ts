@@ -75,8 +75,11 @@ export class ClinicFactory {
     await tx.privacyNotice.create({ data: { ...notice, at: now }, select: { id: true } });
     // Privacy #23: the acceptance is the clinic's first audited event, dated when it was given.
     await this.audit.recordFor(tx, { id: staffId, name: agreement.acceptedBy, role: owner.role }, "create", "Terms and DPA (accepted)", new Date(agreement.at));
-    // Billing #26: due monthly from today; the upfront payment is its first invoice.
-    await this.subscriptions.start(tx, { clinicId, tier: account.tier, quote: signup.quote, payment: signup.payment! });
+    // Billing #26: due monthly from today; the upfront payment is its first invoice. Free trial (decisions 7, 14): no
+    // payment yet (only a console trial gets here unpaid: approve refuses an unpaid sign-up), so no invoice; it holds
+    // the founding slot its quote took.
+    if (signup.payment) await this.subscriptions.start(tx, { clinicId, tier: account.tier, quote: signup.quote, payment: signup.payment });
+    else await this.subscriptions.startTrial(tx, { clinicId, slot: !!signup.quote.foundingPromo });
     await tx.signup.update({
       where: { id: signup.id },
       data: { status: "approved", clinicId, approvedAt: now, ...(branding.choice === "designed" && { designStatus: "in_progress" }) },

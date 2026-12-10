@@ -40,6 +40,9 @@ export const textPartsUsed = (tenant: Db, month: string) =>
     .filter((m) => (m.status === "queued" || m.status === "sent") && !uncountedKinds(month).includes(m.kind) && manilaMonthOf(m.sendAt) === month)
     .reduce((n, m) => n + smsSegments(m.body), 0);
 
+/** Free trial (decision 5): the clinic is on one, so its text allowance is 0. */
+export const onTrial = (clinicId: string) => !!subscriptionOf(clinicId)?.trial;
+
 /** GET /clinic/usage and the console's overview (decision 17). */
 export function usageOf(tenant: Db, account: Pick<ClinicAccount, "id" | "tier">, month: string): ClinicUsage {
   const { tier } = account;
@@ -50,7 +53,7 @@ export function usageOf(tenant: Db, account: Pick<ClinicAccount, "id" | "tier">,
     branches: { inUse: inUse.branches, limit: TIER_LIMITS[tier].branches },
     staffLogins: { inUse: inUse.staffLogins, limit: TIER_LIMITS[tier].staffLogins },
     storage: { inUse: storedBytes(tenant), limit: TIER_LIMITS[tier].storageBytes },
-    texts: { inUse: textPartsUsed(tenant, month), limit: textAllowance(tier, textTopUp) },
+    texts: { inUse: textPartsUsed(tenant, month), limit: textAllowance(tier, textTopUp, onTrial(account.id)) },
     textTopUp,
     month,
   };

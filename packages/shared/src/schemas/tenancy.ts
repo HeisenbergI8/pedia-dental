@@ -103,7 +103,7 @@ export const BranchInput = Branch.pick({ name: true, address: true, phone: true,
 });
 export type BranchInput = z.infer<typeof BranchInput>;
 
-export const Allowance = z.object({ inUse: z.number().int().nonnegative(), limit: z.number().int().positive().nullable() });
+export const Allowance = z.object({ inUse: z.number().int().nonnegative(), limit: z.number().int().nonnegative().nullable() }); // 0: texts during a free trial (decision 5)
 export type Allowance = z.infer<typeof Allowance>;
 /**
  * GET /clinic/usage: what counts toward the tier's limits now (decisions #10, #37), beside the limits. null = unlimited.

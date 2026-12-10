@@ -135,11 +135,14 @@ export function brandingRefusal(branding: BrandingInput, hasLogo: boolean): Resp
  * A new waiting sign-up, quoted from today's price list (A2). Pushed before its files are stored, so a double-click
  * sent while the first is still saving files meets the duplicate check instead of making a twin.
  */
-export async function addSignup(input: SignupInput, files: { logo?: Blob; references: Blob[] }, source: Signup["source"], agreement: AgreementRecord): Promise<Signup> {
+export async function addSignup(
+  input: SignupInput, files: { logo?: Blob; references: Blob[] }, source: Signup["source"], agreement: AgreementRecord,
+  takesSlot = source === "form", // free trial (decision 7): a console trial takes one too
+): Promise<Signup> {
   const id = `signup_${shortId()}`;
-  // Founding Clinic Promo (decision 5): a form sign-up takes a free setup slot if one is left; a console one never does.
+  // Founding Clinic Promo (decision 5): a form sign-up (or a console free trial) takes a free setup slot if one is left.
   // Taken before any await, so two sign-ups in flight can't both take the last one.
-  const promo = source === "form" && platform.foundingSlotsLeft > 0;
+  const promo = takesSlot && platform.foundingSlotsLeft > 0;
   if (promo) platform.foundingSlotsLeft -= 1;
   const signup: Signup = {
     // The four parts by name: the form's acceptance flag and the console's signed-on-file fields aren't stored as such.

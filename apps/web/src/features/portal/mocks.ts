@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import {
   ACCOUNT_TEXT_LIMITS, DemoTexts, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_TEXTS_PER_HOUR, SetPasswordInput,
-  accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber,
+  TRIAL_INVITE_NO_TEXT, accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber,
   smsSegments, textAllowance, uncountedKinds,
   type Guardian, type PortalAccess, type PortalAccount, type PortalLinkRecord, type Session,
 } from "@pedia/shared";
@@ -11,7 +11,7 @@ import { userOf } from "@/features/auth/mocks";
 import { recordAudit, sessionOf } from "@/mocks/access";
 import { currentAccount, currentClinicId, db, persist, platform, selectTenant } from "@/mocks/db";
 import { accountsByLogin, allAccounts, emailTaken, portalAccountOf, tokenFor } from "@/mocks/demo-accounts";
-import { manilaMonthOf, textPartsUsed } from "@/mocks/allowances";
+import { manilaMonthOf, onTrial, textPartsUsed } from "@/mocks/allowances";
 import { topUpPartsIn } from "@/mocks/text-topups";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
@@ -186,6 +186,8 @@ export const portalHandlers = [
     if (over) return new HttpResponse(inviteLimitMessage(over, g.fullName), { status: 429 });
     // Text-abuse limits: an invite counts toward the clinic's month (staff send it), as the API refuses it. The link
     // is a deployed one's length, so the parts match what the API would bill.
+    // Free trial (decision 18), as the API: no texted invites until the clinic pays; the QR code works.
+    if (delivery === "text" && onTrial(currentClinicId())) return new HttpResponse(TRIAL_INVITE_NO_TEXT, { status: 409 });
     const month = manilaMonthOf(stamp());
     const parts = smsSegments(accountText("invite", { clinicName: currentAccount().name, childName: patient.firstName }, `https://app.primolar.ph${linkPath(newToken())}`));
     const counted = !uncountedKinds(month).includes("portal_invite");

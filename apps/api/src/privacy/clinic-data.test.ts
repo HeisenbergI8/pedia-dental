@@ -30,5 +30,10 @@ describe("the clinic data scripts (B13c2b-2)", () => {
     expect(purgeRefusal(ACCOUNT, { anchor: "2026-01-10", paidMonths: 3 }, "Ngiti Kids Dental", "2026-05-01")).toMatch(/hasn't ended/); // lapsed, not cancelled
     expect(purgeRefusal(ACCOUNT, undefined, "Ngiti Kids Dental", "2026-05-01")).toMatch(/hasn't ended/);
     expect(purgeRefusal({ ...ACCOUNT, status: "active" }, ENDED, "Ngiti Kids Dental", "2026-05-01")).toMatch(/Pause/);
+    // Free trial: purgeable once past its last day (and paused), never while it runs.
+    const TRIAL = { anchor: "2026-12-10", paidMonths: 0, trial: { endsOn: "2026-12-13", slot: false } };
+    expect(purgeRefusal(ACCOUNT, TRIAL, "Ngiti Kids Dental", "2026-12-13")).toBeUndefined();
+    expect(purgeRefusal(ACCOUNT, TRIAL, "Ngiti Kids Dental", "2026-12-12")).toMatch(/hasn't ended/);
+    expect(purgeRefusal({ ...ACCOUNT, status: "active" }, TRIAL, "Ngiti Kids Dental", "2026-12-13")).toMatch(/Pause/);
   });
 });

@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { AccountOverview, TIER_LIMITS, manilaMonth, termsOutdated, textAllowance, type AgreementRecord } from "@pedia/shared";
+import { AccountOverview, TIER_LIMITS, manilaMonth, termsOutdated, textAllowance, trialDaysLeft, type AgreementRecord } from "@pedia/shared";
 import { Prisma } from "../generated/prisma/client.ts";
 import { Clock } from "../common/clock";
 import { PrismaService } from "../prisma/prisma.service";
@@ -33,7 +33,10 @@ export class AccountOverviewService {
       WHERE p.clinicId IN (${ids}) AND c.patientId IS NULL GROUP BY p.clinicId`;
     const agreements = await this.prisma.agreement.findMany({ where: { clinicId: { in: [...clinicIds] } }, orderBy: [{ at: "desc" }, { id: "desc" }] });
     const designs = await this.prisma.signup.findMany({ where: { clinicId: { in: [...clinicIds] } }, select: { clinicId: true, designStatus: true } });
-    const counts = await this.usage.forClinics(clinicIds, manilaMonth(this.clock.today()));
+    // Free trial (decision 11): the clinics still on one.
+    const trials = await this.prisma.subscription.findMany({ where: { clinicId: { in: [...clinicIds] }, trialEndsOn: { not: null } }, select: { clinicId: true, trialEndsOn: true } });
+    const today = this.clock.today();
+    const counts = await this.usage.forClinics(clinicIds, manilaMonth(today));
 
     return clinicIds.flatMap((id) => {
       const a = accounts.find((x) => x.id === id);
@@ -48,6 +51,7 @@ export class AccountOverviewService {
         : null;
       const design = designs.find((d) => d.clinicId === id)?.designStatus ?? null;
       const c = counts.get(id)!;
+      const trialEnd = trials.find((t) => t.clinicId === id)?.trialEndsOn?.toISOString().slice(0, 10);
       return [
         AccountOverview.parse({
           account: { id: a.id, name: a.name, contactEmail: a.contactEmail, tier: a.tier, status: a.status },
@@ -55,7 +59,7 @@ export class AccountOverviewService {
           usage: {
             branches: c.branches, staffLogins: c.staffLogins, patients: c.patients,
             storage: { inUse: c.storageBytes, limit: TIER_LIMITS[a.tier].storageBytes },
-            texts: { inUse: c.textParts, limit: textAllowance(a.tier, c.textTopUp) },
+            texts: { inUse: c.textParts, limit: textAllowance(a.tier, c.textTopUp, !!trialEnd) }, // decision 5: 0 in a trial
             textTopUp: c.textTopUp,
           },
           design,
@@ -65,6 +69,7 @@ export class AccountOverviewService {
             current: !termsOutdated(agreement ?? undefined),
             patientsWithoutConsent: Number(unconsented.find((u) => u.clinicId === id)?.n ?? 0),
           },
+          trial: trialEnd ? { endsOn: trialEnd, daysLeft: trialDaysLeft(trialEnd, today) } : null,
         }),
       ];
     });

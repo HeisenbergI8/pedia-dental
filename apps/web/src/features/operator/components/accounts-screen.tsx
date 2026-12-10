@@ -48,7 +48,7 @@ export function AccountsScreen() {
                 </Link>
               ),
             },
-            { key: "status", header: "Status", mobile: "trailing", cell: (r) => <StatusBadge status={r.account.status} /> },
+            { key: "status", header: "Status", mobile: "trailing", cell: (r) => <StatusBadge status={r.account.status} trial={r.trial} /> },
             { key: "tier", header: "Plan", mobile: "meta", cell: (r) => TIER_LABEL[r.account.tier] },
             { key: "support", header: "Support", mobile: "detail", cell: (r) => TIER_SUPPORT[r.account.tier].label },
             { key: "owner", header: "Owner", mobile: "meta", cell: (r) => <Owner row={r} /> },

@@ -50,6 +50,8 @@ export const AccountOverview = z.strictObject({
     current: z.boolean(),
     patientsWithoutConsent: z.number().int().nonnegative(),
   }),
+  // Free trial (decision 11): until paid, its first locked day and the usable days left (0 once locked). null once paid.
+  trial: z.strictObject({ endsOn: isoDate(), daysLeft: z.number().int().nonnegative() }).nullable(),
 });
 export type AccountOverview = z.infer<typeof AccountOverview>;
 
@@ -58,11 +60,21 @@ export type AccountOverview = z.infer<typeof AccountOverview>;
  * choices as the public form, plus the upfront payment marked by hand. Multipart, like POST /signups (the logo is a
  * file). Writes an approved sign-up with `source: "console"` (A5).
  */
+/** Free trial (decisions 1, 2): the console's Payment choice. `paid` records the payment, as before; `trial` needs none. */
+export const AccountStart = z.enum(["paid", "trial"]);
+export type AccountStart = z.infer<typeof AccountStart>;
+/** Decision 8: Design it for me is not offered in a trial. */
+export const TRIAL_NO_DESIGN = "Design it for me isn't offered in a free trial. Choose the default look or the clinic's own logo.";
+
 /** Privacy #8 (P5): the operator holds a signed copy and says when it was signed. */
 export const CreateAccountInput = SignupInput.extend({
-  payment: RecordUpfrontPaymentInput,
-  signedOnFile: z.literal(true, { error: "Tick this once you hold the agreement the Owner signed" }),
+  start: AccountStart.default("paid"),
+  payment: RecordUpfrontPaymentInput.optional(), // required for `paid` (below); ignored for `trial` (decision 2)
+  signedOnFile: z.literal(true, { error: "Tick this once you hold the agreement the Owner signed" }), // decision 2: still required
   signedOn: pastIsoDate("Enter the date the agreement was signed", "The date signed can't be in the future"), // issue 13
+}).superRefine((v, ctx) => {
+  if (v.start === "paid" && !v.payment) ctx.addIssue({ code: "custom", path: ["payment", "paidOn"], message: "Enter the payment received, or choose Free 3-day trial" });
+  if (v.start === "trial" && v.branding.choice === "designed") ctx.addIssue({ code: "custom", path: ["branding", "choice"], message: TRIAL_NO_DESIGN });
 });
 export type CreateAccountInput = z.infer<typeof CreateAccountInput>;
 

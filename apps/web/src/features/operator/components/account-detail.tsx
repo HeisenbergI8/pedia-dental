@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Building2Icon, ChevronLeftIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ import { SetBrandingDialog } from "./set-branding-dialog";
 import { StatusBadge } from "./status-badge";
 import { SubscriptionCard } from "./subscription-card";
 import { SupportContactCard } from "./support-cards";
+import { TrialCard } from "./trial-card";
 
 /**
  * One clinic account: its plan, whether it is paused, and who owns it (decisions #4, #13, #26). Read from the account
@@ -28,9 +29,17 @@ import { SupportContactCard } from "./support-cards";
  */
 export function AccountDetail({ id }: { id: string }) {
   const accounts = useAccounts();
+  const row = accounts.data?.find((r) => r.account.id === id);
+  const billing = useRef<HTMLDivElement>(null);
+  const onTrial = !!row?.trial;
+  const wasOnTrial = useRef(onTrial);
+  useEffect(() => {
+    // A trial just paid: its card (and the focus inside it) is gone, so focus lands on the Subscription card instead.
+    if (wasOnTrial.current && !onTrial && !billing.current?.contains(document.activeElement)) billing.current?.focus();
+    wasOnTrial.current = onTrial;
+  }, [onTrial]);
   if (accounts.isLoading) return <Loading label="Loading the clinic account" />;
   if (accounts.error) return <ErrorState what="the clinic account" onRetry={() => void accounts.refetch()} />;
-  const row = accounts.data?.find((r) => r.account.id === id);
 
   return (
     <div className="space-y-5">
@@ -41,12 +50,15 @@ export function AccountDetail({ id }: { id: string }) {
         <EmptyState icon={Building2Icon} title="No such clinic account">It may have been removed with Reset demo data.</EmptyState>
       ) : (
         <>
-          <PageHeader title={row.account.name} description={row.account.contactEmail} actions={<StatusBadge status={row.account.status} />} />
+          <PageHeader title={row.account.name} description={row.account.contactEmail} actions={<StatusBadge status={row.account.status} trial={row.trial} />} />
           <div className="grid gap-5 lg:grid-cols-2">
             <PlanCard row={row} />
             <StatusCard row={row} />
           </div>
-          <SubscriptionCard row={row} />
+          {/* Converting a trial swaps the card under the open dialog; the wrapper keeps focus on the page (WCAG 2.4.3). */}
+          <div ref={billing} tabIndex={-1} className="outline-none">
+            {row.trial ? <TrialCard row={row} /> : <SubscriptionCard row={row} />}
+          </div>
           <SupportContactCard clinicId={row.account.id} tier={row.account.tier} />
           <AgreementCard row={row} />
           <OwnerCard row={row} />
@@ -68,7 +80,14 @@ function PlanCard({ row }: { row: AccountOverview }) {
   const { storage, texts } = row.usage;
 
   return (
-    <SectionCard title="Plan" description="An upgrade applies at once, billed at the new price from the next due date. A downgrade waits for the next due date.">
+    <SectionCard
+      title="Plan"
+      description={
+        row.trial
+          ? "During the free trial, a change applies at once and sets what they pay to keep it."
+          : "An upgrade applies at once, billed at the new price from the next due date. A downgrade waits for the next due date."
+      }
+    >
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-muted">Open branches</dt>
         <dd className="tabular-nums">{allowance(row.account.tier, "branches", row.usage.branches).text}</dd>
@@ -106,7 +125,7 @@ function PlanCard({ row }: { row: AccountOverview }) {
             change.mutate(tier, {
               onSuccess: () =>
                 toast.success(
-                  isTierUpgrade(row.account.tier, tier)
+                  row.trial || isTierUpgrade(row.account.tier, tier)
                     ? `${row.account.name} is on the ${TIER_LABEL[tier]} plan`
                     : `${row.account.name} moves to the ${TIER_LABEL[tier]} plan on its next due date`,
                 ),
