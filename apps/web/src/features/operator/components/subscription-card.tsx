@@ -127,27 +127,25 @@ export function MonthPaymentDialog({ name, s, onClose, returnFocus }: DialogProp
     resolver: zodResolver(RecordUpfrontPaymentInput),
     defaultValues: { method: "bank_transfer", reference: "", paidOn: s.today }, // the server's day, so it follows the demo clock
   });
-  const submit = form.handleSubmit((input) =>
-    record.mutate(
-      { ...input, reference: input.reference || undefined, key: idem.current },
-      {
-        onSuccess: (after) => {
-          idem.settle();
-          toast.success(
-            after.pausedFor === "manual"
-              ? "Payment recorded. The clinic stays paused until you reactivate it."
-              : after.pausedFor
-                ? "Payment recorded. The clinic is still behind, so it stays paused."
-                : s.trial
-                  ? `Payment recorded. ${name} is now a paying clinic.`
-                  : `Payment recorded for ${name}`,
-          );
-          onClose();
-        },
-        onError: (err) => idem.settle(err),
-      },
-    ),
-  );
+  // mutateAsync, not mutate's callbacks: paying a trial swaps the Trial card (and this dialog) out before those would run.
+  const submit = form.handleSubmit(async (input) => {
+    try {
+      const after = await record.mutateAsync({ ...input, reference: input.reference || undefined, key: idem.current });
+      idem.settle();
+      toast.success(
+        after.pausedFor === "manual"
+          ? "Payment recorded. The clinic stays paused until you reactivate it."
+          : after.pausedFor
+            ? "Payment recorded. The clinic is still behind, so it stays paused."
+            : s.trial
+              ? `Payment recorded. ${name} is now a paying clinic.`
+              : `Payment recorded for ${name}`,
+      );
+      onClose();
+    } catch (err) {
+      idem.settle(err);
+    }
+  });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent onCloseAutoFocus={keepFocus(returnFocus)}>

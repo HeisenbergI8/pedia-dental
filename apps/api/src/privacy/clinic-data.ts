@@ -35,9 +35,12 @@ export const PURGE_MODELS: readonly Model[] = MODELS.filter((m) => "clinicId" in
  * D11: why a purge can't run now, or undefined. Order: the typed name, the subscription, the account. Nothing is said
  * about the clinic's data in a refusal; it never deletes anything.
  */
-export function purgeRefusal(account: { name: string; status: AccountStatus }, sub: Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt"> | undefined, typedName: string, today: string): string | undefined {
+export function purgeRefusal(account: { name: string; status: AccountStatus }, sub: Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt" | "trial"> | undefined, typedName: string, today: string): string | undefined {
   if (typedName.trim() !== account.name.trim()) return "The name typed after --confirm isn't this clinic's name on its account. Nothing was deleted.";
-  if (!sub || subscriptionStatus(sub, today).state !== "ended") return "This clinic's subscription hasn't ended (cancelled, and its paid month over). Nothing was deleted.";
+  // Free trial: an unpaid trial whose last day has passed has nothing paid left to run, so it may be purged too.
+  const state = sub && subscriptionStatus(sub, today).state;
+  if (state !== "ended" && state !== "trial_ended")
+    return "This clinic's subscription hasn't ended (cancelled with its paid month over, or a free trial past its last day). Nothing was deleted.";
   if (account.status !== "suspended") return "Pause this clinic's account in the console first. Nothing was deleted.";
   return undefined;
 }

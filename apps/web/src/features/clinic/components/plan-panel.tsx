@@ -137,7 +137,10 @@ function PayNow({ subscription: s }: { subscription: SubscriptionView }) {
   const latest = s.receipts[0];
   return (
     <div className="space-y-3 border-t border-line pt-4">
-      <h3 className="text-sm font-semibold">Pay for the month from {formatBillingDate(s.nextDue)}</h3>
+      <h3 className="text-sm font-semibold">
+        {/* Free trial decision 6: the first paid month starts on the day Primolar records the payment, so no date here. */}
+        {s.trial ? "Pay to keep your clinic: your first month starts the day Primolar confirms it" : `Pay for the month from ${formatBillingDate(s.nextDue)}`}
+      </h3>
       {latest?.status !== "pending" && <PayByQr qr={s.paymentQr} amount={s.nextAmount} vat={s.nextVat} />}
       {(s.paymentQr || latest) && (
         <ReceiptUpload

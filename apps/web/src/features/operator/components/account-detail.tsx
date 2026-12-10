@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Building2Icon, ChevronLeftIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -29,9 +29,17 @@ import { TrialCard } from "./trial-card";
  */
 export function AccountDetail({ id }: { id: string }) {
   const accounts = useAccounts();
+  const row = accounts.data?.find((r) => r.account.id === id);
+  const billing = useRef<HTMLDivElement>(null);
+  const onTrial = !!row?.trial;
+  const wasOnTrial = useRef(onTrial);
+  useEffect(() => {
+    // A trial just paid: its card (and the focus inside it) is gone, so focus lands on the Subscription card instead.
+    if (wasOnTrial.current && !onTrial && !billing.current?.contains(document.activeElement)) billing.current?.focus();
+    wasOnTrial.current = onTrial;
+  }, [onTrial]);
   if (accounts.isLoading) return <Loading label="Loading the clinic account" />;
   if (accounts.error) return <ErrorState what="the clinic account" onRetry={() => void accounts.refetch()} />;
-  const row = accounts.data?.find((r) => r.account.id === id);
 
   return (
     <div className="space-y-5">
@@ -47,7 +55,10 @@ export function AccountDetail({ id }: { id: string }) {
             <PlanCard row={row} />
             <StatusCard row={row} />
           </div>
-          {row.trial ? <TrialCard row={row} /> : <SubscriptionCard row={row} />}
+          {/* Converting a trial swaps the card under the open dialog; the wrapper keeps focus on the page (WCAG 2.4.3). */}
+          <div ref={billing} tabIndex={-1} className="outline-none">
+            {row.trial ? <TrialCard row={row} /> : <SubscriptionCard row={row} />}
+          </div>
           <SupportContactCard clinicId={row.account.id} tier={row.account.tier} />
           <AgreementCard row={row} />
           <OwnerCard row={row} />

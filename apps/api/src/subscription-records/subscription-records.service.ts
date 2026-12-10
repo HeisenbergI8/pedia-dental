@@ -33,6 +33,7 @@ export const PAYMENT_ALREADY_RECORDED = "This payment is already recorded";
 /** Free trial (decision 10): a trial has no paid month to run out; it ends with End trial now. */
 export const ON_TRIAL_NO_CANCEL = "This clinic is on a free trial, so there is nothing to cancel. Use End trial now instead.";
 export const NOT_ON_TRIAL = "This clinic isn't on a free trial.";
+export const PURGED_TRIAL = "This clinic's data was deleted at its request, so its free trial can't be reopened or paid.";
 export const TRIAL_ENDED_REFUSAL = "This clinic's free trial has ended. Record the payment, or add 3 more days, to reopen it.";
 const CANCELLED_NO_RECEIPTS = "This subscription is cancelled, so Primolar takes no more payments for it.";
 const RECEIPT_MONTH_PAID = "This month is already paid. Reject the receipt if it was sent twice.";
@@ -249,10 +250,17 @@ export class SubscriptionRecordsService {
    * left now. A trial pause lifts at once. The caller took the platform lock first (`onTrial`), then account and
    * subscription.
    */
+  /** A purged trial (B13c2b-2 D13) has no staff, patients or files left: extending or paying it would reopen an empty shell. */
+  private async refuseIfPurged(tx: Tx, clinicId: string): Promise<void> {
+    const { purgedAt } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { purgedAt: true } });
+    if (purgedAt) throw new ConflictException(PURGED_TRIAL);
+  }
+
   private async convertTrial(
     tx: Tx, clinicId: string, account: Account, { trial, pause }: Pick<Subscription, "pause"> & { trial: NonNullable<Subscription["trial"]> },
     input: RecordUpfrontPaymentInput, receiptId: string | null,
   ): Promise<void> {
+    await this.refuseIfPurged(tx, clinicId);
     const anchor = this.clock.today();
     const freeSetup = trial.slot || (await this.settings.takeFoundingSlot(tx));
     const quote = trialQuote(await this.settings.prices(tx), account.tier, freeSetup);
@@ -381,6 +389,7 @@ export class SubscriptionRecordsService {
       await this.lock(tx, clinicId);
       const sub = await this.mustRead(tx, clinicId);
       if (!sub.trial) throw new ConflictException(NOT_ON_TRIAL);
+      await this.refuseIfPurged(tx, clinicId);
       const endsOn = extendedTrialEnd(sub.trial.endsOn, this.clock.today());
       await tx.subscription.update({ where: { clinicId }, data: { trialEndsOn: new Date(`${endsOn}T00:00:00.000Z`) }, select: { clinicId: true } });
       await this.settleIn(tx, clinicId, account);
