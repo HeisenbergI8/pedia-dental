@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
-import { AccountOverview, ClinicContext, CreateAccountResult, Session, SubscriptionView } from "@pedia/shared";
+import {
+  AccountOverview, BILLING_ONLY_MESSAGE, CONFIDENTIALITY_NOTICE, ClinicContext, CreateAccountResult, DEFAULT_OPENING_HOURS, Session, SubscriptionView,
+  downgradeProblem, type CreateAccountInput,
+} from "@pedia/shared";
 import { staffEmail } from "@pedia/seed";
+import { signupFormData } from "@/features/signup/form-data";
 import { ApiError, api } from "@/lib/api-client";
 import { setToday } from "./clock";
 import { accountById, platform } from "./db";
@@ -268,5 +272,122 @@ describe("B12 decision 25: a clinic paused for non-payment", () => {
     await api(`/operator/receipts/${view.receipts[0]!.id}/confirm`, z.unknown(), send("POST", { method: "gcash", paidOn: "2026-10-18" }));
     asStaff(owner.token);
     expect(await status(api("/patients", z.unknown()))).toBe(200); // the next request is a full session
+  });
+});
+
+describe("free trial (decisions 3, 4, 6, 7, 9, 10, 12, 13, 19)", () => {
+  const message = (p: Promise<unknown>) => p.then(() => "", (e: ApiError) => e.message);
+  const NEW_PASSWORD = "EXAMPLE-chosen-at-first-sign-in";
+  /** A trial clinic made in the console, and its Owner's session once they have chosen a password. */
+  async function startTrial(name: string, slug: string) {
+    const input: CreateAccountInput = {
+      account: { name, contactEmail: `hello@${slug}.demo`, tin: "456-789-012", tier: "small" },
+      branch: { name: "Silang", address: "3 Rizal Street, Silang, Cavite", phone: "(046) 400 0300", openingHours: DEFAULT_OPENING_HOURS },
+      owner: { fullName: `Dr. ${name}`, email: `owner@${slug}.demo`, role: "dentist" },
+      branding: { choice: "default" },
+      start: "trial",
+      signedOnFile: true,
+      signedOn: "2026-12-01",
+    };
+    asOperator();
+    const made = await api("/operator/accounts", CreateAccountResult, { method: "POST", body: signupFormData(input) });
+    cookies();
+    const first = await api("/auth/login", Session, send("POST", { email: input.owner.email, password: made.temporaryPassword }));
+    asStaff(first.token);
+    const owner = await api("/auth/password", Session, send("POST", { current: made.temporaryPassword, next: NEW_PASSWORD }));
+    asStaff(owner.token);
+    await api("/auth/acknowledgement", Session, send("POST", { kind: "confidentiality", version: CONFIDENTIALITY_NOTICE.version }));
+    return { id: made.overview.account.id, token: owner.token, email: input.owner.email };
+  }
+  const sendReceipt = (reference: string) => {
+    const body = new FormData();
+    body.append("data", JSON.stringify({ reference }));
+    body.append("file", new File([new Uint8Array([137, 80, 78, 71])], "r.png", { type: "image/png" }));
+    return api("/clinic/subscription/receipts", SubscriptionView, { method: "POST", body });
+  };
+  const small = () => platform.prices.plans.small;
+  const mid = () => platform.prices.plans.mid;
+  let sinag: Awaited<ReturnType<typeof startTrial>>;
+
+  it("keeps a trial open through its last day, then pauses it: the Owner signs in to pay only, and its slot comes back once", async () => {
+    setToday("2026-12-10");
+    Object.assign(platform, { foundingSlotsLeft: 3, foundingSlotsTotal: 5 });
+    sinag = await startTrial("Sinag Kids Dental", "sinag");
+    expect(platform.foundingSlotsLeft).toBe(2);
+    setToday("2026-12-12");
+    asStaff(sinag.token);
+    expect(await api("/clinic/subscription", SubscriptionView)).toMatchObject({ state: "trial", daysUntilDue: 1, nextDue: "2026-12-13" });
+    expect(await status(api("/patients", z.unknown()))).toBe(200);
+
+    setToday("2026-12-13");
+    expect(await message(api("/patients", z.unknown()))).toBe(BILLING_ONLY_MESSAGE);
+    expect(accountById(sinag.id)!.status).toBe("suspended");
+    expect(platform.subscriptions.find((x) => x.clinicId === sinag.id)!.pause).toBe("trial");
+    expect(platform.foundingSlotsLeft).toBe(3);
+    expect(await api("/clinic/subscription", SubscriptionView)).toMatchObject({ state: "trial_ended", pausedFor: "trial" });
+    expect(platform.foundingSlotsLeft).toBe(3); // once, not on every settle
+    cookies();
+    expect((await api("/auth/login", Session, send("POST", { email: sinag.email, password: NEW_PASSWORD }))).user.billingOnly).toBe(true);
+  });
+
+  it("refuses Reactivate and Cancel during a trial, and Add 3 more days reopens a locked one", async () => {
+    setToday("2026-12-14");
+    asOperator();
+    expect(await status(api(`/operator/accounts/${sinag.id}/reactivate`, AccountOverview, send("POST")))).toBe(409);
+    expect(await status(api(`/operator/accounts/${sinag.id}/subscription/cancel`, SubscriptionView, send("POST")))).toBe(409);
+    const reopened = await api(`/operator/accounts/${sinag.id}/trial/extend`, SubscriptionView, send("POST"));
+    expect(reopened).toMatchObject({ state: "trial", pausedFor: null, trial: { endsOn: "2026-12-17" } });
+    expect(accountById(sinag.id)!.status).toBe("active");
+    expect(platform.foundingSlotsLeft).toBe(3); // the returned slot stays returned
+  });
+
+  it("converts on a payment by hand: the first paid month from that day, with the upfront lines; setup is free again while slots are left", async () => {
+    setToday("2026-12-15");
+    asOperator();
+    const quoted = (await subscription(sinag.id)).nextAmount;
+    const after = await pay(sinag.id, "2026-12-15");
+    expect(after).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-15", pausedFor: null });
+    expect(after.payments).toHaveLength(1);
+    expect(after.payments[0]).toMatchObject({ periodStart: "2026-12-15", periodEnd: "2027-01-15", amount: small().monthlyFee, tier: "small" });
+    expect(after.payments[0]!.amount).toBe(quoted);
+    expect(after.payments[0]!.lines).toEqual([{ label: "Setup fee: FREE (Founding Clinic Promo)", amount: 0 }, { label: "First month", amount: small().monthlyFee }]);
+    expect(platform.foundingSlotsLeft).toBe(2); // decision 19: it took a slot left at payment
+  });
+
+  it("converts on the Owner's receipt at the trial's price, which follows a plan change made during the trial", async () => {
+    setToday("2026-12-20");
+    platform.foundingSlotsLeft = 0; // decision 19: none left, so the normal setup fee
+    const hiraya = await startTrial("Hiraya Kids Dental", "hiraya");
+    const sent = await sendReceipt("GC 1111");
+    expect(sent.receipts[0]).toMatchObject({ amountDue: small().setupFee + small().monthlyFee, periodStart: "2026-12-20" });
+    asOperator();
+    await setTier(hiraya.id, "mid"); // decision 4: at once during a trial
+    expect(await subscription(hiraya.id)).toMatchObject({ tier: "mid", state: "trial", nextAmount: mid().setupFee + mid().monthlyFee });
+    const confirm = (id: string) => api(`/operator/receipts/${id}/confirm`, z.unknown(), send("POST", { method: "gcash", paidOn: "2026-12-20" }));
+    expect(await status(confirm(sent.receipts[0]!.id))).toBe(409); // the amount due changed
+    await api(`/operator/receipts/${sent.receipts[0]!.id}/reject`, z.unknown(), send("POST", { reason: "The plan changed; send the new amount." }));
+
+    setToday("2026-12-21");
+    asStaff(hiraya.token);
+    const again = await sendReceipt("GC 2222");
+    asOperator();
+    await confirm(again.receipts[0]!.id);
+    const paid = await subscription(hiraya.id);
+    expect(paid).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-21" });
+    expect(paid.payments[0]).toMatchObject({ tier: "mid", amount: mid().setupFee + mid().monthlyFee, periodStart: "2026-12-21" });
+    expect(paid.receipts[0]).toMatchObject({ status: "confirmed" });
+    expect(platform.foundingSlotsLeft).toBe(0);
+  });
+
+  it("refuses a downgrade the trial clinic doesn't fit", async () => {
+    setToday("2026-12-22");
+    const tala = await startTrial("Tala Bay Dental", "talabay");
+    asOperator();
+    await setTier(tala.id, "mid");
+    asStaff(tala.token);
+    await api("/branches", z.unknown(), send("POST", { name: "Dasmariñas", address: "9 Congressional Road, Dasmariñas", phone: "(046) 400 0301", openingHours: DEFAULT_OPENING_HOURS }));
+    asOperator();
+    expect(await message(setTier(tala.id, "small"))).toBe(downgradeProblem("small", { branches: 2, staffLogins: 1 }));
+    platform.foundingSlotsLeft = 3;
   });
 });

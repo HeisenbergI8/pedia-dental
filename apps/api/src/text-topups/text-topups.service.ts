@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
-  RECEIPT_RULES, TOPUP_PAUSED, TextTopUpInput, manilaMonth, paidOnProblem, textTopUpQuote,
+  RECEIPT_RULES, TOPUP_PAUSED, TOPUP_TRIAL, TextTopUpInput, manilaMonth, paidOnProblem, textTopUpQuote,
   type ConfirmReceiptInput, type TextTopUp, type TextTopUpsView,
 } from "@pedia/shared";
 import type { Request } from "express";
@@ -76,7 +76,9 @@ export class TextTopUpsService {
         runInTransaction(this.prisma, async (tx) => {
           await lockAccount(tx); // the same account lock the operator's confirm and the send claim take first
           // D8: read the one column here (not SubscriptionRecordsService, which imports this service).
-          if ((await tx.subscription.findUnique({ where: { clinicId }, select: { pause: true } }))?.pause) throw new ConflictException(TOPUP_PAUSED);
+          const sub = await tx.subscription.findUnique({ where: { clinicId }, select: { pause: true, trialEndsOn: true } });
+          if (sub?.trialEndsOn) throw new ConflictException(TOPUP_TRIAL); // free trial, decision 21
+          if (sub?.pause) throw new ConflictException(TOPUP_PAUSED);
           const { parts, amount } = textTopUpQuote((await this.settings.prices(tx)).textPack, form.data.packs);
           await this.receipts.add(tx, {
             payer: { kind: "text_topup", clinicId }, reference: form.data.reference, amountDue: amount, periodStart: null,

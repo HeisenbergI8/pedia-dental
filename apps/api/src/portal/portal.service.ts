@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, GoneException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber, smsSegments, uncountedKinds,
+  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber, smsSegments, uncountedKinds,
   type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type Session, type SetPasswordInput,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
@@ -192,6 +192,8 @@ export class PortalService implements OnModuleInit {
    * this guardian's own, which this invite withdraws. Before INVITES_COUNT_FROM, invites don't count at all.
    */
   private async refuseIfNoTexts(tx: Tx, clinicId: string, guardianId: string, childName: string): Promise<void> {
+    // Free trial (decision 18): no texted invites until the clinic pays; the QR code works.
+    if ((await tx.subscription.findUnique({ where: { clinicId }, select: { trialEndsOn: true } }))?.trialEndsOn) throw new ConflictException(TRIAL_INVITE_NO_TEXT);
     const month = manilaMonth(this.clock.today());
     if (uncountedKinds(month).includes("portal_invite")) return;
     const { name: clinicName, tier } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true, tier: true } });

@@ -30,6 +30,13 @@ export function amountDue(prices: PriceList, tier: Tier, choice: BrandingChoice,
   return { setupFee, firstMonth: monthlyFee, designAddOn, total, vat: vatPart(total), ...(foundingPromo && { foundingPromo: { listSetupFee } }) };
 }
 
+/**
+ * Free trial (decisions 4, 6, 7, 8, 19, 20): what converting a trial costs now: setup (FREE while it holds a founding
+ * slot, or while one is left to take when it pays) and the first month, at today's list for the plan it is on now.
+ * Never a design add-on: not offered in a trial.
+ */
+export const trialQuote = (prices: PriceList, tier: Tier, freeSetup: boolean): AmountDue => amountDue(prices, tier, "default", freeSetup);
+
 /** Decision 8: the setup line's words on the first invoice. */
 export const setupFeeLabel = (quote: Pick<AmountDue, "foundingPromo">) => (quote.foundingPromo ? `Setup fee: FREE (${FOUNDING_PROMO})` : "Setup fee");
 

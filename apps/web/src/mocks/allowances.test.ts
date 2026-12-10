@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
-import { AccountOverview, ClinicUsage, FAILURE, GB, PortalAccess, storageFullMessage } from "@pedia/shared";
+import { AccountOverview, ClinicUsage, FAILURE, GB, PortalAccess, PortalInvite, TOPUP_TRIAL, TRIAL_INVITE_NO_TEXT, storageFullMessage, trialEndsOn } from "@pedia/shared";
+import { today } from "./clock";
 import { manilaMonthOf, textPartsUsed } from "./allowances";
 import { ApiError, api } from "@/lib/api-client";
 import { accountById, platform, selectTenant } from "./db";
@@ -13,6 +14,7 @@ import { queueMessage } from "./outbox";
 const server = setupServer(...handlers);
 const NGITI_OWNER = "demo.clinic_ngiti.ngiti_staff_lim";
 const BULILIT_ADMIN = "demo.clinic_demo.staff_delacruz";
+const BULILIT_OWNER = "demo.clinic_demo.staff_villanueva";
 const cookies = (...c: string[]) => vi.stubGlobal("document", { cookie: c.join("; ") });
 const asStaff = (token: string) => cookies(`pd_session=${token}`);
 const message = (p: Promise<unknown>) => p.then(() => "", (e: ApiError) => e.message);
@@ -145,6 +147,35 @@ describe("texts (decisions 2, 3, 18, 19)", () => {
     tenant.messages.push({ ...tenant.messages[0]!, id: "reset_flood", kind: "password_reset", status: "sent", sendAt: now, body: "x".repeat(153 * 50) });
     expect(textPartsUsed(tenant, month)).toBe(before); // still in the log, not in the count
     tenant.messages = tenant.messages.filter((m) => m.id !== "reset_flood");
+  });
+});
+
+describe("free trial (decisions 5, 17, 18, 21)", () => {
+  it("gives a trial clinic no texts: a template text fails, a text invite and a top-up are refused, a QR invite works", async () => {
+    const sub = platform.subscriptions.find((s) => s.clinicId === "clinic_demo")!;
+    const before = structuredClone(sub);
+    Object.assign(sub, { trial: { endsOn: trialEndsOn(today()), slot: false } });
+    try {
+      asStaff(BULILIT_OWNER);
+      expect((await api("/clinic/usage", ClinicUsage)).texts.limit).toBe(0);
+      selectTenant("clinic_demo");
+      const tenant = platform.tenants.clinic_demo!;
+      const kid = tenant.patients.find((p) => !p.privacyChoices?.some((c) => !c.reminders) && p.guardians.some((g) => /^09\d{9}$/.test(g.phone)))!;
+      expect(queueMessage({ kind: "birthday", patientId: kid.id, sendAt: new Date().toISOString() })).toMatchObject({ status: "failed", failureReason: FAILURE.textLimit });
+      const g = kid.guardians.find((x) => /^09\d{9}$/.test(x.phone))!;
+      const account = tenant.portalAccounts.find((a) => a.guardianId === g.id);
+      if (account) account.state = "off"; // seeded parents are active: invite them again
+      const invite = (delivery: "text" | "qr") => api(`/patients/${kid.id}/guardians/${g.id}/portal-invite`, PortalInvite, { method: "POST", body: JSON.stringify({ delivery }) });
+      expect(await message(invite("text"))).toBe(TRIAL_INVITE_NO_TEXT);
+      expect((await invite("qr")).link).toBeTruthy();
+      const topUp = new FormData();
+      topUp.append("data", JSON.stringify({ packs: 1, reference: "GC 7001" }));
+      topUp.append("file", new File([new Uint8Array([137, 80, 78, 71])], "r.png", { type: "image/png" }));
+      expect(await message(api("/clinic/text-topups/receipts", z.unknown(), { method: "POST", body: topUp }))).toBe(TOPUP_TRIAL);
+    } finally {
+      Object.keys(sub).forEach((k) => delete (sub as Record<string, unknown>)[k]);
+      Object.assign(sub, before);
+    }
   });
 });
 

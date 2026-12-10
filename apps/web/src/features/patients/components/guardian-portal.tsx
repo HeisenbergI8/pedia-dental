@@ -3,10 +3,12 @@ import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { CircleCheckIcon, CircleDashedIcon, CircleOffIcon, ClockIcon, MessageSquareIcon, QrCodeIcon, SendIcon } from "lucide-react";
-import { maskedNumber, type GuardianView, type InviteDelivery, type PortalAccess, type PortalInvite } from "@pedia/shared";
+import { TRIAL_TEXTS_START, maskedNumber, type GuardianView, type InviteDelivery, type PortalAccess, type PortalInvite } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useCan } from "@/features/auth/access";
+import { useSubscription } from "@/features/clinic/api";
 import { usePortalAction } from "@/features/portal/api";
 import { formatDate } from "@/lib/format";
 
@@ -31,6 +33,10 @@ function status(a: PortalAccess): { icon: typeof ClockIcon; text: string } {
  */
 export function GuardianPortal({ patientId, childName, guardian, access }: { patientId: string; childName: string; guardian: GuardianView; access: PortalAccess }) {
   const act = usePortalAction(patientId);
+  // Trial decision 18: no texts until the clinic pays, so the Owner (who can read the bill) sees why before choosing.
+  // Other staff get the server's refusal, which points them to the QR code.
+  const owner = useCan()("clinic.manage");
+  const onTrial = !!useSubscription(owner).data?.trial;
   const [confirming, setConfirming] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [shown, setShown] = useState<PortalInvite>();
@@ -126,8 +132,8 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
                 <DeliveryChoice
                   icon={MessageSquareIcon}
                   title="Text the link"
-                  detail={`Sent to ${maskedNumber(guardian.phone)}. Uses the clinic's texts.`}
-                  disabled={act.isPending}
+                  detail={onTrial ? `Free trial: ${TRIAL_TEXTS_START}` : `Sent to ${maskedNumber(guardian.phone)}. Uses the clinic's texts.`}
+                  disabled={act.isPending || onTrial}
                   onClick={() => send("text")}
                 />
                 <DeliveryChoice

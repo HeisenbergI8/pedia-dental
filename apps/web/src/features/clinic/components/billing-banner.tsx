@@ -12,7 +12,8 @@ import { useSubscription } from "../api";
 export function BillingNotice({ subscription, link = false }: { subscription: SubscriptionView; link?: boolean }) {
   const text = subscriptionReminder(subscription);
   if (!text) return null;
-  const overdue = subscription.state === "overdue";
+  // Free trial (preview screen 3): the last day turns it yellow, as overdue does.
+  const overdue = subscription.state === "overdue" || (subscription.state === "trial" && subscription.daysUntilDue <= 1);
   const Icon = overdue ? AlertTriangleIcon : CalendarClockIcon;
   return (
     <p
@@ -30,7 +31,7 @@ export function BillingNotice({ subscription, link = false }: { subscription: Su
           <>
             {" "}
             <Link href="/settings?tab=plan" className="font-semibold underline underline-offset-2">
-              See Settings → Plan
+              {subscription.trial ? "How to pay" : "See Settings → Plan"}
             </Link>
           </>
         )}

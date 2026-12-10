@@ -21,6 +21,7 @@ import { SetBrandingDialog } from "./set-branding-dialog";
 import { StatusBadge } from "./status-badge";
 import { SubscriptionCard } from "./subscription-card";
 import { SupportContactCard } from "./support-cards";
+import { TrialCard } from "./trial-card";
 
 /**
  * One clinic account: its plan, whether it is paused, and who owns it (decisions #4, #13, #26). Read from the account
@@ -41,12 +42,12 @@ export function AccountDetail({ id }: { id: string }) {
         <EmptyState icon={Building2Icon} title="No such clinic account">It may have been removed with Reset demo data.</EmptyState>
       ) : (
         <>
-          <PageHeader title={row.account.name} description={row.account.contactEmail} actions={<StatusBadge status={row.account.status} />} />
+          <PageHeader title={row.account.name} description={row.account.contactEmail} actions={<StatusBadge status={row.account.status} trial={row.trial} />} />
           <div className="grid gap-5 lg:grid-cols-2">
             <PlanCard row={row} />
             <StatusCard row={row} />
           </div>
-          <SubscriptionCard row={row} />
+          {row.trial ? <TrialCard row={row} /> : <SubscriptionCard row={row} />}
           <SupportContactCard clinicId={row.account.id} tier={row.account.tier} />
           <AgreementCard row={row} />
           <OwnerCard row={row} />
@@ -68,7 +69,14 @@ function PlanCard({ row }: { row: AccountOverview }) {
   const { storage, texts } = row.usage;
 
   return (
-    <SectionCard title="Plan" description="An upgrade applies at once, billed at the new price from the next due date. A downgrade waits for the next due date.">
+    <SectionCard
+      title="Plan"
+      description={
+        row.trial
+          ? "During the free trial, a change applies at once and sets what they pay to keep it."
+          : "An upgrade applies at once, billed at the new price from the next due date. A downgrade waits for the next due date."
+      }
+    >
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-muted">Open branches</dt>
         <dd className="tabular-nums">{allowance(row.account.tier, "branches", row.usage.branches).text}</dd>
@@ -106,7 +114,7 @@ function PlanCard({ row }: { row: AccountOverview }) {
             change.mutate(tier, {
               onSuccess: () =>
                 toast.success(
-                  isTierUpgrade(row.account.tier, tier)
+                  row.trial || isTierUpgrade(row.account.tier, tier)
                     ? `${row.account.name} is on the ${TIER_LABEL[tier]} plan`
                     : `${row.account.name} moves to the ${TIER_LABEL[tier]} plan on its next due date`,
                 ),

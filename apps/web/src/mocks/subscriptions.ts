@@ -1,4 +1,5 @@
 import {
+  BILLING_ONLY_PAUSES,
   accountUsage,
   billedTier as billedTierOf,
   downgradeProblem,
@@ -11,6 +12,9 @@ import {
   subscriptionDueOn,
   subscriptionMonthLine,
   subscriptionStatus,
+  extendedTrialEnd,
+  trialEndsOn,
+  trialQuote,
   upfrontLines,
   vatPart,
   type RecordUpfrontPaymentInput,
@@ -44,6 +48,13 @@ function keepPriceFor(sub: Subscription, tier: Tier, until: string) {
   if (kept) sub.priceTier = kept;
 }
 
+/**
+ * Free trial (decisions 19, 20), as the API's trialQuoteNow: today's list, setup FREE while the trial holds a founding
+ * slot or one is left for it to take when it pays.
+ */
+const trialQuoteOf = (trial: NonNullable<Subscription["trial"]>, tier: Tier) =>
+  trialQuote(platform.prices, tier, trial.slot || platform.foundingSlotsLeft > 0);
+
 /** A real timestamp on the mock's day, so dates shown from it follow the demo clock (S1). */
 const stampToday = () => `${today()}T${new Date().toISOString().slice(11)}`;
 
@@ -60,7 +71,7 @@ export function settleSubscriptions(day = today()): void {
     const account = accountById(sub.clinicId);
     if (!account) continue;
     // The shared rule (B12 E5): the API applies the same patch in its nightly job and at sign-in.
-    const { tier, status, pause, downgrade, priceTier } = settleStep(sub, account, day);
+    const { tier, status, pause, downgrade, priceTier, returnSlot } = settleStep(sub, account, day);
     if (tier) account.tier = tier;
     if (status) account.status = status;
     if (pause === null) delete sub.pause;
@@ -68,7 +79,12 @@ export function settleSubscriptions(day = today()): void {
     if (downgrade === null) delete sub.downgrade;
     if (priceTier === null) delete sub.priceTier;
     else if (priceTier) sub.priceTier = priceTier;
-    changed ||= [tier, status, pause, downgrade, priceTier].some((v) => v !== undefined);
+    if (returnSlot && sub.trial) {
+      // Free trial, decision 7: as returnFoundingSlot in mocks/signups.ts, never above the total.
+      sub.trial.slot = false;
+      platform.foundingSlotsLeft = Math.min(platform.foundingSlotsLeft + 1, platform.foundingSlotsTotal);
+    }
+    changed ||= [tier, status, pause, downgrade, priceTier, returnSlot].some((v) => v !== undefined);
   }
   if (changed) persist();
 }
@@ -80,7 +96,12 @@ export function settleSubscriptions(day = today()): void {
 export function startSubscription(signup: Signup, clinicId: string): void {
   const anchor = today();
   const { quote, payment } = signup;
-  if (!payment) throw new Error(`startSubscription: ${signup.id} has no upfront payment`); // never a free first month
+  if (!payment) {
+    // Free trial (decisions 3, 7, 14), as the API's startTrial: nothing paid, no invoice. Only a console trial gets here:
+    // approving a sign-up still requires its payment.
+    platform.subscriptions.push({ clinicId, anchor, paidMonths: 0, trial: { endsOn: trialEndsOn(anchor), slot: !!quote.foundingPromo }, payments: [] });
+    return;
+  }
   const lines = upfrontLines(quote); // decision 8: the same lines as the API's SubscriptionRecordsService.start
   const first: SubscriptionPayment[] = [
     { ...payment, id: `subpay_${crypto.randomUUID()}`, invoiceNo: nextInvoiceNo(), tier: signup.account.tier, periodStart: anchor, periodEnd: subscriptionDueOn(anchor, 1), lines },
@@ -97,6 +118,27 @@ export function recordSubscriptionPayment(clinicId: string, input: RecordUpfront
   const sub = subscriptionOf(clinicId)!;
   const account = accountById(clinicId)!;
   if (sub.cancelledAt) return "This subscription is cancelled, so Primolar records no more payments for it.";
+  if (sub.trial) {
+    // Free trial (decisions 6, 9, 14, 19, 20), as the API's convertTrial: the first paid month from today, the upfront
+    // lines at today's list; a held slot is used, else one is taken if any are left.
+    const anchor = today();
+    const freeSetup = sub.trial.slot || platform.foundingSlotsLeft > 0;
+    if (!sub.trial.slot && freeSetup) platform.foundingSlotsLeft -= 1;
+    const quote = trialQuote(platform.prices, account.tier, freeSetup);
+    sub.payments.push({
+      ...input, id: `subpay_${crypto.randomUUID()}`, invoiceNo: nextInvoiceNo(), tier: account.tier, periodStart: anchor,
+      periodEnd: subscriptionDueOn(anchor, 1), lines: upfrontLines(quote), amount: quote.total, recordedAt: new Date().toISOString(),
+    });
+    Object.assign(sub, { anchor, paidMonths: 1 });
+    delete sub.trial;
+    if (sub.pause === "trial") {
+      // a pause made by hand stays (#27)
+      account.status = "active";
+      delete sub.pause;
+    }
+    persist();
+    return undefined;
+  }
   const periodStart = unpaidFrom(sub);
   const tier = billedTier(sub, periodStart);
   const amount = monthlyFee(tier, periodStart);
@@ -132,6 +174,12 @@ export function changePlan(clinicId: string, tier: Tier): string | undefined {
   // B12 decision 12: never down to a plan the clinic is already over (accountUsage: open branches, active logins).
   const over = !isTierUpgrade(account.tier, tier) && tier !== account.tier && downgradeProblem(tier, accountUsage(platform.tenants[clinicId]!));
   if (over) return over;
+  if (sub.trial) {
+    // Free trial (decision 4), as the API: at once, up or down; the amount owed follows the plan.
+    account.tier = tier;
+    persist();
+    return undefined;
+  }
   if (isTierUpgrade(account.tier, tier)) {
     keepPriceFor(sub, account.tier, boundary);
     account.tier = tier;
@@ -146,10 +194,31 @@ export function changePlan(clinicId: string, tier: Tier): string | undefined {
 export function cancelSubscription(clinicId: string): string | undefined {
   const sub = subscriptionOf(clinicId)!;
   if (sub.cancelledAt) return "This subscription is already cancelled.";
+  if (sub.trial) return "This clinic is on a free trial, so there is nothing to cancel. Use End trial now instead.";
   sub.cancelledAt = stampToday();
   delete sub.downgrade;
   persist();
   settleSubscriptions(); // a month that has already ended pauses now, not on the next request
+  return undefined;
+}
+
+/** Decision 10, as the API's extendTrial: 3 more days from the later of the trial's end and today; a locked trial reopens. */
+export function extendTrial(clinicId: string): string | undefined {
+  const sub = subscriptionOf(clinicId)!;
+  if (!sub.trial) return "This clinic isn't on a free trial.";
+  sub.trial.endsOn = extendedTrialEnd(sub.trial.endsOn, today());
+  persist();
+  settleSubscriptions(); // lifts a `trial` pause now, not on the next request
+  return undefined;
+}
+
+/** Decision 10, as the API's endTrial: locks at once and gives a held slot back. */
+export function endTrial(clinicId: string): string | undefined {
+  const sub = subscriptionOf(clinicId)!;
+  if (!sub.trial) return "This clinic isn't on a free trial.";
+  if (sub.trial.endsOn > today()) sub.trial.endsOn = today();
+  persist();
+  settleSubscriptions();
   return undefined;
 }
 
@@ -159,6 +228,7 @@ export function reactivateRefusal(clinicId: string): string | undefined {
   const state = sub && subscriptionStatus(sub, today()).state;
   if (state === "lapsed") return "This clinic's Primolar payment is past its grace period. Record the payment to reactivate it.";
   if (state === "ended") return "This clinic's subscription is cancelled and its paid month has ended.";
+  if (state === "trial_ended") return "This clinic's free trial has ended. Record the payment, or add 3 more days, to reopen it.";
   return undefined;
 }
 
@@ -187,7 +257,8 @@ export function subscriptionView(clinicId: string): SubscriptionView {
   const account = accountById(clinicId)!;
   const { state, nextDue, payBy, daysUntilDue } = subscriptionStatus(sub, today());
   const nextTier = billedTier(sub);
-  const nextAmount = monthlyFee(nextTier, nextDue);
+  const quote = sub.trial ? trialQuoteOf(sub.trial, account.tier) : undefined; // as the API's view
+  const nextAmount = quote ? quote.total : monthlyFee(nextTier, nextDue);
   return {
     clinicId,
     billedTo: { name: account.name, tin: account.tin, contactEmail: account.contactEmail },
@@ -199,7 +270,7 @@ export function subscriptionView(clinicId: string): SubscriptionView {
     payBy,
     daysUntilDue,
     nextAmount,
-    nextVat: vatPart(nextAmount),
+    nextVat: quote ? quote.vat : vatPart(nextAmount),
     cancelledAt: sub.cancelledAt ?? null,
     pausedFor: sub.pause ?? null,
     payments: [...sub.payments].reverse(),
@@ -207,13 +278,16 @@ export function subscriptionView(clinicId: string): SubscriptionView {
     receipts: receiptsOfClinic(clinicId),
     paymentQr: paymentQrView(),
     today: today(),
+    trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, quote } : null,
   };
 }
 
 /**
- * B12 decision 25: may this login use a billing-only session? The Owner (clinic.manage) of a clinic paused by its own
- * unpaid subscription. A pause made by hand, or a cancelled subscription, keeps everyone but parents out.
+ * B12 decision 25, free trial decision 9: may this login use a billing-only session? The Owner (clinic.manage) of a
+ * clinic paused by its own unpaid subscription or trial. A pause made by hand, or a cancelled subscription, keeps
+ * everyone but parents out.
  */
 export function billingOnlyFor(account: { roles: readonly Role[] }, clinicId: string): boolean {
-  return accountById(clinicId)?.status === "suspended" && subscriptionOf(clinicId)?.pause === "overdue" && rolesCan(account.roles, "clinic.manage");
+  const pause = subscriptionOf(clinicId)?.pause;
+  return accountById(clinicId)?.status === "suspended" && !!pause && BILLING_ONLY_PAUSES.includes(pause) && rolesCan(account.roles, "clinic.manage");
 }

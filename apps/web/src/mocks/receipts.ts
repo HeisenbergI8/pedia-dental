@@ -4,6 +4,7 @@ import {
   RECEIPT_PENDING,
   manilaMonth,
   TOPUP_PAUSED,
+  TOPUP_TRIAL,
   textTopUpQuote,
   imageProblem,
   unpaidFrom,
@@ -125,6 +126,7 @@ export function textTopUpsView(clinicId: string): TextTopUpsView {
 
 /** Feature 16 (revised): a top-up receipt at today's pack price (D3), one waiting at a time (21); not while paused (D8). */
 export async function addTopUpReceipt(clinicId: string, packs: number, reference: string, file: File): Promise<string | undefined> {
+  if (subscriptionOf(clinicId)?.trial) return TOPUP_TRIAL; // free trial, decision 21
   if (subscriptionOf(clinicId)?.pause) return TOPUP_PAUSED;
   const payer: ReceiptPayer = { kind: "text_topup", clinicId };
   if (receiptsOf(payer).some((r) => r.status === "pending")) return RECEIPT_PENDING;

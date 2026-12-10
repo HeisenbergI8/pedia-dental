@@ -44,7 +44,8 @@ export function UsageBanner() {
   const owner = useCan()("clinic.manage");
   const usage = useClinicUsage(owner);
   const sub = useSubscription(owner);
-  if (!owner || !usage.data || !textAllowanceNotice(usage.data.texts, usage.data.month)) return null;
+  // A free trial has no texts at all (decision 5): the trial notice says so, not a "limit reached" alert.
+  if (!owner || !usage.data || !sub.data || sub.data.trial || !textAllowanceNotice(usage.data.texts, usage.data.month)) return null;
   return (
     <div className="mb-5 print:hidden">
       <TextAllowanceNotice usage={usage.data} link canBuy={!sub.data?.pausedFor} />

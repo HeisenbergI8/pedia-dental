@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Centavos, Id, IsoDate, IsoDateTime, YearMonth } from "./common";
 import { PaymentQrView, ReceiptView } from "./payments";
-import { TextPackPrice, UpfrontPayment } from "./signup";
+import { AmountDue, TextPackPrice, UpfrontPayment } from "./signup";
 import { Tier } from "./tenancy";
 
 /** One line on a Primolar invoice (S15). Not the clinic's `InvoiceLine`, which bills a patient. */
@@ -25,9 +25,10 @@ export type SubscriptionPayment = z.infer<typeof SubscriptionPayment>;
 /**
  * Why the clinic is paused (S3): the subscription (`overdue`, `cancelled`) or the operator by hand (`manual`, #27). Only
  * the operator's Reactivate clears `manual`; a payment and the settle lift only the subscription's own pauses.
- * Absent for an active clinic (and for a pause made by hand before #27).
+ * Absent for an active clinic (and for a pause made by hand before #27). Free trial (decision 9): `trial` = the trial
+ * ended unpaid; a payment or Add 3 more days lifts it, like `overdue`.
  */
-export const SubscriptionPause = z.enum(["overdue", "cancelled", "manual"]);
+export const SubscriptionPause = z.enum(["overdue", "cancelled", "manual", "trial"]);
 export type SubscriptionPause = z.infer<typeof SubscriptionPause>;
 
 /**
@@ -37,7 +38,8 @@ export type SubscriptionPause = z.infer<typeof SubscriptionPause>;
 export const Subscription = z.object({
   clinicId: Id,
   anchor: IsoDate, // the approval date (billing #26, S13); every due date is counted from it
-  paidMonths: z.number().int().positive(), // months paid since the anchor; the next due date is subscriptionDueOn(anchor, paidMonths)
+  // Months paid since the anchor; the next due date is subscriptionDueOn(anchor, paidMonths). 0 only during a free trial.
+  paidMonths: z.number().int().nonnegative(),
   // A downgrade waiting for its date (billing #27, S6): `on` is the next due date when it was asked for, so paying a
   // month early never pushes it back.
   downgrade: z.object({ tier: Tier, on: IsoDate }).optional(),
@@ -46,12 +48,15 @@ export const Subscription = z.object({
   priceTier: z.object({ tier: Tier, until: IsoDate }).optional(),
   cancelledAt: IsoDateTime.optional(), // billing #30: pauses the clinic when the paid month ends
   pause: SubscriptionPause.optional(),
+  // Free trial (decisions 3, 7, 10): `endsOn` is the first locked day (Manila); `slot` = it holds a Founding Clinic
+  // Promo slot. While present, `anchor` is the trial's first day and paidMonths is 0. Removed when the trial is paid.
+  trial: z.object({ endsOn: IsoDate, slot: z.boolean() }).optional(),
   payments: z.array(SubscriptionPayment), // append-only, oldest first
 });
 export type Subscription = z.infer<typeof Subscription>;
 
-/** S4. `lapsed` and `ended` mean the clinic is paused by the subscription. */
-export const SubscriptionState = z.enum(["paid", "due_soon", "overdue", "lapsed", "ending", "ended"]);
+/** S4. `lapsed`, `ended` and `trial_ended` mean the clinic is paused by the subscription. */
+export const SubscriptionState = z.enum(["paid", "due_soon", "overdue", "lapsed", "ending", "ended", "trial", "trial_ended"]);
 export type SubscriptionState = z.infer<typeof SubscriptionState>;
 
 /**
@@ -77,6 +82,9 @@ export const SubscriptionView = z.strictObject({
   receipts: z.array(ReceiptView), // B12: this clinic's receipts, newest first (decisions 6, 21)
   paymentQr: PaymentQrView.nullable(), // B12 decision 23: null until the operator adds one
   today: IsoDate, // the server's date, so a form's "paid on" default follows the demo clock
+  // Free trial: its first day, its first locked day, and what paying costs now (setup + first month at today's list for
+  // the plan it is on; trialQuote). null for a paid subscription. While set, nextAmount/nextVat are this quote's.
+  trial: z.strictObject({ startedOn: IsoDate, endsOn: IsoDate, quote: z.strictObject(AmountDue.shape) }).nullable(),
 });
 export type SubscriptionView = z.infer<typeof SubscriptionView>;
 

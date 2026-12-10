@@ -146,8 +146,18 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   slot at submission under the platform lock (`takeFoundingSlot`: a conditional decrement), and its quote keeps
   `foundingPromo.listSetupFee` for good: a fix, a payment, an approval or the operator changing the count never moves it.
   Rejecting it (by the operator or the 14-day expiry) gives the slot back (`returnFoundingSlot`, platform lock first).
-  Console creations never take one. The words are `FOUNDING_PROMO`, `setupFeeLabel`, `upfrontLines`, `foundingSlotsText`
+  Console creations never take one, except a console free trial. The words are `FOUNDING_PROMO`, `setupFeeLabel`, `upfrontLines`, `foundingSlotsText`
   (`domain/signup.ts`): "FREE", never "waived". Routes: `GET /signups/founding-promo`, `GET`/`PUT /operator/founding-promo`.
+- Free trial (2026-12-10, `.claude/plans/feature-free-trial-plan/decisions.md`): only the console starts one (New clinic
+  account → Payment → Free 3-day trial; `CreateAccountInput.start`). It is a `Subscription` with `paidMonths: 0` and
+  `trial: { endsOn, slot }`: `endsOn` (`trialEndsOn`, 3 days on) is the first locked day, and every screen names the last
+  usable day (`trialLastDay`). It takes a founding slot if one is left (`slot`); the settle on `endsOn` pauses it with
+  the `trial` cause (billing-only, as `overdue`: `BILLING_ONLY_PAUSES`) and gives the slot back once (`returnSlot`). No
+  invoice until it pays; the first payment (by hand or a confirmed receipt) converts it: anchor = that day, one paid
+  month, the upfront lines at that day's prices, setup FREE only if a slot is left then (`trialQuote`). During a trial:
+  no texts (limit 0; security texts still go), a texted portal invite and a text top-up are refused (`TRIAL_INVITE_NO_TEXT`,
+  `TOPUP_TRIAL`), Cancel and Reactivate are refused, and a plan change applies at once. Ops can Add 3 more days (also
+  reopens a locked one) or End trial now (`POST /operator/accounts/:id/trial/extend|end`).
 - Subscriptions (billing #25–#30): one per clinic in `Platform.subscriptions`. Due dates come only from
   `subscriptionDueOn(anchor, paidMonths)` and every state from `subscriptionStatus` (`domain/subscription.ts`); a payment
   moves the schedule by one month, never by the date paid. The mock's "today" is `today()` (`mocks/clock.ts`); never
@@ -234,7 +244,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - **A new route needs its API controller and its MSW handler.** `passthrough.test.ts` fails when a handler's route is
   missing from `API_ROUTES`; a new web handler test needs a twin API test or a line in `apps/api/test/port-ledger.ts`.
 - In `enabled` mode only, mock data lives in `localStorage`. After changing `seed()` or `Db`, bump the key in `mocks/db.ts`
-  or clear storage, or you'll keep seeing old data. The key is `pedia-dental:mock-db:v35`; each bump gets a
+  or clear storage, or you'll keep seeing old data. The key is `pedia-dental:mock-db:v37`; each bump gets a
   one-line comment above it saying why.
 - The mock store is partitioned by clinic account: `Platform = { accounts, tenants, signups, prices, subscriptions, agreements, priceChanges, paymentQr, receipts, support, supportContacts, textTopUps, foundingSlotsLeft }`
   in `mocks/db.ts`. Sign-ups, prices, subscriptions and agreements are Primolar's, never inside a tenant. `db` is a

@@ -32,10 +32,11 @@ export async function partsIn(tx: Tx, month: string): Promise<number> {
   return _sum.segments ?? 0;
 }
 
-/** This clinic's month's allowance: its plan's parts plus that month's confirmed top-ups (textAllowance). */
+/** This clinic's month's allowance: its plan's parts plus that month's confirmed top-ups (textAllowance); 0 in a free trial. */
 export async function allowanceIn(tx: Tx, clinicId: string, tier: Tier, month: string): Promise<number> {
   const bought = (await tx.textTopUp.aggregate({ where: { clinicId, month }, _sum: { parts: true } }))._sum.parts ?? 0;
-  return textAllowance(tier, bought);
+  const trial = !!(await tx.subscription.findUnique({ where: { clinicId }, select: { trialEndsOn: true } }))?.trialEndsOn; // decision 5
+  return textAllowance(tier, bought, trial);
 }
 
 /** Texts that only make sense before their appointment: one held past its start is failed, not sent late. */
@@ -52,10 +53,11 @@ export async function dailyCapState(tx: Tx, today: string, max: number | undefin
   const [row] = await tx.$queryRaw<{ n: bigint | number | string | null }[]>`
     SELECT SUM(segments) AS n FROM Message WHERE dispatchedAt >= ${since} AND kind NOT IN (${free})`;
   const month = manilaMonth(today);
-  const clinics = await tx.$queryRaw<{ tier: Tier; bought: bigint | number | string | null }[]>`
-    SELECT a.tier, (SELECT SUM(t.parts) FROM TextTopUp t WHERE t.clinicId = a.id AND t.month = ${month}) AS bought
+  const clinics = await tx.$queryRaw<{ tier: Tier; bought: bigint | number | string | null; trial: bigint | number | null }[]>`
+    SELECT a.tier, (SELECT SUM(t.parts) FROM TextTopUp t WHERE t.clinicId = a.id AND t.month = ${month}) AS bought,
+      (SELECT s.trialEndsOn IS NOT NULL FROM Subscription s WHERE s.clinicId = a.id) AS trial
     FROM ClinicAccount a WHERE a.status = 'active'`;
-  return { used: Number(row?.n ?? 0), cap: dailyTextCap(clinics.map((c) => textAllowance(c.tier, Number(c.bought ?? 0))), max) };
+  return { used: Number(row?.n ?? 0), cap: dailyTextCap(clinics.map((c) => textAllowance(c.tier, Number(c.bought ?? 0), Number(c.trial) === 1)), max) };
 }
 
 type Claim = { send: { number: string; body: string; dispatchedAt: Date; patientId: string; kind: string } } | { skip: true } | { permanent: string } | { defer: Date };

@@ -1256,6 +1256,8 @@ enum SubscriptionPause {
   cancelled
   /// #27: the operator suspended the clinic by hand; only their Reactivate clears it.
   manual
+  /// Free trial (decision 9): the trial ended unpaid. A payment, or Add 3 more days, lifts it.
+  trial
 }
 
 /// Who a receipt is from (ReceiptPayer.kind).
@@ -1393,6 +1395,11 @@ model Subscription {
   priceTierUntil DateTime?          @db.Date
   cancelledAt    DateTime?
   pause          SubscriptionPause?
+  /// Free trial (decisions 3, 10): the first locked day (Manila). Null for a paid subscription; cleared when the trial
+  /// is paid. While set, `anchor` is the trial's first day and `paidMonths` is 0.
+  trialEndsOn    DateTime?          @db.Date
+  /// Free trial (decision 7): the trial holds a Founding Clinic Promo slot. False once the slot goes back or is used.
+  trialSlot      Boolean            @default(false)
 }
 
 /// One month paid to Primolar and its invoice (billing #29, #33). Append-only. One per month: the race backstop.

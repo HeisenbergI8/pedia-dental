@@ -499,7 +499,9 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   receipt → the invoice counter**, always the last. Sign-ups and approvals take the platform lock first (the duplicate
   check reads every account name under it); a receipt is never locked before its payer; a receipt's payer is read before
   the transaction (it never changes). A text top-up (feature 16, revised) takes the same order without the subscription: account →
-  receipt → invoice counter.
+  receipt → invoice counter. **A free trial** may take or return a founding slot, so the settle of a slot-holding trial,
+  End trial now, and a payment or receipt confirm on a trial read the trial before the transaction and lock the
+  platform row first (`settle`'s `holdsSlot`, `onTrial`); without that lock a settle leaves the slot for the next one.
 - **The send claim locks the clinic's account row first** (B12 E9), so one clinic's claims run one at a time and the
   month's billed parts (`segments` by `dispatchedAt`) are exact. A text past the plan's parts fails at once and is
   never sent later; account texts (invites, resets) always go. A released claim clears `segments`.

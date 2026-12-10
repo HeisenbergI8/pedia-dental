@@ -2,7 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import { TIER_LIMITS, accountUsage, canAddUnder, limitMessage, limitTier, textAllowance, type ClinicUsage, type Tier } from "@pedia/shared";
 
 /** What the plan's storage and text allowances count (B12 decisions 1, 2, 17, 18): bytes stored, billed parts in `month`. */
-export type AllowanceUse = { storageBytes: number; textParts: number; textTopUp: number; month: string };
+export type AllowanceUse = { storageBytes: number; textParts: number; textTopUp: number; month: string; trial?: boolean };
 import type { Tx } from "../prisma/transaction";
 
 /** The two limits a tier sets (decisions #5, #6). Cross-branch views are a report rule, not a count. */
@@ -27,7 +27,7 @@ export const usageOf = (tier: Tier, inUse: Record<Limit, number>, use: Allowance
   branches: { inUse: inUse.branches, limit: TIER_LIMITS[limitTier(tier, downgrade)].branches },
   staffLogins: { inUse: inUse.staffLogins, limit: TIER_LIMITS[limitTier(tier, downgrade)].staffLogins },
   storage: { inUse: use.storageBytes, limit: TIER_LIMITS[tier].storageBytes },
-  texts: { inUse: use.textParts, limit: textAllowance(tier, use.textTopUp) },
+  texts: { inUse: use.textParts, limit: textAllowance(tier, use.textTopUp, use.trial) }, // 0 in a free trial (decision 5)
   textTopUp: use.textTopUp,
   month: use.month,
 });

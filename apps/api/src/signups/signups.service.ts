@@ -113,8 +113,11 @@ export class SignupsService {
    * The new waiting sign-up (A2: quoted from today's list). The caller holds the platform lock and checked duplicates.
    * A form sign-up takes a Founding Clinic Promo slot when one is left (decision 5); a console one never does.
    */
-  private async insert(tx: Tx, input: SignupInput, source: Signup["source"], agreement: AgreementRecord, files: { logoKey?: string; referenceKeys: string[] }): Promise<Signup> {
-    const promo = source === "form" && (await this.settings.takeFoundingSlot(tx));
+  private async insert(
+    tx: Tx, input: SignupInput, source: Signup["source"], agreement: AgreementRecord, files: { logoKey?: string; referenceKeys: string[] },
+    takesSlot = source === "form", // free trial (decision 7): a console trial takes one too
+  ): Promise<Signup> {
+    const promo = takesSlot && (await this.settings.takeFoundingSlot(tx));
     const signup: Signup = {
       account: input.account, branch: input.branch, owner: input.owner, branding: input.branding,
       id: randomUUID(), reference: await this.newReference(tx), source, submittedAt: this.clock.now().toISOString(),
@@ -283,8 +286,10 @@ export class SignupsService {
   async createDirect(req: Request): Promise<MadeClinic> {
     const form = await readSignupForm(req, CreateAccountInput);
     try {
-      const { payment, signedOn, signedOnFile: _, ...input } = form.data;
-      this.paidOnCheck(payment.paidOn);
+      const { start, payment: given, signedOn, signedOnFile: _, ...input } = form.data;
+      const trial = start === "trial"; // decisions 1, 2: no payment and no receipt
+      const payment = trial ? undefined : given; // the schema requires it for `paid`
+      if (payment) this.paidOnCheck(payment.paidOn);
       const refused = brandingRefusal(input.branding, !!form.logo);
       if (refused) throw new BadRequestException(refused);
       const stored = await this.storeFiles(form);
@@ -292,7 +297,8 @@ export class SignupsService {
         this.make(async (tx) => {
           const clash = await this.duplicateOf(tx, input.account); // also stops a double-click making two copies
           if (clash) throw new ConflictException(clash.message);
-          const s = await this.insert(tx, input, "console", this.agreement(input.owner.fullName, signedOn), stored);
+          const s = await this.insert(tx, input, "console", this.agreement(input.owner.fullName, signedOn), stored, trial);
+          if (!payment) return s; // decision 14: nothing paid; ClinicFactory starts the trial
           const paid: Signup = { ...s, payment: { ...payment, amount: s.quote.total, recordedAt: this.clock.now().toISOString() } };
           await tx.signup.update({ where: { id: s.id }, data: toSignupRow(paid), select: { id: true } });
           return paid;

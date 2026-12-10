@@ -15,6 +15,7 @@ import {
   rolesOf,
   termsOutdated,
   transferProblem,
+  trialDaysLeft,
   canOwn,
   type AccountOverview,
   type AccountStatus,
@@ -32,7 +33,10 @@ import { OPERATORS, operatorPasswordOpens, operatorToken } from "@/mocks/operato
 import { agreementView, latestAgreement } from "@/mocks/privacy";
 import { onFileAgreement } from "@pedia/seed";
 import { addSignup, brandingRefusal, createClinic, duplicateOf, readSignupForm, replaceFile, signupOfClinic } from "@/mocks/signups";
-import { cancelSubscription, changePlan, forgetPause, pauseByHand, paymentAlreadyRecorded, reactivateRefusal, recordSubscriptionPayment, subscriptionView } from "@/mocks/subscriptions";
+import {
+  cancelSubscription, changePlan, endTrial, extendTrial, forgetPause, pauseByHand, paymentAlreadyRecorded, reactivateRefusal, recordSubscriptionPayment,
+  subscriptionOf, subscriptionView,
+} from "@/mocks/subscriptions";
 import { idempotencyKey, once } from "@/mocks/idempotency";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
@@ -52,6 +56,7 @@ export function overviewOf(clinicId: string): AccountOverview {
   const { branches, staffLogins } = accountUsage(tenant);
   const { storage, texts, textTopUp } = usageOf(tenant, account, manilaMonth(today())); // B12 decision 17
   const agreement = latestAgreement(clinicId);
+  const trial = subscriptionOf(clinicId)?.trial; // free trial, decision 11
   return {
     account: { id, name, contactEmail, tier, status },
     owner: owner ? { staffId: owner.id, name: owner.fullName, email: staffEmail(owner) } : null,
@@ -64,6 +69,7 @@ export function overviewOf(clinicId: string): AccountOverview {
       current: !termsOutdated(agreement),
       patientsWithoutConsent: tenant.patients.filter((p) => !p.privacyConsent).length,
     },
+    trial: trial ? { endsOn: trial.endsOn, daysLeft: trialDaysLeft(trial.endsOn, today()) } : null,
   };
 }
 
@@ -132,15 +138,16 @@ export const operatorHandlers = [
   http.post(url("/operator/accounts"), async ({ request }) => {
     const form = await readSignupForm(request, CreateAccountInput);
     if (form instanceof Response) return form;
-    const { payment, signedOn, ...input } = form.data; // `signedOnFile` is already true (the schema requires it)
-    const late = paidOnProblem(payment.paidOn, today()); // issue 13, as the API
+    const { start, payment: given, signedOn, ...input } = form.data; // `signedOnFile` is already true (the schema requires it)
+    const payment = start === "trial" ? undefined : given; // free trial (decisions 1, 2): nothing paid
+    const late = payment && paidOnProblem(payment.paidOn, today()); // issue 13, as the API
     if (late) return refuse(400, late);
     const refused = brandingRefusal(input.branding, !!form.logo);
     if (refused) return refused;
     const clash = duplicateOf(input.account); // also stops a double-click making two copies
     if (clash) return refuse(409, clash);
-    const signup = await addSignup(input, form, "console", onFileAgreement(input.owner.fullName, signedOn)); // privacy #8
-    signup.payment = { ...payment, amount: signup.quote.total, recordedAt: new Date().toISOString() };
+    const signup = await addSignup(input, form, "console", onFileAgreement(input.owner.fullName, signedOn), start === "trial"); // privacy #8
+    if (payment) signup.payment = { ...payment, amount: signup.quote.total, recordedAt: new Date().toISOString() };
     const made = await createClinic(signup);
     const result: CreateAccountResult = { overview: overviewOf(made.clinicId), temporaryPassword: made.temporaryPassword, pin: made.pin };
     return HttpResponse.json(result, { status: 201 });
@@ -190,6 +197,20 @@ export const operatorHandlers = [
     const found = findAccount(params.id);
     if (!found) return notFound();
     const refused = cancelSubscription(found.account.id);
+    return refused ? refuse(409, refused) : HttpResponse.json(subscriptionView(found.account.id));
+  }),
+
+  // Free trial, decision 10: Add 3 more days and End trial now. Both answer the subscription, as cancel does.
+  http.post(url("/operator/accounts/:id/trial/extend"), ({ params }) => {
+    const found = findAccount(params.id);
+    if (!found) return notFound();
+    const refused = extendTrial(found.account.id);
+    return refused ? refuse(409, refused) : HttpResponse.json(subscriptionView(found.account.id));
+  }),
+  http.post(url("/operator/accounts/:id/trial/end"), ({ params }) => {
+    const found = findAccount(params.id);
+    if (!found) return notFound();
+    const refused = endTrial(found.account.id);
     return refused ? refuse(409, refused) : HttpResponse.json(subscriptionView(found.account.id));
   }),
 

@@ -28,7 +28,10 @@ const signup = (branding: Signup["branding"]): Signup => ({
 function factory() {
   const done: string[] = [];
   const identity = { createStaffLogin: async () => void done.push("credential") };
-  const subscriptions = { start: async () => void done.push("subscription") };
+  const subscriptions = {
+    start: async () => void done.push("subscription"),
+    startTrial: async (_: unknown, s: { slot: boolean }) => void done.push(`trial:${s.slot}`),
+  };
   const audit = { recordFor: async () => void done.push("audit") };
   return { done, make: new ClinicFactory(identity as never, subscriptions as never, audit as never, new FixedClock(new Date("2026-10-18T09:00:00+08:00"))) };
 }
@@ -66,5 +69,18 @@ describe("ClinicFactory.write (B12 Step 6.3)", () => {
     const { make, done } = factory();
     await make.write(tx, signup({ choice: "default" }), newClinicIds(), { temporaryPassword: "x", pin: "1234", passwordHash: "h", pinHash: "p" });
     expect(done).toEqual(["credential", "audit", "subscription"]);
+  });
+
+  it("starts a free trial instead when the sign-up has no payment, holding the slot its quote took (trial decisions 7, 14)", async () => {
+    const ids = { temporaryPassword: "x", pin: "1234", passwordHash: "h", pinHash: "p" };
+    const unpaid = (promo: boolean): Signup => {
+      const { payment: _, ...s } = signup({ choice: "default" });
+      return { ...s, quote: { ...s.quote, ...(promo ? { foundingPromo: { listSetupFee: 500_000 } } : {}) } };
+    };
+    for (const promo of [true, false]) {
+      const { make, done } = factory();
+      await make.write(recordingTx().tx, unpaid(promo), newClinicIds(), ids);
+      expect(done).toEqual(["credential", "audit", `trial:${promo}`]);
+    }
   });
 });

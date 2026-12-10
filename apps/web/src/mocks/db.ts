@@ -14,7 +14,8 @@ export { emptyDb, seedPlatform, type Db, type Platform } from "@pedia/seed";
 // v33: feature 16 (revised): new prices and the text pack; Platform gains support and supportContacts (and, in phase 4, top-ups).
 // v35: Founding Clinic Promo: Platform gains foundingSlotsLeft (3 in the demo); a quote may carry foundingPromo.
 // v36: Founding Clinic Promo: Platform gains foundingSlotsTotal (5 in the demo), for "3 of 5 founding slots left".
-const KEY = "pedia-dental:mock-db:v36";
+// v37: Free trial: Platform.subscriptions may carry `trial` (and a `trial` pause).
+const KEY = "pedia-dental:mock-db:v37";
 
 function load(): Platform {
   if (typeof window === "undefined") return seedPlatform();

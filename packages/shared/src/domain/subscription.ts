@@ -2,6 +2,7 @@ import { addDays, addMonths, differenceInCalendarDays, format, parseISO } from "
 import type { PriceChange, PriceList } from "../schemas/signup";
 import type { Subscription, SubscriptionPause, SubscriptionState } from "../schemas/subscription";
 import { Tier, type AccountStatus } from "../schemas/tenancy";
+import { formatPeso } from "./money";
 import { TIER_LABEL, TIER_LIMITS } from "./tenancy";
 
 /** Billing #28: days after the due date before the clinic is paused. */
@@ -23,8 +24,26 @@ export const subscriptionDueOn = (anchor: string, months: number) => isoDay(addM
 
 export type SubscriptionStanding = { state: SubscriptionState; nextDue: string; payBy: string; daysUntilDue: number };
 
+/**
+ * Free trial (decision 3): 3 full Manila days. Started 10 December → usable 10, 11, 12 → locked from 13 December.
+ * `trialEndsOn` is that first locked day.
+ */
+export const TRIAL_DAYS = 3;
+export const trialEndsOn = (from: string) => isoDay(addDays(parseISO(from), TRIAL_DAYS));
+/** Decision 10, Add 3 more days: from the later of the trial's end and today, so a locked trial gets 3 usable days too. */
+export const extendedTrialEnd = (endsOn: string, today: string) => trialEndsOn(endsOn > today ? endsOn : today);
+/** Usable days left, today included: 3 on the first day, 1 on the last, 0 once locked. */
+export const trialDaysLeft = (endsOn: string, today: string) => Math.max(0, differenceInCalendarDays(parseISO(endsOn), parseISO(today)));
+/** Decision 23: the trial's last usable day, the day before its first locked day. */
+export const trialLastDay = (endsOn: string) => isoDay(addDays(parseISO(endsOn), -1));
+
 /** Where a subscription stands on `today` (S4): the state, the next due date, the last day of grace. */
-export function subscriptionStatus(sub: Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt">, today: string): SubscriptionStanding {
+export function subscriptionStatus(sub: Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt" | "trial">, today: string): SubscriptionStanding {
+  if (sub.trial) {
+    // Free trial: "due" is the first locked day, with no grace (decision 9).
+    const daysUntilDue = differenceInCalendarDays(parseISO(sub.trial.endsOn), parseISO(today));
+    return { state: daysUntilDue > 0 ? "trial" : "trial_ended", nextDue: sub.trial.endsOn, payBy: sub.trial.endsOn, daysUntilDue };
+  }
   const nextDue = subscriptionDueOn(sub.anchor, sub.paidMonths);
   const payBy = isoDay(addDays(parseISO(nextDue), GRACE_DAYS));
   const daysUntilDue = differenceInCalendarDays(parseISO(nextDue), parseISO(today));
@@ -37,8 +56,19 @@ export function subscriptionStatus(sub: Pick<Subscription, "anchor" | "paidMonth
   return { state, nextDue, payBy, daysUntilDue };
 }
 
-/** The in-app reminder (billing #32), or undefined when there is nothing to say. Owner-only wherever it shows (#31). */
-export function subscriptionReminder(s: Pick<SubscriptionStanding, "state" | "nextDue" | "payBy" | "daysUntilDue">): string | undefined {
+/**
+ * The in-app reminder (billing #32), or undefined when there is nothing to say. Owner-only wherever it shows (#31).
+ * Free trial (decisions 12, 23): the days left, the last usable day and what to pay (`nextAmount`, the trial's quote);
+ * "ends today" on the last day.
+ */
+export function subscriptionReminder(
+  s: Pick<SubscriptionStanding, "state" | "nextDue" | "payBy" | "daysUntilDue"> & { nextAmount?: number },
+): string | undefined {
+  if (s.state === "trial") {
+    const pay = `pay ${formatPeso(s.nextAmount ?? 0)}`;
+    if (s.daysUntilDue <= 1) return `Free trial ends today. To keep using Primolar after today, ${pay}.`;
+    return `Free trial: ${s.daysUntilDue} days left, last day is ${format(parseISO(trialLastDay(s.nextDue)), "d MMMM")}. To keep using Primolar after that, ${pay}.`;
+  }
   if (s.state === "due_soon") {
     if (s.daysUntilDue === 0) return "Your Primolar payment is due today.";
     return `Your Primolar payment is due in ${s.daysUntilDue} day${s.daysUntilDue === 1 ? "" : "s"}, on ${formatBillingDate(s.nextDue)}.`;
@@ -54,6 +84,8 @@ export const SUBSCRIPTION_STATE_LABEL: Record<SubscriptionState, string> = {
   lapsed: "Paused for non-payment",
   ending: "Cancelled, ends with the paid month",
   ended: "Cancelled and paused",
+  trial: "Free trial",
+  trial_ended: "Free trial ended, paused until paid",
 };
 
 /** S10: one sequence across the platform. */
@@ -70,7 +102,7 @@ export const textTopUpLine = (t: { packs: number; parts: number; month: string }
 /** Billing #27: an upgrade applies at once, a downgrade on the next due date. Plans are ordered as `Tier` lists them. */
 export const isTierUpgrade = (from: Tier, to: Tier) => Tier.options.indexOf(to) > Tier.options.indexOf(from);
 
-type Sub = Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt" | "downgrade" | "priceTier" | "pause">;
+type Sub = Pick<Subscription, "anchor" | "paidMonths" | "cancelledAt" | "downgrade" | "priceTier" | "pause" | "trial">;
 
 /** The first unpaid month's start: the next due date. */
 export const unpaidFrom = (sub: Pick<Subscription, "anchor" | "paidMonths">) => subscriptionDueOn(sub.anchor, sub.paidMonths);
@@ -116,7 +148,12 @@ export type SettlePatch = {
   pause?: SubscriptionPause | null;
   downgrade?: null;
   priceTier?: { tier: Tier; until: string } | null;
+  /** Free trial (decision 7): the trial ended unpaid holding a founding slot; give it back (`trial.slot` → false). */
+  returnSlot?: true;
 };
+
+/** The cause each of the subscription's own pausing states records (S3). */
+const PAUSE_FOR = { lapsed: "overdue", ended: "cancelled", trial_ended: "trial" } as const satisfies Partial<Record<SubscriptionState, SubscriptionPause>>;
 
 /**
  * S2: applies a downgrade whose date has come (billing #27), and pauses a clinic whose grace has run out (#28) or whose
@@ -134,10 +171,12 @@ export function settleStep(sub: Sub, account: { tier: Tier; status: AccountStatu
   }
   if (s.priceTier && unpaidFrom(s) >= s.priceTier.until) patch.priceTier = null;
   const { state } = subscriptionStatus(s, day);
-  const ownPause = state === "lapsed" || state === "ended";
-  if (ownPause && account.status === "active") Object.assign(patch, { status: "suspended", pause: state === "lapsed" ? "overdue" : "cancelled" });
+  const ownPause = state === "lapsed" || state === "ended" || state === "trial_ended";
+  if (ownPause && account.status === "active") Object.assign(patch, { status: "suspended", pause: PAUSE_FOR[state] });
   // #27: a pause made by hand is never the subscription's to lift; only the operator's Reactivate clears it.
   else if (s.pause && s.pause !== "manual" && !ownPause && account.status === "suspended") Object.assign(patch, { status: "active", pause: null });
+  // Decision 7: an unpaid trial's slot comes back once, whoever paused the clinic (a hand pause included).
+  if (state === "trial_ended" && s.trial?.slot) patch.returnSlot = true;
   return patch;
 }
 
@@ -154,6 +193,12 @@ export function downgradeProblem(to: Tier, usage: { branches: number; staffLogin
 /** B12 E13: while a downgrade waits, additions are checked against the smaller of the two plans. */
 export const limitTier = (current: Tier, downgrade?: { tier: Tier } | null): Tier =>
   downgrade && Tier.options.indexOf(downgrade.tier) < Tier.options.indexOf(current) ? downgrade.tier : current;
+
+/**
+ * B12 decision 25, free trial decision 9: the pauses whose Owner signs in to a billing-only session to pay. A hand pause
+ * or a cancellation keeps everyone but parents out.
+ */
+export const BILLING_ONLY_PAUSES: readonly SubscriptionPause[] = ["overdue", "trial"];
 
 /**
  * B12 decision 25: the Owner of a clinic paused for an unpaid subscription signs in to pay, and to nothing else. The

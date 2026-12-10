@@ -24,6 +24,12 @@ describe("subscription rows (B12 Step 6.1)", () => {
     expect(back).toEqual(SUB);
   });
 
+  it("round-trip a free trial with no payments (its first locked day and slot)", () => {
+    const trial: Subscription = { clinicId: "clinic_t", anchor: "2026-12-10", paidMonths: 0, trial: { endsOn: "2026-12-13", slot: true }, payments: [] };
+    expect(toSubscription({ ...subscriptionRows(trial).subscription }, [])).toEqual(trial);
+    expect(subscriptionPatch({ returnSlot: true })).toEqual({ trialSlot: false });
+  });
+
   it("turns a settle's patch into column changes; nothing to do is nothing", () => {
     expect(subscriptionPatch({})).toEqual({});
     expect(subscriptionPatch({ tier: "small", status: "active" })).toEqual({}); // the account's columns, not these

@@ -121,11 +121,11 @@ export class ClinicService {
   async usage(): Promise<ClinicUsage> {
     const month = manilaMonth(this.clock.today());
     const c = await this.usageCounts.forClinic(ownClinicId(), month);
-    const sub = await this.prisma.subscription.findUnique({ where: { clinicId: ownClinicId() }, select: { downgradeTier: true } });
+    const sub = await this.prisma.subscription.findUnique({ where: { clinicId: ownClinicId() }, select: { downgradeTier: true, trialEndsOn: true } });
     return usageOf(
       await this.tier(),
       { branches: c.branches, staffLogins: c.staffLogins },
-      { storageBytes: c.storageBytes, textParts: c.textParts, textTopUp: c.textTopUp, month },
+      { storageBytes: c.storageBytes, textParts: c.textParts, textTopUp: c.textTopUp, month, trial: !!sub?.trialEndsOn },
       sub?.downgradeTier ? { tier: sub.downgradeTier } : null, // B12 E13: the limit assertRoomFor applies
     );
   }

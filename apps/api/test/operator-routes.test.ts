@@ -28,6 +28,8 @@ const OPERATOR_ROUTES: [Method, string][] = [
   ["get", "/operator/accounts/a1/subscription"],
   ["post", "/operator/accounts/a1/subscription/payments"],
   ["post", "/operator/accounts/a1/subscription/cancel"],
+  ["post", "/operator/accounts/a1/trial/extend"],
+  ["post", "/operator/accounts/a1/trial/end"],
   ["post", "/operator/accounts/a1/suspend"],
   ["post", "/operator/accounts/a1/reactivate"],
   ["get", "/operator/accounts/a1/staff"],
