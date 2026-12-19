@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/HeisenbergI8/provenly/main/harness.schema.json",
   "commands": {
-    "verify": "pnpm run check",
+    "verify": "pnpm run check && pnpm lint",
     "verifyFast": "pnpm run typecheck"
   },
   "source": {
