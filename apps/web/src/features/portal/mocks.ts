@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import {
   ACCOUNT_TEXT_LIMITS, DemoTexts, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_TEXTS_PER_HOUR, SetPasswordInput,
-  TRIAL_INVITE_NO_TEXT, accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber,
+  FAILURE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber,
   smsSegments, textAllowance, uncountedKinds,
   type Guardian, type PortalAccess, type PortalAccount, type PortalLinkRecord, type Session,
 } from "@pedia/shared";
@@ -11,7 +11,7 @@ import { userOf } from "@/features/auth/mocks";
 import { recordAudit, sessionOf } from "@/mocks/access";
 import { currentAccount, currentClinicId, db, persist, platform, selectTenant } from "@/mocks/db";
 import { accountsByLogin, allAccounts, emailTaken, portalAccountOf, tokenFor } from "@/mocks/demo-accounts";
-import { manilaMonthOf, onTrial, textPartsUsed } from "@/mocks/allowances";
+import { manilaMonthOf, onTrial, textPartsUsed, textsOn } from "@/mocks/allowances";
 import { topUpPartsIn } from "@/mocks/text-topups";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
@@ -73,7 +73,7 @@ export function portalNumberMoved(guardianId: string, patientId: string): void {
     const at = stamp();
     db.messages.push({
       id: crypto.randomUUID(), clinicId: currentClinicId(), patientId, kind: "sign_in_changed", channel: "sms", to: g.phone, recipientName: g.fullName,
-      body: numberChangedText(currentAccount().name), status: "queued", sendAt: at, createdAt: at,
+      body: numberChangedText(currentAccount().name), ...(textsOn() ? { status: "queued" as const } : { status: "failed" as const, failureReason: FAILURE.textsOff }), sendAt: at, createdAt: at,
     });
   }
 }
@@ -186,6 +186,8 @@ export const portalHandlers = [
     if (over) return new HttpResponse(inviteLimitMessage(over, g.fullName), { status: 429 });
     // Text-abuse limits: an invite counts toward the clinic's month (staff send it), as the API refuses it. The link
     // is a deployed one's length, so the parts match what the API would bill.
+    // Texts off (2026-12-21), as the API: no texted invites; the QR code works.
+    if (delivery === "text" && !textsOn()) return new HttpResponse(TEXTS_OFF_INVITE, { status: 409 });
     // Free trial (decision 18), as the API: no texted invites until the clinic pays; the QR code works.
     if (delivery === "text" && onTrial(currentClinicId())) return new HttpResponse(TRIAL_INVITE_NO_TEXT, { status: 409 });
     const month = manilaMonthOf(stamp());
@@ -215,6 +217,22 @@ export const portalHandlers = [
     Object.assign(a, { state: "off", turnedOffAt: stamp(), password: undefined, email: undefined });
     persist();
     return HttpResponse.json(portalAccessOf(g));
+  }),
+
+  // Texts off (2026-12-21): a reset link for an active parent at the desk, shown once as a QR code. No text, so it works
+  // whether texts are on or off. Held only by the clinic's daily reset ceiling; older live reset links stop.
+  http.post(url("/patients/:id/guardians/:guardianId/portal-reset"), ({ params, request }) => {
+    const found = familyOf(params);
+    if (found instanceof Response) return found;
+    const { guardian: g } = found;
+    const a = portalAccountOf(db, g.id);
+    if (a?.state !== "active") return new HttpResponse(resetNeedsActive(g.fullName), { status: 409 });
+    if (linksSince("reset") >= ACCOUNT_TEXT_LIMITS.resetsPerClinic) return new HttpResponse(RESET_LIMIT_MESSAGE, { status: 429 });
+    // As the API (cancelLinks with "reset"): only waiting reset texts stop; a waiting invite text is left alone.
+    for (const m of db.messages) if (m.kind === "password_reset" && m.to === g.phone && m.status === "queued") m.status = "cancelled";
+    const link = newLink(a, "reset");
+    persist();
+    return HttpResponse.json({ link: new URL(linkPath(link.token), request.url).href, expiresAt: link.expiresAt });
   }),
 
   // Signed out (/auth/*: outside the gate). What a link is for; one 410 for unknown, used, cancelled and expired (E1).
@@ -261,6 +279,8 @@ export const portalHandlers = [
     const recent = (resetTexts.get(login) ?? []).filter((t) => t > Date.now() - 3_600_000);
     if (recent.length >= RESET_TEXTS_PER_HOUR) return new HttpResponse("Too many reset texts for this number. Try again later.", { status: 429 });
     resetTexts.set(login, [...recent, Date.now()]);
+    // Texts off (2026-12-21), as the API: nothing is texted, same answer. The forgot page points to the desk's QR code.
+    if (!textsOn()) return HttpResponse.json({}, { status: 202 });
     for (const m of accountsByLogin(platform, login)) {
       if (!m.account.guardianId) continue; // parents only (decision 6): staff ask their Owner
       selectTenant(m.clinicId);

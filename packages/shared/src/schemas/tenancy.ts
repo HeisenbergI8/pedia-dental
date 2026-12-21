@@ -80,6 +80,7 @@ export const ClinicContext = z.object({
   branches: z.array(Branch).min(1),
   activeBranchId: Id,
   logoUrl: z.string().nullable(), // null: no logo, so the clinic's name shows in its heading font (decision #31)
+  textsOn: z.boolean(), // 2026-12-21: false while texts can't reach parents (textsOn in the API's config/env.ts)
 });
 export type ClinicContext = z.infer<typeof ClinicContext>;
 

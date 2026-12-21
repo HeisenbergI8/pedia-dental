@@ -234,6 +234,9 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 
 ## Traps
 
+- **Texts on or off (2026-12-21):** staff screens read `GET /clinic` `textsOn`. While off, due texts fail as "Not sent:
+  texts are off" (Send from clinic phone / Copy text on Messages), invites are QR only, parents' resets are a desk QR.
+  MSW: set localStorage `pedia-dental:demo-texts-off` to `1` and reload; tests call `setTextsOff` (`mocks/allowances.ts`).
 - MSW 3 renamed `onUnhandledRequest` to `onUnhandledFrame`. Older MSW docs and examples are wrong here.
 - `msw/browser` has no server build. `next.config.ts` aliases it to `false` on the server; keep that,
   and only import `@/mocks/browser` dynamically from `app/providers.tsx`.

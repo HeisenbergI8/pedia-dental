@@ -38,6 +38,7 @@ export function ForgotPasswordScreen() {
           </FormProvider>
         </>
       )}
+      <p className="text-sm text-ink-muted">No text? Ask your clinic&apos;s front desk to show you a reset QR code.</p>
       <Link href="/login" className="text-sm font-semibold text-brand underline-offset-2 hover:underline">Back to sign in</Link>
     </AuthCard>
   );

@@ -75,7 +75,7 @@ describe("/operator/auth without a database", () => {
 
 describe("B11's portal routes without a database", () => {
   it("guards the staff routes: 401 without a session", async () => {
-    for (const [method, path] of [["get", "/patients/p1/portal-access"], ["post", "/patients/p1/guardians/g1/portal-invite"], ["post", "/patients/p1/guardians/g1/portal-off"]] as const) {
+    for (const [method, path] of [["get", "/patients/p1/portal-access"], ["post", "/patients/p1/guardians/g1/portal-invite"], ["post", "/patients/p1/guardians/g1/portal-off"], ["post", "/patients/p1/guardians/g1/portal-reset"]] as const) {
       expect([(await http()[method](`/api${path}`)).status, path]).toEqual([401, path]);
     }
   });

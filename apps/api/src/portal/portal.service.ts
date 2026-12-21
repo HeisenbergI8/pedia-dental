@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, GoneException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, rolesCan, smsNumber, smsSegments, uncountedKinds,
-  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type Session, type SetPasswordInput,
+  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber, smsSegments, uncountedKinds,
+  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type PortalResetLink, type Session, type SetPasswordInput,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -14,7 +14,7 @@ import { SessionService, hashToken } from "../auth/session.service";
 import { lockAccount, ownClinicId } from "../clinic/account-lock";
 import { Clock } from "../common/clock";
 import { requestContext } from "../common/request-context";
-import { ENV, type Env } from "../config/env";
+import { ENV, textsOn, type Env } from "../config/env";
 import { AccountLinks } from "../message-queue/account-links";
 import { MessageQueueService } from "../message-queue/message-queue.service";
 import { allowanceIn, partsIn } from "../message-queue/message-send.handler";
@@ -192,6 +192,8 @@ export class PortalService implements OnModuleInit {
    * this guardian's own, which this invite withdraws. Before INVITES_COUNT_FROM, invites don't count at all.
    */
   private async refuseIfNoTexts(tx: Tx, clinicId: string, guardianId: string, childName: string): Promise<void> {
+    // Texts off (2026-12-21): no texted invites; the QR code works.
+    if (!textsOn(this.env)) throw new ConflictException(TEXTS_OFF_INVITE);
     // Free trial (decision 18): no texted invites until the clinic pays; the QR code works.
     if ((await tx.subscription.findUnique({ where: { clinicId }, select: { trialEndsOn: true } }))?.trialEndsOn) throw new ConflictException(TRIAL_INVITE_NO_TEXT);
     const month = manilaMonth(this.clock.today());
@@ -234,6 +236,28 @@ export class PortalService implements OnModuleInit {
       else link = await this.mint(tx, await this.newLink(tx, "invite", guardianId));
       await this.audit.record("create", "Portal invitation", patientId, tx);
       return { ...(await this.accessOf(tx, g)), ...(link && { link }) };
+    });
+  }
+
+  /**
+   * POST …/portal-reset (texts off, 2026-12-21): a reset link for an active parent at the desk, handed back once like a
+   * QR invite. No text, so it works whether texts are on or off. Older live reset links and their waiting texts stop.
+   * Held by the clinic's daily reset ceiling, not by the number-change hold (that one guards texted resets).
+   */
+  async resetLink(patientId: string, guardianId: string): Promise<PortalResetLink> {
+    return runInTransaction(this.prisma, async (tx) => {
+      const clinicId = await lockAccount(tx);
+      const { g } = await this.guardianOn(tx, patientId, guardianId);
+      const a = await tx.portalAccount.findUnique({ where: { clinicId_guardianId: { clinicId, guardianId } }, select: { state: true } });
+      if (a?.state !== "active") throw new ConflictException(resetNeedsActive(g.fullName));
+      if ((await this.linksSince(tx, "reset")) >= ACCOUNT_TEXT_LIMITS.resetsPerClinic) throw new HttpException(RESET_LIMIT_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+      await this.cancelLinks(tx, guardianId, "reset");
+      const id = await this.newLink(tx, "reset", guardianId);
+      const link = await this.mint(tx, id);
+      if (!link) throw new GoneException(GONE); // just made: can't happen
+      const { expiresAt } = await tx.portalLink.findUniqueOrThrow({ where: { id }, select: { expiresAt: true } });
+      await this.audit.record("create", "Password reset (QR at the desk)", patientId, tx);
+      return { link, expiresAt: expiresAt.toISOString() };
     });
   }
 
@@ -401,6 +425,8 @@ export class PortalService implements OnModuleInit {
     return atLeast(RESET_ANSWER_MS, async () => {
       const { allowed } = await this.limits.hitRolling(hashedBucketOf("reset", login), RATE_LIMITS.reset);
       if (!allowed) throw new HttpException("Too many reset texts for this number. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
+      // Texts off (2026-12-21): nothing is texted, same answer and timing. The forgot page points to the desk's QR code.
+      if (!textsOn(this.env)) return {};
       for (const m of await this.identity.loginsBy(login)) {
         if (m.isStaff) continue;
         const guardianId = m.accountId.slice("guardian.".length);

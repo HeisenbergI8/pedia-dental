@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadScriptEnv, loadEnv } from "./env";
+import { loadScriptEnv, loadEnv, textsOn } from "./env";
 
 describe("loadEnv", () => {
   it("drains 12 s after SIGTERM by default, and takes Cloud Run's shorter time", () => {
@@ -29,6 +29,7 @@ describe("loadEnv", () => {
       S3_REGION: "ap-southeast-1",
       S3_FORCE_PATH_STYLE: false,
       PRIVACY_REQUEST_DUE_WORKING_DAYS: 15,
+      TEXTS_OFF: false,
       RETENTION_ERASURE: false,
     });
   });
@@ -138,5 +139,18 @@ describe("loadEnv", () => {
     const env = loadScriptEnv(task, { storage: false });
     expect([env.APP_ENV, env.BACKGROUND_WORK]).toEqual(["production", false]);
     expect(() => loadScriptEnv({ DATABASE_URL: "mysql://u:p@h/db", NODE_ENV: "production" }, { storage: false })).toThrow(/APP_ENV/);
+  });
+});
+
+describe("textsOn (2026-12-21)", () => {
+  const base = { TEXTS_OFF: false, APP_ENV: "local" as const, SEMAPHORE_API_KEY: undefined, SMS_SENDER_NAME: undefined };
+  it("decides texts on or off: production needs the key and the approved sender name; TEXTS_OFF wins", () => {
+    expect(textsOn(base)).toBe(true);
+    expect(textsOn({ ...base, APP_ENV: "demo" })).toBe(true);
+    expect(textsOn({ ...base, APP_ENV: "production" })).toBe(false);
+    expect(textsOn({ ...base, APP_ENV: "production", SEMAPHORE_API_KEY: "k" })).toBe(false);
+    expect(textsOn({ ...base, APP_ENV: "production", SEMAPHORE_API_KEY: "k", SMS_SENDER_NAME: "PRIMOLAR" })).toBe(true);
+    expect(textsOn({ ...base, APP_ENV: "production", SEMAPHORE_API_KEY: "k", SMS_SENDER_NAME: "PRIMOLAR", TEXTS_OFF: true })).toBe(false);
+    expect(textsOn({ ...base, TEXTS_OFF: true })).toBe(false);
   });
 });

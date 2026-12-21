@@ -50,7 +50,7 @@ import { deleteBlob, getBlob, putBlob } from "@/mocks/blob-store";
 import { credentialOf, currentAccount, currentClinicId, db, persist, platform } from "@/mocks/db";
 import { DEMO_PASSWORD, emailTaken, newPin, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
 import { currentNotice, noticeView } from "@/mocks/privacy";
-import { forgetStored, recordStored, storageRefused, usageOf } from "@/mocks/allowances";
+import { forgetStored, recordStored, storageRefused, textsOn, usageOf } from "@/mocks/allowances";
 import { addClinicReceipt, addTopUpReceipt, findReceipt, imageResponse, readImageForm, textTopUpsView } from "@/mocks/receipts";
 import { subscriptionOf, subscriptionView } from "@/mocks/subscriptions";
 import { today } from "@/mocks/clock";
@@ -119,7 +119,7 @@ export const clinicHandlers = [
     await delay(100);
     const session = sessionOf(request)!; // behind the access gate
     const account = currentAccount();
-    const context: ClinicContext = { account, branches: usableBranchesOf(session), activeBranchId: branchOf(session).id, logoUrl: logoUrlOf(account) };
+    const context: ClinicContext = { account, branches: usableBranchesOf(session), activeBranchId: branchOf(session).id, logoUrl: logoUrlOf(account), textsOn: textsOn() };
     return HttpResponse.json(context);
   }),
 

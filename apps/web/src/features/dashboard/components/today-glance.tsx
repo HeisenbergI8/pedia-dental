@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AppointmentRequests } from "@/features/appointments/components/appointment-requests";
 import { StatusChip } from "@/features/appointments/components/status-chip";
 import { Can, useCan, useSession } from "@/features/auth/access";
+import { useClinic } from "@/features/clinic/api";
 import { firstName } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useSendBirthdayGreeting, useTodaySummary } from "../api";
@@ -105,6 +106,8 @@ function Row({ a, muted }: { a: TodayAppointment; muted?: boolean }) {
 export function TodayGlance({ today, now, branch }: { today: string; now: Date; branch?: string }) {
   const { data: s, isLoading, error, refetch, isRefetching } = useTodaySummary(today, branch);
   const greet = useSendBirthdayGreeting();
+  // Texts off (2026-12-21): the greeting is logged as not sent, so say where to send it from.
+  const textsOff = useClinic().data?.textsOn === false;
   const can = useCan();
   const seesRequests = can("appointments.manage");
   if (error)
@@ -197,7 +200,7 @@ export function TodayGlance({ today, now, branch }: { today: string; now: Date; 
                           disabled={greet.isPending}
                           onClick={() =>
                             greet.mutate(b.patientId, {
-                              onSuccess: () => toast.success(`Birthday greeting queued for ${b.patientName}'s family`),
+                              onSuccess: () => toast.success(textsOff ? `Texts are off. Send ${b.patientName}'s greeting from the Messages page.` : `Birthday greeting queued for ${b.patientName}'s family`),
                               onError: (e) => toast.error(e.message),
                             })
                           }

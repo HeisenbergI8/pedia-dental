@@ -193,6 +193,7 @@ const RULES: Rule[] = [
   { method: "GET", path: "/patients/:id/portal-access", permission: "portal.manage", audit: "Portal access" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-invite", permission: "portal.manage", audit: "Portal invitation" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-off", permission: "portal.manage", audit: "Portal access (turned off)", action: "update" },
+  { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-reset", permission: "portal.manage", audit: "Password reset (QR at the desk)" },
   // Clinical records
   { method: "GET", path: "/patients/:id/visits", permission: "clinical.view", audit: "Visits" },
   { method: "POST", path: "/patients/:id/visits", permission: "clinical.write", audit: "Visit" },

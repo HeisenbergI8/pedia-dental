@@ -465,7 +465,11 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   from its documentation as summarised (the docs host wasn't reachable when B9 was built): confirm it against
   api.semaphore.co/docs, and get the sender name approved on the Semaphore account, **before** setting
   `SEMAPHORE_API_KEY`. `SMS_SENDER_NAME=PRIMOLAR` (decision 18) is set only once Semaphore approves it; until then
-  Semaphore's default name is used.
+  texts are off in production (`textsOn`), and Semaphore's default name is used only outside production.
+- **Texts on or off is `textsOn(env)` in `config/env.ts`, the only answer** (2026-12-21). Production needs both
+  `SEMAPHORE_API_KEY` and `SMS_SENDER_NAME`; local and demo stay on with the log driver; `TEXTS_OFF=true` forces off.
+  While off, the send handler fails each due text as `FAILURE.textsOff` before any counting, texted invites get 409,
+  and reset requests queue nothing. Going live needs no code change.
 - **A database seeded before B9 has no messages:** use a fresh one.
 - **Every money write locks in one order: the Idempotency-Key claim → the patient → the bill → the receipt counter**
   (B8 E1). The key claim is a raw `INSERT`: Prisma's `create` reads the row back, a plain read that would take the

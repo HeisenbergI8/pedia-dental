@@ -1,19 +1,16 @@
 "use client";
-import { useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { CircleCheckIcon, CircleDashedIcon, CircleOffIcon, ClockIcon, MessageSquareIcon, QrCodeIcon, SendIcon } from "lucide-react";
-import { TRIAL_TEXTS_START, maskedNumber, type GuardianView, type InviteDelivery, type PortalAccess, type PortalInvite } from "@pedia/shared";
+import { CircleCheckIcon, CircleDashedIcon, CircleOffIcon, ClockIcon, KeyRoundIcon, MessageSquareIcon, QrCodeIcon, SendIcon } from "lucide-react";
+import { TRIAL_TEXTS_START, maskedNumber, type GuardianView, type InviteDelivery, type PortalAccess, type PortalInvite, type PortalResetLink } from "@pedia/shared";
+import { QrCode } from "@/components/qr-code";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCan } from "@/features/auth/access";
-import { useSubscription } from "@/features/clinic/api";
-import { usePortalAction } from "@/features/portal/api";
+import { useClinic, useSubscription } from "@/features/clinic/api";
+import { usePortalAction, usePortalReset } from "@/features/portal/api";
 import { formatDate } from "@/lib/format";
-
-/** Loaded only when a QR invite is shown, so every other Overview (and every dentist's) skips it. */
-const QRCodeSVG = dynamic(() => import("qrcode.react").then((m) => m.QRCodeSVG), { ssr: false, loading: () => <div className="size-52" aria-hidden /> });
 
 /** Icon and words together: the state never rests on colour (decision 17). */
 function status(a: PortalAccess): { icon: typeof ClockIcon; text: string } {
@@ -33,6 +30,10 @@ function status(a: PortalAccess): { icon: typeof ClockIcon; text: string } {
  */
 export function GuardianPortal({ patientId, childName, guardian, access }: { patientId: string; childName: string; guardian: GuardianView; access: PortalAccess }) {
   const act = usePortalAction(patientId);
+  const resetLink = usePortalReset(patientId);
+  // Texts off (2026-12-21): until the sender name is approved, invites and resets go by QR code at the desk.
+  const textsOn = useClinic().data?.textsOn !== false;
+  const [reset, setReset] = useState<PortalResetLink>();
   // Trial decision 18: no texts until the clinic pays, so the Owner (who can read the bill) sees why before choosing.
   // Other staff get the server's refusal, which points them to the QR code.
   const owner = useCan()("clinic.manage");
@@ -72,6 +73,11 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
   const closeInvite = () => {
     if (!sending.current) setChoosing(false);
   };
+  const showReset = () =>
+    resetLink.mutate(guardian.id, {
+      onSuccess: setReset,
+      onError: (e) => toast.error(e.message),
+    });
   const turnOff = () =>
     act.mutate(
       { guardianId: guardian.id, action: "off" },
@@ -99,6 +105,11 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
           </Button>
         )
       )}
+      {access.state === "active" && (
+        <Button variant="outline" size="sm" className="min-h-11 sm:min-h-0" disabled={resetLink.isPending} onClick={showReset}>
+          <KeyRoundIcon aria-hidden /> Reset password
+        </Button>
+      )}
       {(access.state === "invited" || access.state === "active") && (
         <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-0" disabled={act.isPending} onClick={() => setConfirming(true)}>
           Turn off access
@@ -118,7 +129,17 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
           }}
         >
           {shown?.link ? (
-            <InviteQr guardian={guardian} childName={childName} invite={shown} link={shown.link} onDone={closeInvite} />
+            <LinkQr
+              title="Scan to join the parent portal"
+              qrTitle={`Portal invite for ${guardian.fullName}`}
+              link={shown.link}
+              inputId={`invite-link-${guardian.id}`}
+              phone={guardian.phone}
+              onDone={closeInvite}
+            >
+              {guardian.fullName} scans this with their phone camera, then sets a password to see {childName}&apos;s records.
+              <strong> It is shown only once</strong> and works once{shown.inviteExpiresAt && `, until ${formatDate(shown.inviteExpiresAt)}`}.
+            </LinkQr>
           ) : (
             <>
               <DialogHeader>
@@ -126,16 +147,19 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
                 <DialogDescription>
                   They get a link to set their password and see {childName}&apos;s records. It works once and expires in 3 days.
                   {access.state === "invited" && " Any earlier link stops working."}
+                  {!textsOn && " Texts are off for now, so show them a QR code or copy the link to them."}
                 </DialogDescription>
               </DialogHeader>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DeliveryChoice
-                  icon={MessageSquareIcon}
-                  title="Text the link"
-                  detail={onTrial ? `Free trial: ${TRIAL_TEXTS_START}` : `Sent to ${maskedNumber(guardian.phone)}. Uses the clinic's texts.`}
-                  disabled={act.isPending || onTrial}
-                  onClick={() => send("text")}
-                />
+              <div className={textsOn ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+                {textsOn && (
+                  <DeliveryChoice
+                    icon={MessageSquareIcon}
+                    title="Text the link"
+                    detail={onTrial ? `Free trial: ${TRIAL_TEXTS_START}` : `Sent to ${maskedNumber(guardian.phone)}. Uses the clinic's texts.`}
+                    disabled={act.isPending || onTrial}
+                    onClick={() => send("text")}
+                  />
+                )}
                 <DeliveryChoice
                   icon={QrCodeIcon}
                   title="Show QR code here"
@@ -150,6 +174,23 @@ export function GuardianPortal({ patientId, childName, guardian, access }: { pat
                 </Button>
               </DialogFooter>
             </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!reset} onOpenChange={(open) => !open && setReset(undefined)}>
+        <DialogContent>
+          {reset && (
+            <LinkQr
+              title="Scan to choose a new password"
+              qrTitle={`Password reset for ${guardian.fullName}`}
+              link={reset.link}
+              inputId={`reset-link-${guardian.id}`}
+              phone={guardian.phone}
+              onDone={() => setReset(undefined)}
+            >
+              {guardian.fullName} scans this with their phone camera and chooses a new password. <strong>It is shown only once</strong> and works
+              once, for 30 minutes. Their current password works until then.
+            </LinkQr>
           )}
         </DialogContent>
       </Dialog>
@@ -194,29 +235,23 @@ function DeliveryChoice({ icon: Icon, title, detail, disabled, onClick }: { icon
 }
 
 /**
- * The QR invite, shown once (the API keeps only the link's hash). The code sits on white in both themes, since phone
- * cameras read dark-on-light. Showing it again means a new invite, which stops this link.
+ * A one-time portal link (an invite, or a reset at the desk), shown once: the API keeps only its hash. Showing it again
+ * means a new link, which stops this one.
  */
-function InviteQr({ guardian, childName, invite, link, onDone }: { guardian: GuardianView; childName: string; invite: PortalInvite; link: string; onDone: () => void }) {
-  const until = invite.inviteExpiresAt ? formatDate(invite.inviteExpiresAt) : undefined;
+function LinkQr({ title, qrTitle, link, inputId, phone, onDone, children }: { title: string; qrTitle: string; link: string; inputId: string; phone: string | undefined; onDone: () => void; children: ReactNode }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="pr-6 break-words">Scan to join the parent portal</DialogTitle>
-        <DialogDescription>
-          {guardian.fullName} scans this with their phone camera, then sets a password to see {childName}&apos;s records.
-          <strong> It is shown only once</strong> and works once{until && `, until ${until}`}.
-        </DialogDescription>
+        <DialogTitle className="pr-6 break-words">{title}</DialogTitle>
+        <DialogDescription>{children}</DialogDescription>
       </DialogHeader>
-      <div className="mx-auto rounded-lg bg-paper p-4">
-        <QRCodeSVG value={link} size={208} marginSize={2} title={`Portal invite for ${guardian.fullName}`} />
-      </div>
-      <p className="text-center text-sm text-ink-muted">They&apos;ll sign in with {maskedNumber(guardian.phone)}.</p>
+      <QrCode value={link} title={qrTitle} />
+      <p className="text-center text-sm text-ink-muted">They&apos;ll sign in with {maskedNumber(phone)}.</p>
       <div className="space-y-1">
-        <label htmlFor={`invite-link-${guardian.id}`} className="text-sm text-ink-muted">
+        <label htmlFor={inputId} className="text-sm text-ink-muted">
           Or send them this link
         </label>
-        <Input id={`invite-link-${guardian.id}`} readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="font-mono" />
+        <Input id={inputId} readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="font-mono" />
       </div>
       <DialogFooter>
         <Button

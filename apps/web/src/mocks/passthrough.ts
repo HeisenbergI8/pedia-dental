@@ -136,6 +136,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/patients/:id/portal-access" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-invite" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-off" },
+  { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-reset" },
   { method: "POST", path: "/auth/password-link" },
   { method: "POST", path: "/auth/password-link/accept" },
   { method: "POST", path: "/auth/password-reset" },

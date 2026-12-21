@@ -96,6 +96,7 @@ describe("which routes the API serves", () => {
     // B11: the portal's staff routes, the signed-out link routes and the demo's texts.
     const b11 = [
       ["GET", "/patients/p1/portal-access"], ["POST", "/patients/p1/guardians/g1/portal-invite"], ["POST", "/patients/p1/guardians/g1/portal-off"],
+      ["POST", "/patients/p1/guardians/g1/portal-reset"], // texts off (2026-12-21): the desk's reset QR
       ["POST", "/auth/password-link"], ["POST", "/auth/password-link/accept"], ["POST", "/auth/password-reset"], ["GET", "/auth/demo-texts"],
     ] as const;
     for (const [method, path] of b11) expect(api(method, path), `${method} ${path}`).toBe(true);

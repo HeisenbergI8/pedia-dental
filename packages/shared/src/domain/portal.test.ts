@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_TEXT_LIMITS, LINK_MARK, PORTAL_LINK_LIFETIME_MS, accountText, inviteLimitReached, isAccountText, isFreeText, linkPath, uncountedKinds, loginIdOf, maskedNumber, numberChangedText, resetHeld,
+  ACCOUNT_TEXT_LIMITS, LINK_MARK, PORTAL_LINK_LIFETIME_MS, accountText, clinicPhoneText, inviteLimitReached, isAccountText, isFreeText, linkPath, uncountedKinds, loginIdOf, maskedNumber, numberChangedText, resetHeld,
 } from "./portal";
-import { smsSegments } from "./sending";
+import { FAILURE, smsSegments } from "./sending";
 
 describe("loginIdOf (decision 4)", () => {
   it("reads every way a parent types a mobile as one number, and an email in lowercase", () => {
@@ -68,5 +68,17 @@ describe("account text limits (audit #3, #4, #21)", () => {
     expect(resetHeld(0, ago(ACCOUNT_TEXT_LIMITS.resetHoldAfterNumberChangeMs), now)).toBeUndefined();
     expect(resetHeld(ACCOUNT_TEXT_LIMITS.resetsPerClinic - 1, undefined, now)).toBeUndefined();
     expect(resetHeld(ACCOUNT_TEXT_LIMITS.resetsPerClinic, undefined, now)).toBe("clinic_ceiling");
+  });
+});
+
+describe("clinicPhoneText (texts off, 2026-12-21)", () => {
+  const reminder = { kind: "appointment_reminder", to: "0917 123 4567", body: "Bulilit: see you tomorrow", status: "failed", failureReason: FAILURE.textsOff };
+  it("opens a ready text on the clinic phone only for a text that failed because texts are off", () => {
+    expect(clinicPhoneText(reminder)).toBe("SMSTO:+639171234567:Bulilit: see you tomorrow");
+    expect(clinicPhoneText({ ...reminder, kind: "portal_invite" })).toBeUndefined();
+    expect(clinicPhoneText({ ...reminder, kind: "password_reset" })).toBeUndefined();
+    expect(clinicPhoneText({ ...reminder, failureReason: FAILURE.noPhone })).toBeUndefined();
+    expect(clinicPhoneText({ ...reminder, status: "sent", failureReason: undefined })).toBeUndefined();
+    expect(clinicPhoneText({ ...reminder, to: "(02) 8123 4567" })).toBeUndefined();
   });
 });

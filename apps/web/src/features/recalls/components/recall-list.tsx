@@ -11,7 +11,7 @@ import { SectionCard } from "@/components/section-card";
 import { Button } from "@/components/ui/button";
 import { useAppointments } from "@/features/appointments/api";
 import { AppointmentForm, type AppointmentDraft } from "@/features/appointments/components/appointment-form";
-import { useActiveBranch, useBranchChairs, useBranchStaff, useProcedures } from "@/features/clinic/api";
+import { useActiveBranch, useBranchChairs, useBranchStaff, useClinic, useProcedures } from "@/features/clinic/api";
 import { useQueueDueMessage } from "@/features/messages/api";
 import { usePatients } from "@/features/patients/api";
 import { PatientName } from "@/features/patients/components/patient-name";
@@ -35,6 +35,8 @@ export function RecallList() {
   const procedures = useProcedures().data ?? [];
   const [draft, setDraft] = useState<AppointmentDraft | null>(null);
   const remind = useQueueDueMessage();
+  // Texts off (2026-12-21): the reminder is logged as not sent, so say where to send it from.
+  const textsOff = useClinic().data?.textsOn === false;
   const today = format(new Date(), "yyyy-MM-dd");
   // 30 days of due items plus a 14-day slot search. Strings from `today`, so the query key is stable across renders.
   const booked = useAppointments(startOfDay(parseISO(today)).toISOString(), addDays(parseISO(today), 45).toISOString());
@@ -125,7 +127,7 @@ export function RecallList() {
                             disabled={remind.isPending && remind.variables === i.id}
                             onClick={() =>
                               remind.mutate(i.id, {
-                                onSuccess: (m) => toast.success(`Reminder queued for ${m.recipientName}`),
+                                onSuccess: (m) => toast.success(textsOff ? `Texts are off. Send the reminder to ${m.recipientName} from the Messages page.` : `Reminder queued for ${m.recipientName}`),
                                 onError: (e) => toast.error(e.message),
                               })
                             }

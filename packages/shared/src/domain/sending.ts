@@ -43,4 +43,6 @@ export const FAILURE = {
   clinicPaused: "Clinic paused", // audit #24: a paused clinic's template texts fail, never sent later; account texts still go
   // Text-abuse limits: the platform's daily cap would have held it until after its appointment, so it was never sent.
   dailyCap: "Not sent: Primolar's daily text limit was reached before the appointment",
+  // Texts off (2026-12-21): no approved sender name yet. Staff send it from the clinic's phone or copy it.
+  textsOff: "Not sent: texts are off",
 } as const;

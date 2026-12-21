@@ -62,8 +62,10 @@ const Env = z.object({
   // B9: real texts through Semaphore. Unset = the log driver, everywhere, production included (decision 11). Never logged.
   SEMAPHORE_API_KEY: z.string().min(1).optional(),
   // One shared sender name for every clinic (decision 3), approved on the Semaphore account first. It is
-  // "PRIMOLAR" (decision 18); unset until Semaphore approves it, which sends with Semaphore's own default name.
+  // "PRIMOLAR" (decision 18); unset until Semaphore approves it. In production, unset means texts off (textsOn).
   SMS_SENDER_NAME: z.string().min(1).max(11).optional(),
+  // 2026-12-21: forces texts off whatever the provider (tests; an emergency stop). See textsOn.
+  TEXTS_OFF: flag().default(false),
   SEMAPHORE_URL: z.url().default("https://api.semaphore.co/api/v4/messages"),
   // Text-abuse limits: the most billed parts every clinic together may send in a Manila day. Unset = the automatic cap
   // alone (dailyTextCap: the clinics' months over 30 days, times 3, at least 500); set, the smaller of the two.
@@ -112,6 +114,14 @@ function originsOf(value: string, ctx: z.RefinementCtx): string[] {
 }
 
 export type Env = z.infer<typeof Env>;
+
+/**
+ * Texts on or off (2026-12-21): the one answer every part of the API asks. On with a provider key, and in production
+ * only with the approved sender name too (a key alone sends under Semaphore's default name). Local and demo with no key
+ * keep the log driver, which counts as sent. TEXTS_OFF forces off. Going live is the Semaphore runbook: no code change.
+ */
+export const textsOn = (env: Pick<Env, "TEXTS_OFF" | "APP_ENV" | "SEMAPHORE_API_KEY" | "SMS_SENDER_NAME">): boolean =>
+  !env.TEXTS_OFF && (env.APP_ENV !== "production" || (!!env.SEMAPHORE_API_KEY && !!env.SMS_SENDER_NAME));
 
 /** Parsed once at startup, so a missing or malformed variable stops the API before it listens. */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {

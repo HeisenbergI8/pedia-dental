@@ -3,7 +3,7 @@ import { FAILURE, FREE_TEXT_KINDS, LINK_MARK, MESSAGE_RETRY_DELAYS_MS, dailyText
 import { addDays, addMonths, format, parseISO } from "date-fns";
 import { lockAccount } from "../clinic/account-lock";
 import { Clock } from "../common/clock";
-import { ENV, type Env } from "../config/env";
+import { ENV, textsOn, type Env } from "../config/env";
 import { MetricsService } from "../metrics/metrics.service";
 import { OutboxDefer, type OutboxEnvelope, type OutboxHandler, OutboxHandlers, OutboxPermanent } from "../outbox/outbox.handlers";
 import { OutboxService } from "../outbox/outbox.service";
@@ -80,12 +80,12 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
     @Inject(SMS_PROVIDER) private readonly sms: SmsProvider,
     private readonly outbox: OutboxService,
     private readonly metrics: MetricsService,
-    @Inject(ENV) private readonly env: Pick<Env, "SMS_DAILY_PARTS_MAX">,
+    @Inject(ENV) private readonly env: Pick<Env, "SMS_DAILY_PARTS_MAX" | "TEXTS_OFF" | "APP_ENV" | "SEMAPHORE_API_KEY" | "SMS_SENDER_NAME">,
   ) {}
 
   onModuleInit() {
     this.registry.register(this);
-    this.log.log(`SMS provider: ${this.sms.name}`); // which driver, never the key
+    this.log.log(`SMS provider: ${this.sms.name}, texts ${textsOn(this.env) ? "on" : "off"}`); // which driver, never the key
   }
 
   async handle({ payload }: OutboxEnvelope): Promise<void> {
@@ -121,6 +121,13 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
         await tx.message.update({ where: { id: messageId }, data: { status: "failed", failureReason: FAILURE.noPhone }, select: { id: true } });
         await this.settled(tx, m);
         return { permanent: FAILURE.noPhone };
+      }
+      // Texts off (2026-12-21): decided now, at send time, for every kind. Never dispatched, never counted, never "no
+      // contact" (CLINIC_SIDE_FAILURES). Before the mint, so an invite or reset link is never made.
+      if (!textsOn(this.env)) {
+        await tx.message.update({ where: { id: messageId }, data: { status: "failed", failureReason: FAILURE.textsOff }, select: { id: true } });
+        await this.settled(tx, m);
+        return { permanent: FAILURE.textsOff };
       }
       // B11 E5: the link is made now, inside the claim, and exists only in memory until the provider has it.
       const link = m.linkId ? await this.links.mint(tx, m.linkId) : undefined;

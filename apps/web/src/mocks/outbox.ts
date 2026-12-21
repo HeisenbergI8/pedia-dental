@@ -15,7 +15,7 @@ import {
   type Appointment,
   type Message,
 } from "@pedia/shared";
-import { manilaMonthOf, onTrial, textPartsUsed } from "./allowances";
+import { manilaMonthOf, onTrial, textPartsUsed, textsOn } from "./allowances";
 import { topUpPartsIn } from "./text-topups";
 import { currentAccount, currentClinicId, db } from "./db";
 import { composeMessage, type MessageEvent } from "@pedia/seed";
@@ -35,7 +35,9 @@ export function queueMessage(e: MessageEvent): Message | undefined {
     composed &&
     textPartsRefusal(composed.kind, textPartsUsed(db, manilaMonthOf(sendAt)), smsSegments(composed.body),
       textAllowance(currentAccount().tier, topUpPartsIn(currentClinicId(), manilaMonthOf(sendAt)), onTrial(currentClinicId())), manilaMonthOf(sendAt));
-  const failure = unusable || overLimit;
+  // Texts off (2026-12-21): the API decides when it would send; the mock never sends, so it decides here, before the month.
+  const off = composed && !unusable && !textsOn() && FAILURE.textsOff;
+  const failure = unusable || off || overLimit;
   const message = composed && failure ? { ...composed, status: "failed" as const, failureReason: failure } : composed;
   if (message) db.messages.push(message);
   return message;

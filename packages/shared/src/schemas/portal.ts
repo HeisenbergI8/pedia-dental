@@ -33,6 +33,10 @@ export type PortalInviteInput = z.infer<typeof PortalInviteInput>;
 export const PortalInvite = PortalAccess.extend({ link: z.string().url().optional() });
 export type PortalInvite = z.infer<typeof PortalInvite>;
 
+/** POST …/portal-reset (texts off, 2026-12-21): a reset link shown once at the desk, as a QR code and a link to copy. */
+export const PortalResetLink = z.object({ link: z.string().url(), expiresAt: IsoDateTime });
+export type PortalResetLink = z.infer<typeof PortalResetLink>;
+
 /** The token from the link's fragment: 24 random bytes, base64url (32 characters). */
 const Token = z.string().regex(/^[\w-]{32}$/, "This link isn't complete. Open it again from the text.");
 export const PasswordLinkInput = z.object({ token: Token });

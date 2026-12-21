@@ -58,3 +58,22 @@ export function usageOf(tenant: Db, account: Pick<ClinicAccount, "id" | "tier">,
     month,
   };
 }
+
+/** Texts off, the API's textsOn twin: on unless a test turns them off, or the demo sets this key to "1" and reloads. */
+export const DEMO_TEXTS_OFF_KEY = "pedia-dental:demo-texts-off";
+let pinnedOff: boolean | null = null;
+export function textsOn(): boolean {
+  if (pinnedOff !== null) return !pinnedOff;
+  if (typeof window !== "undefined") {
+    try {
+      return window.localStorage.getItem(DEMO_TEXTS_OFF_KEY) !== "1";
+    } catch {
+      // storage blocked: texts on, as by default
+    }
+  }
+  return true;
+}
+/** Tests only: true turns texts off; null goes back to the demo setting. */
+export const setTextsOff = (off: boolean | null) => {
+  pinnedOff = off;
+};

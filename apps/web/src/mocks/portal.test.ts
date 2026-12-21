@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, Session, IDEMPOTENCY_HEADER,
-  inviteLimitMessage, numberChangedText, type RegisterPatientInput,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, FAILURE, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, PortalResetLink, RESET_LIMIT_MESSAGE,
+  Session, IDEMPOTENCY_HEADER, TEXTS_OFF_INVITE, inviteLimitMessage, numberChangedText, resetNeedsActive, type RegisterPatientInput,
 } from "@pedia/shared";
 import { DEMO_PASSWORD } from "@pedia/seed";
 import { api } from "@/lib/api-client";
+import { setTextsOff } from "./allowances";
 import { db } from "./db";
 import { handlers } from "./handlers";
 
@@ -297,5 +298,92 @@ describe("account text limits (audit #3, #4, #21, #23)", () => {
     await expect(api("/auth/demo-texts", DemoTexts)).rejects.toMatchObject({ status: 404 });
     signIn(FRONT_DESK);
     expect((await api("/auth/demo-texts", DemoTexts)).texts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("texts off (2026-12-21)", () => {
+  const resetQr = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-reset`, PortalResetLink, post());
+  const tokenIn = (link: string) => link.split("#t=")[1]!;
+  /** A new family whose mother set her password from a QR invite: an active parent. */
+  async function activeParent(name: string, phone: string) {
+    signIn(FRONT_DESK);
+    const kid = await family(name, phone);
+    const { link } = await inviteQr(kid.id, `g_m_${name}`);
+    signIn(null);
+    await accept(tokenIn(link!), pw(20));
+    signIn(FRONT_DESK);
+    return kid;
+  }
+
+  it("refuses a texted invite with 409 while texts are off; a QR invite works (texts off)", async () => {
+    setTextsOff(true);
+    try {
+      signIn(FRONT_DESK);
+      const kid = await family("Oy", "09170000051");
+      await expect(invite(kid.id, "g_m_Oy")).rejects.toMatchObject({ status: 409, message: TEXTS_OFF_INVITE });
+      expect((await inviteQr(kid.id, "g_m_Oy")).link).toMatch(/\/set-password#t=/);
+    } finally {
+      setTextsOff(null);
+    }
+  });
+
+  it("answers 202 and texts nothing while texts are off (texts off)", async () => {
+    await activeParent("Py", "09170000052");
+    setTextsOff(true);
+    try {
+      signIn(null);
+      const before = db.messages.length;
+      const links = db.portalAccounts.find((a) => a.guardianId === "g_m_Py")!.links.length;
+      await reset("09170000052");
+      expect(db.messages.length).toBe(before);
+      expect(db.portalAccounts.find((a) => a.guardianId === "g_m_Py")!.links.length).toBe(links);
+    } finally {
+      setTextsOff(null);
+    }
+  });
+
+  it("fails the number-change warning while texts are off, so staff can send it from the clinic phone (texts off)", async () => {
+    const kid = await activeParent("Qy", "09170000053");
+    setTextsOff(true);
+    try {
+      await api(`/patients/${kid.id}`, Patient, { ...post({ phone: "09170000054", nickname: "", tags: [], alerts: [] }), method: "PATCH" });
+      expect(db.messages.at(-1)).toMatchObject({ kind: "sign_in_changed", to: "09170000053", status: "failed", failureReason: FAILURE.textsOff });
+    } finally {
+      setTextsOff(null);
+    }
+  });
+
+  it("shows a reset QR link for an active parent and stops the older one; the link resets the password once (texts off)", async () => {
+    const kid = await activeParent("Ry", "09170000055");
+    setTextsOff(true);
+    try {
+      const first = await resetQr(kid.id, "g_m_Ry");
+      expect(Date.parse(first.expiresAt) - Date.now()).toBeLessThanOrEqual(PORTAL_LINK_LIFETIME_MS.reset);
+      const second = await resetQr(kid.id, "g_m_Ry");
+      signIn(null);
+      await expect(api("/auth/password-link", PasswordLink, post({ token: tokenIn(first.link) }))).rejects.toMatchObject({ status: 410 });
+      expect((await api("/auth/password-link", PasswordLink, post({ token: tokenIn(second.link) }))).purpose).toBe("reset");
+      await accept(tokenIn(second.link), pw(21));
+      expect("user" in (await login("09170000055", pw(21)))).toBe(true);
+      await expect(accept(tokenIn(second.link), pw(22))).rejects.toMatchObject({ status: 410 });
+    } finally {
+      setTextsOff(null);
+    }
+  });
+
+  it("refuses a reset QR for a parent who isn't active, past the clinic's daily ceiling, and to a dentist (texts off)", async () => {
+    const kid = await activeParent("Sy", "09170000056");
+    await expect(resetQr(kid.id, "g_f_Sy")).rejects.toMatchObject({ status: 409, message: resetNeedsActive("Jun Sy") });
+    const at = new Date().toISOString();
+    const links = Array.from({ length: ACCOUNT_TEXT_LIMITS.resetsPerClinic }, (_, i) => ({ token: `filler-qr-${i}`, purpose: "reset" as const, createdAt: at, expiresAt: at }));
+    db.portalAccounts.push({ clinicId: "clinic_demo", guardianId: "g_filler_qr", state: "off", links });
+    try {
+      await expect(resetQr(kid.id, "g_m_Sy")).rejects.toMatchObject({ status: 429, message: RESET_LIMIT_MESSAGE });
+    } finally {
+      db.portalAccounts = db.portalAccounts.filter((a) => a.guardianId !== "g_filler_qr");
+    }
+    signIn("demo.clinic_demo.staff_reyes"); // a dentist
+    await expect(resetQr(kid.id, "g_m_Sy")).rejects.toMatchObject({ status: 403 });
+    signIn(FRONT_DESK);
   });
 });

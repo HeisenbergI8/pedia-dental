@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, PayloadTooLargeException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import {
   Branch, Chair, ClinicContext, DUPLICATE_EMAIL_MESSAGE, Procedure, StaffRole, duplicateNameMessage, holdsRole, isActiveStaff, manilaMonth, sameClinicName,
   type ClinicAccount, type ClinicUsage, type Role, type StaffMember, type Tier, type UpdateBrandingInput, type UpdateClinicProfileInput,
@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { SlotRefs } from "../appointments/appointment.rules";
 import type { ClinicIdentity } from "../auth/identity.service";
 import { Clock } from "../common/clock";
+import { ENV, textsOn, type Env } from "../config/env";
 import { OutboxService } from "../outbox/outbox.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { runInTransaction, type Tx } from "../prisma/transaction";
@@ -28,12 +29,13 @@ export class ClinicService {
     private readonly outbox: OutboxService,
     private readonly clock: Clock,
     private readonly usageCounts: UsageService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   /** GET /clinic: the account, the branches this login may use, the device's branch (validated by the guard) and the logo. */
   async context(who: ClinicIdentity, activeBranchId: string): Promise<ClinicContext> {
     const account = toClinicAccount(await this.prisma.clinicAccount.findUniqueOrThrow({ where: { id: who.clinicId } }));
-    return ClinicContext.parse({ account, branches: who.branches, activeBranchId, logoUrl: logoUrlOf(account.logoRef) });
+    return ClinicContext.parse({ account, branches: who.branches, activeBranchId, logoUrl: logoUrlOf(account.logoRef), textsOn: textsOn(this.env) });
   }
 
   /** GET /branches: every branch, archived ones too (decision #22); /clinic lists only the usable ones. */

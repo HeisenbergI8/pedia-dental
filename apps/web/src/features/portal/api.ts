@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, Session, type InviteDelivery, type PasswordResetInput, type SetPasswordInput } from "@pedia/shared";
+import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, PortalResetLink, Session, type InviteDelivery, type PasswordResetInput, type SetPasswordInput } from "@pedia/shared";
 import { ROLE_HOME } from "@/features/auth/access";
 import { messageKeys } from "@/features/messages/api";
 import { api } from "@/lib/api-client";
@@ -31,6 +31,13 @@ export function usePortalAction(patientId: string) {
       void qc.invalidateQueries({ queryKey: portalKeys.access(patientId) });
       void qc.invalidateQueries({ queryKey: messageKeys.all });
     },
+  });
+}
+
+/** A reset link shown once at the desk (texts off, 2026-12-21). Not cached: only its hash is kept. */
+export function usePortalReset(patientId: string) {
+  return useMutation({
+    mutationFn: (guardianId: string) => api(`/patients/${patientId}/guardians/${guardianId}/portal-reset`, PortalResetLink, { method: "POST" }),
   });
 }
 

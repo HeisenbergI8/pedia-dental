@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
-import { AccountOverview, ClinicUsage, FAILURE, GB, PortalAccess, PortalInvite, TOPUP_TRIAL, TRIAL_INVITE_NO_TEXT, storageFullMessage, trialEndsOn } from "@pedia/shared";
+import { AccountOverview, ClinicContext, ClinicUsage, FAILURE, GB, PortalAccess, PortalInvite, TOPUP_TRIAL, TRIAL_INVITE_NO_TEXT, storageFullMessage, trialEndsOn } from "@pedia/shared";
 import { today } from "./clock";
-import { manilaMonthOf, textPartsUsed } from "./allowances";
+import { manilaMonthOf, setTextsOff, textPartsUsed } from "./allowances";
 import { ApiError, api } from "@/lib/api-client";
 import { accountById, platform, selectTenant } from "./db";
 import { usageOf } from "./allowances";
@@ -195,6 +195,36 @@ describe("storage while a downgrade waits (audit #25)", () => {
     } finally {
       sub.downgrade = kept;
       tenant.storedFiles = tenant.storedFiles.filter((f) => f.key !== "filler_down");
+    }
+  });
+});
+
+describe("texts off (2026-12-21)", () => {
+  const FRONT_DESK = "demo.clinic_demo.staff_cruz";
+  it("fails a template text as not sent while texts are off, counting nothing (texts off)", async () => {
+    selectTenant("clinic_demo");
+    const tenant = platform.tenants.clinic_demo!;
+    const kid = tenant.patients.find((p) => !p.privacyChoices?.some((c) => !c.reminders) && p.guardians.some((g) => g.isPrimary && /^09/.test(g.phone.replace(/\D/g, ""))))!;
+    asStaff(BULILIT_OWNER);
+    const before = (await api("/clinic/usage", ClinicUsage)).texts.inUse;
+    setTextsOff(true);
+    try {
+      selectTenant("clinic_demo");
+      expect(queueMessage({ kind: "birthday", patientId: kid.id, sendAt: new Date().toISOString() })).toMatchObject({ status: "failed", failureReason: FAILURE.textsOff });
+      expect((await api("/clinic/usage", ClinicUsage)).texts.inUse).toBe(before);
+    } finally {
+      setTextsOff(null);
+    }
+  });
+
+  it("tells every staff member whether texts are on (texts off)", async () => {
+    asStaff(FRONT_DESK);
+    expect((await api("/clinic", ClinicContext)).textsOn).toBe(true);
+    setTextsOff(true);
+    try {
+      expect((await api("/clinic", ClinicContext)).textsOn).toBe(false);
+    } finally {
+      setTextsOff(null);
     }
   });
 });

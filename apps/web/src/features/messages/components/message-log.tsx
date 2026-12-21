@@ -7,11 +7,13 @@ import { MessageStatus } from "@pedia/shared";
 import { EmptyState } from "@/components/empty-state";
 import { SectionCard } from "@/components/section-card";
 import { Button } from "@/components/ui/button";
+import { useClinic } from "@/features/clinic/api";
 import { usePatients } from "@/features/patients/api";
 import { PatientName } from "@/features/patients/components/patient-name";
 import { formatPhone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { KIND_LABEL, MESSAGE_STATUS_LABEL, useMessages } from "../api";
+import { SendFromPhone } from "./send-from-phone";
 import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 
@@ -43,6 +45,7 @@ export function MessageLog() {
   const log = useMessages(status === "all" ? undefined : status);
   const patientsQuery = usePatients();
   const patients = patientsQuery.data ?? [];
+  const textsOff = useClinic().data?.textsOn === false;
 
   const options = [["all", "All"] as const, ...MessageStatus.options.map((s) => [s, MESSAGE_STATUS_LABEL[s]] as const)];
   const shown = log.data?.pages.flat() ?? [];
@@ -91,6 +94,7 @@ export function MessageLog() {
                 </div>
                 <MessageBody body={m.body} />
                 {m.failureReason && <p className="text-sm text-danger">{m.failureReason}</p>}
+                <SendFromPhone message={m} />
               </li>
             );
           })}
@@ -109,7 +113,11 @@ export function MessageLog() {
           </span>
         </div>
       )}
-      <p className="text-xs text-ink-muted">Texts go out between 8 AM and 8 PM, Philippine time. Until SMS sending is switched on, they are logged here only.</p>
+      <p className="text-xs text-ink-muted">
+        {textsOff
+          ? "Texts are off for now, so nothing reaches parents by text. Send a failed text from the clinic's phone, or copy it."
+          : "Texts go out between 8 AM and 8 PM, Philippine time."}
+      </p>
     </SectionCard>
   );
 }

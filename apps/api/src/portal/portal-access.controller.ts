@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
-import { PortalInviteInput, type PortalAccess, type PortalInvite } from "@pedia/shared";
+import { PortalInviteInput, type PortalAccess, type PortalInvite, type PortalResetLink } from "@pedia/shared";
 import type { Request } from "express";
 import { identityOf } from "../auth/access.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -31,5 +31,12 @@ export class PortalAccessController {
   @HttpCode(200)
   turnOff(@Param("id") id: string, @Param("guardianId") guardianId: string): Promise<PortalAccess> {
     return this.portal.turnOff(id, guardianId);
+  }
+
+  /** Texts off (2026-12-21): a reset link for an active parent, shown once at the desk as a QR code. */
+  @Post("guardians/:guardianId/portal-reset")
+  @HttpCode(200)
+  reset(@Param("id") id: string, @Param("guardianId") guardianId: string): Promise<PortalResetLink> {
+    return this.portal.resetLink(id, guardianId);
   }
 }

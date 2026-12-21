@@ -333,7 +333,7 @@ The sign-in limits count per client address. Express finds that address by count
 
 **Where:** terraform folder.
 
-- Until then, leave `semaphore_enabled = false` and `sms_sender_name = ""`. Texts go to the log driver, which is safe.
+- Until then, leave `semaphore_enabled = false` and `sms_sender_name = ""`. Texts are off: each due text shows "Not sent: texts are off" on the Messages page, and staff send it from the clinic's phone or copy it. Portal invites and password resets use QR codes at the desk. After go-live, the API's start-up log reads "SMS provider: semaphore, texts on".
 - Wait until Semaphore has approved both the account and the sender name **PRIMOLAR** (up to 5 business days). A key
   without an approved sender name makes every send fail, and the driver marks those texts refused.
 - Then, together, in this order:

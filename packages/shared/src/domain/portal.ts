@@ -1,5 +1,5 @@
 import type { LoggedMessageKind } from "../schemas/message";
-import { smsNumber } from "./sending";
+import { FAILURE, smsNumber } from "./sending";
 
 /** Decisions 5 and 6: how long a link works, from when it was made. Data, not `if` statements. */
 export const PORTAL_LINK_LIFETIME_MS = { invite: 72 * 60 * 60_000, reset: 30 * 60_000 } as const;
@@ -96,4 +96,21 @@ export function resetHeld(resetsByClinic: number, numberChangedAt: Date | undefi
   if (numberChangedAt && now.getTime() - numberChangedAt.getTime() < ACCOUNT_TEXT_LIMITS.resetHoldAfterNumberChangeMs) return "number_changed";
   if (resetsByClinic >= ACCOUNT_TEXT_LIMITS.resetsPerClinic) return "clinic_ceiling";
   return undefined;
+}
+
+/** Texts off (2026-12-21): the 409 staff see for a texted invite; the QR code still works. */
+export const TEXTS_OFF_INVITE = "Texts are off for now, so the invite can't be texted. Choose Show QR code here instead.";
+/** POST …/portal-reset: a reset QR is only for a parent who already uses the portal. */
+export const resetNeedsActive = (name: string) => `${name} doesn't use the portal yet. Invite them instead.`;
+/** POST …/portal-reset past the clinic's daily reset ceiling (shared with texted resets). */
+export const RESET_LIMIT_MESSAGE = `Your clinic has made ${ACCOUNT_TEXT_LIMITS.resetsPerClinic} password resets in the last day. Try again tomorrow.`;
+
+/**
+ * Texts off (2026-12-21): what the clinic phone's camera opens as a ready text (SMSTO), for a text that failed because
+ * texts are off. Never for an invite or a reset: their texts carry a secret link.
+ */
+export function clinicPhoneText(m: { kind: string; to: string; body: string; status: string; failureReason?: string }): string | undefined {
+  if (m.status !== "failed" || m.failureReason !== FAILURE.textsOff || m.kind === "portal_invite" || m.kind === "password_reset") return undefined;
+  const n = smsNumber(m.to);
+  return n ? `SMSTO:+${n}:${m.body}` : undefined;
 }
