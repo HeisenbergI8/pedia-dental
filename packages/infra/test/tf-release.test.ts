@@ -13,6 +13,17 @@ describe("release.tf (B13a E4, #34)", () => {
     expect(tf).toMatch(/max_retries\s*=\s*0/);
   });
 
+  it("signs in once with the mariadb driver first, so an emptied sign-in cache can't fail the migration (2026-12-21)", () => {
+    const warm = tf.indexOf("node -e '${local.warm_up_js}'");
+    expect(warm).toBeGreaterThan(-1);
+    expect(warm).toBeLessThan(tf.indexOf("prisma db execute --stdin", warm));
+    const js = tf.match(/warm_up_js\s*=\s*"((?:[^"\\]|\\.)*)"/)![1]!.replace(/\\"/g, '"');
+    expect(js).not.toMatch(/'|\$\{/); // inside sh -c '...' and Terraform
+    expect(js).toContain("socketPath:process.env.DB_SOCKET");
+    expect(js).toContain("user:process.env.DB_USER");
+    expect(js).not.toContain("process.exit"); // never stops the release itself
+  });
+
   it("grants the app user DML only, and DROP only to a demo with the nightly reset", () => {
     expect(tf).toContain('var.demo_daily_reset ? "SELECT, INSERT, UPDATE, DELETE, DROP" : "SELECT, INSERT, UPDATE, DELETE"');
   });
