@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ACCOUNT_TEXT_LIMITS, LINK_MARK, PORTAL_LINK_LIFETIME_MS, accountText, clinicPhoneText, inviteLimitReached, isAccountText, isFreeText, linkPath, uncountedKinds, loginIdOf, maskedNumber, numberChangedText, resetHeld,
+  ACCOUNT_TEXT_LIMITS, CODE_MARK, LINK_MARK, PORTAL_LINK_LIFETIME_MS, accountText, clinicPhoneText, inviteLimitReached, isAccountText, isFreeText, linkPath, uncountedKinds, loginIdOf, maskedNumber, numberChangedText, resetHeld,
 } from "./portal";
 import { FAILURE, smsSegments } from "./sending";
 
@@ -21,14 +21,20 @@ describe("account texts (E4)", () => {
     expect(maskedNumber("0917 123 4567")).toBe("0917 ••• 4567");
     expect(maskedNumber("not a mobile")).toBe("your number");
   });
-  it("keeps the link last, and an invite with a long clinic name to two texts", () => {
+  it("keeps an invite's link last, and one with a long clinic name to two texts", () => {
     const link = `https://app.primolar.ph${linkPath("x".repeat(32))}`;
-    for (const purpose of ["invite", "reset"] as const) {
-      const body = accountText(purpose, { clinicName: "Kiddie Smiles Pediatric Dental Clinic", childName: "Bea" }, link);
-      expect(body.endsWith(`#t=${"x".repeat(32)}`)).toBe(true);
-      expect(smsSegments(body)).toBeLessThanOrEqual(2);
-    }
-    expect(accountText("reset", { clinicName: "Ngiti" })).toContain(LINK_MARK);
+    const body = accountText("invite", { clinicName: "Kiddie Smiles Pediatric Dental Clinic", childName: "Bea" }, link);
+    expect(body.endsWith(`#t=${"x".repeat(32)}`)).toBe(true);
+    expect(smsSegments(body)).toBeLessThanOrEqual(2);
+    expect(accountText("invite", { clinicName: "Ngiti" })).toContain(LINK_MARK);
+  });
+  it("texts a reset as a code, never a link, in the approved words and one part", () => {
+    const body = accountText("reset", { clinicName: "Bulilit Smiles" }, "482913");
+    expect(body).toBe("Password reset from Bulilit Smiles. Your code is 482913. It works for 10 minutes. If you did not ask, ignore this text.");
+    expect(body).not.toMatch(/http|'/);
+    expect(accountText("reset", { clinicName: "Ngiti" })).toContain(`Your code is ${CODE_MARK}.`);
+    const longest = `PRIMOLAR: ${accountText("reset", { clinicName: "C".repeat(45) }, "482913")}`;
+    expect([longest.length, smsSegments(longest)]).toEqual([160, 1]);
   });
   it("lasts 72 hours for an invite and 30 minutes for a reset (decisions 5, 6)", () => {
     expect(PORTAL_LINK_LIFETIME_MS).toEqual({ invite: 259_200_000, reset: 1_800_000 });

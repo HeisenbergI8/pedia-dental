@@ -58,6 +58,14 @@ export type SetPasswordInput = z.infer<typeof SetPasswordInput>;
 export const PasswordResetInput = z.object({ login: LoginId });
 export type PasswordResetInput = z.infer<typeof PasswordResetInput>;
 
+/** POST /auth/password-code: a texted code for the token the set-password page takes. "482 913" pastes fine. */
+export const ResetCodeInput = PasswordResetInput.extend({
+  code: z.string().transform((s) => s.replace(/\D/g, "")).pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit code from the text")),
+});
+export type ResetCodeInput = z.infer<typeof ResetCodeInput>;
+export const ResetCodeResult = z.object({ token: Token });
+export type ResetCodeResult = z.infer<typeof ResetCodeResult>;
+
 /**
  * The mock's stored record per guardian (E7), like StaffCredential: never served. `email` is the sign-in email chosen
  * when the account opened (the guardian's, when no other login has it; a seeded parent's demo address). The mobile
@@ -71,6 +79,8 @@ export const PortalLinkRecord = z.object({
   expiresAt: IsoDateTime,
   usedAt: IsoDateTime.optional(),
   cancelledAt: IsoDateTime.optional(),
+  code: z.string().optional(), // a texted reset's code, until it is exchanged for the token
+  codeTries: z.number().int().optional(), // its wrong tries
 });
 export type PortalLinkRecord = z.infer<typeof PortalLinkRecord>;
 export const PortalAccount = ClinicScoped.extend({
@@ -87,8 +97,8 @@ export const PortalAccount = ClinicScoped.extend({
 });
 export type PortalAccount = z.infer<typeof PortalAccount>;
 
-/** Prototype and demo deployments only (E6): the links the demo would have texted. Never served elsewhere. */
+/** Prototype and demo deployments only (E6): the links and codes the demo would have texted. Never served elsewhere. A row with a `code` has the forgot-password page as its `link`. */
 export const DemoTexts = z.object({
-  texts: z.array(z.object({ name: z.string(), purpose: z.enum(["invite", "reset"]), link: z.string(), expiresAt: IsoDateTime })),
+  texts: z.array(z.object({ name: z.string(), purpose: z.enum(["invite", "reset"]), link: z.string(), code: z.string().optional(), expiresAt: IsoDateTime })),
 });
 export type DemoTexts = z.infer<typeof DemoTexts>;

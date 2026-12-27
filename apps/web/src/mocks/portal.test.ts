@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, FAILURE, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, PortalResetLink, RESET_LIMIT_MESSAGE,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, FAILURE, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, PortalResetLink, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_WRONG, RESET_LIMIT_MESSAGE, ResetCodeResult,
   Session, IDEMPOTENCY_HEADER, TEXTS_OFF_INVITE, inviteLimitMessage, numberChangedText, resetNeedsActive, type RegisterPatientInput,
 } from "@pedia/shared";
 import { DEMO_PASSWORD } from "@pedia/seed";
@@ -48,6 +48,10 @@ const tokenOf = async (name: string) => (await api("/auth/demo-texts", DemoTexts
 const login = (email: string, secret: string) => api("/auth/login", LoginResult, post({ email, password: secret }));
 const accept = (token: string, secret: string) => api("/auth/password-link/accept", Session, post({ token, password: secret }));
 const reset = (value: string) => api("/auth/password-reset", z.object({}), post({ login: value }));
+const codeOf = async (name: string) => (await api("/auth/demo-texts", DemoTexts)).texts.find((t) => t.name === name)!.code!;
+const tryCode = (value: string, code: string) => api("/auth/password-code", ResetCodeResult, post({ login: value, code }));
+/** `n` codes that aren't `right`. */
+const wrongCodes = (right: string, n: number) => Array.from({ length: n }, (_, i) => String((Number(right) + 1 + i) % 1_000_000).padStart(6, "0"));
 const sibling = () => db.patients.find((p) => p.id === "patient_sibling")!;
 
 describe("portal invitations (B11)", () => {
@@ -181,16 +185,19 @@ describe("an invited parent's first sign-in (CHUNKS B11 done-when)", () => {
 });
 
 describe("forgot password (decisions 6, 19)", () => {
-  it("answers 202 for an unknown number and texts a known one; the link resets the password once", async () => {
+  it("answers 202 for an unknown number and texts a known one a code; the code resets the password once", async () => {
     signIn(null);
     const before = db.messages.length;
     await reset("09175550000");
     expect(db.messages.length).toBe(before); // nothing to send, and nothing said
     await reset("0917 000 0011"); // Rosa Ha, active since the invite case
     expect(db.messages.at(-1)).toMatchObject({ kind: "password_reset", to: "09170000011", status: "queued" });
+    expect(db.messages.at(-1)!.body).toContain("Your code is [code].");
     signIn(FRONT_DESK); // audit #23: only staff with portal.manage read the demo's texts
-    const token = await tokenOf("Rosa Ha");
+    const code = await codeOf("Rosa Ha");
     signIn(null);
+    const { token } = await tryCode("0917 000 0011", `${code.slice(0, 3)} ${code.slice(3)}`);
+    await expect(tryCode("09170000011", code)).rejects.toMatchObject({ status: 400, message: RESET_CODE_WRONG }); // spent
     expect((await api("/auth/password-link", PasswordLink, post({ token }))).purpose).toBe("reset");
     await accept(token, pw(4));
     expect("user" in (await login("09170000011", pw(4)))).toBe(true);
@@ -198,8 +205,9 @@ describe("forgot password (decisions 6, 19)", () => {
   it("refuses a reset to the password it replaces, and the link still works (BotF-6e)", async () => {
     await reset("0917 000 0011"); // Rosa Ha, on pw(4) since the case above
     signIn(FRONT_DESK);
-    const token = await tokenOf("Rosa Ha");
+    const code = await codeOf("Rosa Ha");
     signIn(null);
+    const { token } = await tryCode("09170000011", code);
     await expect(accept(token, pw(4))).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Choose a new password, not the one you use now") });
     await accept(token, pw(5));
     expect("user" in (await login("09170000011", pw(5)))).toBe(true);
@@ -268,27 +276,60 @@ describe("account text limits (audit #3, #4, #21, #23)", () => {
     expect(db.messages.at(-1)).toMatchObject({ kind: "password_reset", to: "09170000031" });
   });
 
-  it("texts one reset at a time while its link works (text-abuse limits)", async () => {
+  /** An active parent signed out, `hours` past every earlier request's window; runs `body` on that clock. */
+  async function withParent(name: string, phone: string, hours: number, body: (setNow: (ms: number) => void) => Promise<void>) {
     signIn(FRONT_DESK);
-    const kid = await family("Ny", "09170000041");
-    await invite(kid.id, "g_m_Ny");
-    const invited = await tokenOf("Rosa Ny");
+    const kid = await family(name, phone);
+    await invite(kid.id, `g_m_${name}`);
+    const invited = await tokenOf(`Rosa ${name}`);
     signIn(null);
     await accept(invited, pw(8));
-    const sent = () => db.messages.filter((m) => m.kind === "password_reset" && m.to === "09170000041").length;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const start = Date.now() + 25 * 3_600_000; // past every earlier request's day
+      const start = Date.now() + hours * 3_600_000;
       vi.setSystemTime(start);
-      await reset("09170000041");
-      await reset("0917 000 0041");
-      expect(sent()).toBe(1); // the first link still works: no second text
-      vi.setSystemTime(start + PORTAL_LINK_LIFETIME_MS.reset + 60_000);
-      await reset("09170000041");
-      expect(sent()).toBe(2); // that link lapsed: a new one goes
+      await body((ms) => vi.setSystemTime(start + ms));
     } finally {
       vi.useRealTimers();
     }
+  }
+
+  it("texts one code a minute, the newest one only, and 3 an hour to one parent (text-abuse limits)", async () => {
+    await withParent("Ny", "09170000041", 25, async (setNow) => {
+      const sent = () => db.messages.filter((m) => m.kind === "password_reset" && m.to === "09170000041").length;
+      await reset("09170000041");
+      await reset("0917 000 0041");
+      expect(sent()).toBe(1); // asked again within the minute: no second text
+      const first = await codeOf("Rosa Ny");
+      setNow(RESET_CODE.resendMs + 1000);
+      await reset("09170000041");
+      expect(sent()).toBe(2); // a minute on: a new one goes, and the older one stops
+      await expect(tryCode("09170000041", first)).rejects.toMatchObject({ status: 400 });
+      expect((await tryCode("09170000041", await codeOf("Rosa Ny"))).token).toHaveLength(32);
+      // A number and an email are two sign-in values, but one parent.
+      db.portalAccounts.find((a) => a.guardianId === "g_m_Ny")!.email = "rosa.ny@example.com";
+      for (const [minutes, texts] of [[3, 3], [5, 3]] as const) {
+        setNow(minutes * 60_000);
+        await reset("rosa.ny@example.com");
+        expect(sent()).toBe(texts);
+      }
+    });
+  });
+
+  it("stops a code at the fifth wrong try and after 10 minutes, with one answer, as for an unknown number", async () => {
+    await withParent("Nz", "09170000042", 27, async (setNow) => {
+      const wrong = { status: 400, message: RESET_CODE_WRONG };
+      await expect(tryCode("09175550002", "482913")).rejects.toMatchObject(wrong); // no account
+      await reset("09170000042");
+      const first = await codeOf("Rosa Nz");
+      for (const code of [...wrongCodes(first, 5), first]) await expect(tryCode("09170000042", code)).rejects.toMatchObject(wrong);
+      await reset("09170000042"); // a dead code holds nothing back, even within the minute
+      const second = await codeOf("Rosa Nz");
+      setNow(RESET_CODE.lifetimeMs + 1000);
+      await expect(tryCode("09170000042", second)).rejects.toMatchObject(wrong);
+      for (let i = 0; i < 3; i++) await tryCode("09170000042", second).catch(() => undefined);
+      await expect(tryCode("09170000042", second)).rejects.toMatchObject({ status: 429, message: RESET_CODE_LIMIT }); // the hour's eleventh
+    });
   });
 
   it("lists the demo clinic's texts signed out and to staff with portal.manage, never to other staff or parents", async () => {

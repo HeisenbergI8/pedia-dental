@@ -95,7 +95,7 @@ Open `terraform.tfvars` and fill it in. It is git-ignored, and it holds no secre
 | `project_id` | your project id | |
 | `billing_account_id` | like `0X0X0X-0X0X0X-0X0X0X` | Billing → Account management |
 | `web_origins` | `["https://app.primolar.ph", "https://ops.primolar.ph"]` | Every https origin the web is served from, exact (no path, no trailing slash). The console has its own (section 9) |
-| `web_url` | `https://app.primolar.ph` | Where texted invite and reset links open. Its origin must be in `web_origins` |
+| `web_url` | `https://app.primolar.ph` | Where texted invite links and the desk's QR codes open. Its origin must be in `web_origins` |
 | `alert_email` | `alerts@primolar.ph` | Alerts, the budget, and an email when someone signs in to the console |
 | `github_repo` | `HeisenbergI8/pedia-dental` | Only this repository's `production` environment, on `master`, may deploy |
 | `app_env`, `demo_logins` | `"production"`, `false` | See the go-live checklist before changing |

@@ -81,8 +81,8 @@ describe("B11's portal routes without a database", () => {
   });
 
   it("reaches the link routes signed out and checks their bodies (tokens in bodies, never paths: E1)", async () => {
-    for (const path of ["/api/auth/password-link", "/api/auth/password-link/accept", "/api/auth/password-reset"]) {
-      const res = await http().post(path).send({ token: "short", login: "046 471 2580" });
+    for (const path of ["/api/auth/password-link", "/api/auth/password-link/accept", "/api/auth/password-reset", "/api/auth/password-code"]) {
+      const res = await http().post(path).send({ token: "short", login: "046 471 2580", code: "12345" });
       expect([res.status, path]).toEqual([400, path]);
     }
   });

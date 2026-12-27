@@ -204,7 +204,7 @@ function DemoLogins({ logins, password }: Pick<DemoAccounts, "logins" | "passwor
   );
 }
 
-/** Demo deployments only (B11 E6): the invite and reset links the demo would have texted. */
+/** Demo deployments only (B11 E6): the invite links and reset codes the demo would have texted. */
 function DemoTextsList() {
   const { data } = useDemoTexts(true); // rendered only once the backend is a demo
   if (!data?.texts.length) return null;
@@ -212,16 +212,20 @@ function DemoTextsList() {
     <section aria-labelledby="demo-texts" className="space-y-3">
       <div>
         <h2 id="demo-texts" className="text-lg font-semibold">Demo texts</h2>
-        <p className="text-sm text-ink-muted">The demo sends no SMS. These are the links it would have texted to parents.</p>
+        <p className="text-sm text-ink-muted">The demo sends no SMS. These are the links and codes it would have texted to parents.</p>
       </div>
       <ul className="space-y-2">
         {data.texts.map((t) => (
-          <li key={t.link} className="flex flex-wrap items-center gap-x-3 rounded-xl border border-line bg-surface p-3 text-sm">
+          <li key={t.code ?? t.link} className="flex flex-wrap items-center gap-x-3 rounded-xl border border-line bg-surface p-3 text-sm">
             <span className="font-medium">{t.name}</span>
             <span className="text-ink-muted">{t.purpose === "invite" ? "Portal invite" : "Password reset"}</span>
-            <Link href={t.link} className="ml-auto inline-flex min-h-11 items-center font-semibold text-brand underline-offset-2 hover:underline">
-              Open link
-            </Link>
+            {t.code ? (
+              <span className="ml-auto inline-flex min-h-11 items-center font-semibold tabular-nums">Code {t.code}</span>
+            ) : (
+              <Link href={t.link} className="ml-auto inline-flex min-h-11 items-center font-semibold text-brand underline-offset-2 hover:underline">
+                Open link
+              </Link>
+            )}
           </li>
         ))}
       </ul>

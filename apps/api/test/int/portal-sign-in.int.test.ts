@@ -2,8 +2,9 @@ import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, accountsByLogin, seedPlatform } from "@pedia/seed";
 import { LoginResult, Session } from "@pedia/shared";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hasher } from "../../src/auth/hashing";
+import { SMS_PROVIDER, type SmsProvider } from "../../src/message-queue/sms-provider";
 import { OutboxWorker } from "../../src/outbox/outbox.worker";
 import { PrismaService } from "../../src/prisma/prisma.service";
 import { seedDatabase } from "../../src/seed/seed-database";
@@ -49,7 +50,7 @@ describe("parents sign in with their mobile or their email (B11 decision 4)", ()
     }
   });
 
-  it("keeps no usable link in the database off a demo deployment, and serves no demo texts (E5, E6)", async () => {
+  it("keeps no usable link or code in the database off a demo deployment, and serves no demo texts (E5, E6)", async () => {
     const desk = cookieOf(await login("frontdesk@gmail.com", DEMO_PASSWORD));
     const child = (await http().post("/api/patients").set("Cookie", desk).send({
       firstName: "Nodemo", lastName: "Portal", birthDate: "2019-03-14", sex: "female", address: "",
@@ -62,6 +63,16 @@ describe("parents sign in with their mobile or their email (B11 decision 4)", ()
     const link = await prisma.portalLink.findFirstOrThrow({ where: { guardianId: "g_nodemo" } });
     expect([link.tokenHash?.length, link.demoToken]).toEqual([64, null]);
     expect((await http().get("/api/auth/demo-texts").set("Cookie", desk)).status).toBe(404);
+
+    // A texted reset's code: only the provider's call holds it.
+    const send = vi.spyOn(app.get<SmsProvider>(SMS_PROVIDER), "send");
+    expect((await http().post("/api/auth/password-reset").send({ login: mother.phone! })).status).toBe(202);
+    while ((await app.get(OutboxWorker).drain()) > 0);
+    const code = send.mock.calls.map(([sms]) => sms.body.match(/Your code is (\d{6})\./)?.[1]).find(Boolean)!;
+    const row = await prisma.portalLink.findFirstOrThrow({ where: { guardianId: mother.guardianId, purpose: "reset" } });
+    expect([row.tokenHash?.length, row.demoToken, row.codeTries]).toEqual([64, null, 0]);
+    expect(JSON.stringify(row)).not.toContain(code);
+    expect((await http().post("/api/auth/password-code").send({ login: mother.phone!, code })).status).toBe(200);
   });
 
   it("lets a parent change their own password (decision 7), which signs the old sessions out", async () => {

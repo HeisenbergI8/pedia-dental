@@ -29,7 +29,7 @@ export function AuthCard({ title, children }: { title: string; children: React.R
 const linkClass = "font-semibold text-brand underline-offset-2 hover:underline";
 
 /**
- * The page a texted invite or reset link opens (B11 decisions 5, 6, 22). The token is in the address's fragment, which
+ * The page a texted invite, a desk QR or a right reset code opens (B11 decisions 5, 6, 22). The token is in the address's fragment, which
  * no server log sees; it is read once, then dropped from the address bar and history.
  */
 export function SetPasswordScreen() {
@@ -61,7 +61,7 @@ export function SetPasswordScreen() {
       <AuthCard title={incomplete ? "This link isn't complete" : "This link has expired or was already used"}>
         <p className="text-sm text-ink-muted">
           {incomplete ? "Open it again from the text." : "Links work once, for a limited time."} Forgot your password?{" "}
-          <Link href="/forgot-password" className={linkClass}>Get a new reset link</Link>. Never signed in? Ask your clinic for a new invite.
+          <Link href="/forgot-password" className={linkClass}>Get a reset code</Link>. Never signed in? Ask your clinic for a new invite.
         </p>
         <Link href="/login" className={linkClass}>Go to sign in</Link>
       </AuthCard>

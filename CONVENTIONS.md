@@ -40,7 +40,7 @@ TanStack Query · React Hook Form + Zod 4 · Zustand (UI state, plus the demo se
 | Billing against the API | Fresh database with B8's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-billing.spec.ts --project=desktop` (about 8 sign-ins a run; re-runnable on one database). Start-up commands: the spec's header, or the B8 plan, Step 10.2 |
 | Messages against the API | Fresh database with B9's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-messages.spec.ts --project=desktop` (7 sign-ins a run; re-runnable on one database; texts outside 8 AM–8 PM Manila stay Queued). Start-up commands: the spec's header, or the B9 plan, Step 9.3. Running it with the B7 and B8 specs in one go can trip the sign-in limit: clear `RateLimitCounter` between them |
 | Operator console, sign-ups and receipts against the API | Fresh database with B12's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-operator.spec.ts --project=desktop` (one sign-up a run, so it re-runs on one database; clear `RateLimitCounter` between specs). The API needs `DEMO_LOGINS=true`, `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
-| Parent portal accounts against the API | Fresh database: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-portal.spec.ts --project=desktop` (6 sign-ins and 2 link sign-ins a run; re-runnable on one database). The API needs `DEMO_LOGINS=true` (the texted links come from `/auth/demo-texts`) and `WEB_URL`: the spec's header |
+| Parent portal accounts against the API | Fresh database: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-portal.spec.ts --project=desktop` (6 sign-ins and 2 link sign-ins a run; re-runnable on one database). The API needs `DEMO_LOGINS=true` (the texted invite links and reset codes come from `/auth/demo-texts`) and `WEB_URL`: the spec's header |
 | Photos and documents against the API | Fresh database with B10's rows and files: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-photos-documents.spec.ts --project=desktop` (6 sign-ins a run; re-runnable on one database). Start-up commands, with `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
 | Reset demo data | account menu → Reset demo data (keeps you signed in). `localStorage.clear()` then reload also works, but signs you out |
 
@@ -178,8 +178,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   never sent later (the mock checks when it queues, the API when it sends). Text-abuse limits (2026-11-27): from
   `INVITES_COUNT_FROM` (December 2026) an invite counts and is refused like a template text (staff send it; refused at
   once, 409, when the month can't carry it, waiting invites included), while password resets and number-change warnings
-  (`FREE_TEXT_KINDS`) always go and never count. A reset is texted only when the guardian has no live reset link whose
-  text is waiting or sent, at most 3 requests an hour per sign-in value. Across every clinic, a Manila day's billed parts
+  (`FREE_TEXT_KINDS`) always go and never count. A texted reset carries a 6-digit code, never a link
+  (Smart drops links; 2026-12-28): `RESET_CODE` (10 minutes, dead at the 5th wrong try, a new one after a minute, which
+  replaces it), at most 3 an hour per sign-in value and per parent. The parent types it on the forgot-password page;
+  `POST /auth/password-code` swaps it for the token `/set-password` takes, with one answer (`RESET_CODE_WRONG`) for
+  wrong, expired, dead and unknown. The desk's reset QR is still a 30-minute link. Across every clinic, a Manila day's billed parts
   stop at `dailyTextCap` (the clinics' months / 30 × 3, at least 500, at most `SMS_DAILY_PARTS_MAX`): past it a
   non-free text waits for the next 8 AM (one that would arrive after its appointment fails instead) and the
   `TextsHeldDailyCap` alarm emails.
@@ -225,9 +228,9 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - Parents sign in only once invited (B11): `Db.portalAccounts` holds each guardian's portal access (`invited`, `active`,
   `off`; none = not invited) and `allAccounts` lists a parent only while `active`. One mobile number (or email) is one
   sign-in per clinic; the mobile is read from the guardian, so it follows a number change. The sign-in box takes a
-  mobile or an email (`LoginId`, still the `email` field on the wire). Invites and reset links are account texts
+  mobile or an email (`LoginId`, still the `email` field on the wire). Invites and resets are account texts
   (`portal_invite`, `password_reset`: `LoggedMessageKind`, never a template): sent at any hour, whatever the reminders
-  choice, the link logged as `[link]`, and ignored by "no contact". Staff manage it with `portal.manage` (front desk,
+  choice, the link logged as `[link]` and the code as `[code]`, and ignored by "no contact". Staff manage it with `portal.manage` (front desk,
   the Owner, admins).
 
 ---
@@ -357,7 +360,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 ## Reporting rules
 
 - **A deferral is not a gap.** Deliberately deferred for the prototype: real authentication in the MSW demo (the demo
-  login is a demo control: anyone can sign in as any account with the shown password; the token is the account id; staff PINs, Owner-added passwords and parents' own passwords are stored as typed, and the demo keeps invite and reset link tokens as typed and lists them on the sign-in page ("Demo texts"); a number change can't sign a demo parent out (B11) and PINs are listed in the Switch user dialog's "Demo PINs" hint; the operator's demo sign-in, operator@primolar.demo with the demo password), real SMS sending (the API has it since B9, but logs instead of sending until `SEMAPHORE_API_KEY` is set), email sending (staff and parent invites; parents are invited by SMS since B11), real file storage in the demo (MSW keeps files in the browser; the API stores files in S3 or on its disk since B10, and sanitises uploaded SVG logos since B3), BIR
+  login is a demo control: anyone can sign in as any account with the shown password; the token is the account id; staff PINs, Owner-added passwords and parents' own passwords are stored as typed, and the demo keeps invite links and reset codes as typed and lists them on the sign-in page ("Demo texts"); a number change can't sign a demo parent out (B11) and PINs are listed in the Switch user dialog's "Demo PINs" hint; the operator's demo sign-in, operator@primolar.demo with the demo password), real SMS sending (the API has it since B9, but logs instead of sending until `SEMAPHORE_API_KEY` is set), email sending (staff and parent invites; parents are invited by SMS since B11), real file storage in the demo (MSW keeps files in the browser; the API stores files in S3 or on its disk since B10, and sanitises uploaded SVG logos since B3), BIR
   official receipts, and every screen that currently renders `ComingSoon`. Their absence is intentional.
 - **A claim that ages carries the date it was measured.** Any count or "every / all / none" statement
   written into something durable says when it was measured.

@@ -6,7 +6,7 @@ import { USERS, signIn } from "./support/users";
  *   CREATE DATABASE pedia_dental_e2e_b11; then in apps/api: DATABASE_URL=… pnpm db:deploy && DEMO_LOGINS=true pnpm db:seed
  *   DATABASE_URL=… PORT=4150 DEMO_LOGINS=true COOKIE_SECURE=false WEB_URL=http://localhost:3190 pnpm dev:api
  *   NEXT_DIST_DIR=.next-hybrid NEXT_PUBLIC_API_MOCKING=disabled API_PROXY_TARGET=http://localhost:4150 pnpm exec next dev --port 3190
- * The API's worker sends the texts (log driver); DEMO_LOGINS lets /auth/demo-texts show their links. Re-runnable on one
+ * The API's worker sends the texts (log driver); DEMO_LOGINS lets /auth/demo-texts show their links and codes. Re-runnable on one
  * database: each run registers its own child on its own number. 6 sign-ins and 2 link sign-ins a run.
  */
 test.skip(!process.env.E2E_API, "Needs apps/api and a web server on it: E2E_API=1 E2E_BASE_URL=…");
@@ -36,17 +36,18 @@ async function signInAs(page: Page, email: string) {
   await signIn(page, email);
   await expect(page.getByRole("button", { name: /Account menu/ }).first()).toBeVisible({ timeout: 45_000 });
 }
-/** The newest link the demo "texted" this run's mother, once the API's worker has sent it. */
-async function textedLink(page: Page, purpose: "invite" | "reset", after = new Set<string>()) {
-  let link = "";
+/** The newest invite link or reset code the demo "texted" this run's mother, once the API's worker has sent it. */
+async function texted(page: Page, purpose: "invite" | "reset") {
+  let secret = "";
   await expect
     .poll(async () => {
-      const { texts } = (await (await page.request.get("/api/auth/demo-texts")).json()) as { texts: { name: string; purpose: string; link: string }[] };
-      link = texts.find((t) => t.name === MOTHER && t.purpose === purpose && !after.has(t.link))?.link ?? "";
-      return link;
+      const { texts } = (await (await page.request.get("/api/auth/demo-texts")).json()) as { texts: { name: string; purpose: string; link: string; code?: string }[] };
+      const mine = texts.find((t) => t.name === MOTHER && t.purpose === purpose);
+      secret = mine?.code ?? mine?.link ?? "";
+      return secret;
     }, { timeout: 30_000 })
     .not.toBe("");
-  return link;
+  return secret;
 }
 /** The parent's own browser: a second context, with the project's address and clock zone. */
 const parentPage = async (browser: Browser) =>
@@ -76,7 +77,7 @@ test("front desk invites a guardian from the child's Overview, and the status sh
 
 test("the invited parent opens the texted link, sets a password, reads the notice and sees only their child (CHUNKS B11 done-when)", async ({ page, browser }) => {
   await signInAs(page, USERS.frontdesk);
-  const link = await textedLink(page, "invite");
+  const link = await texted(page, "invite");
   const parent = await parentPage(browser);
   await viaApi(parent, /^\/api\/auth\/password-link$/, "POST", 200, () => parent.goto(link));
   await expect(parent.getByRole("heading", { name: "Welcome, Rosa" })).toBeVisible();
@@ -97,7 +98,7 @@ test("the invited parent opens the texted link, sets a password, reads the notic
   await parent.context().close();
 });
 
-test("the parent signs in with their mobile number, forgets the password and resets it by text (decisions 4, 6)", async ({ page, browser }) => {
+test("the parent signs in with their mobile number, forgets the password and resets it with a texted code (decisions 4, 6)", async ({ page, browser }) => {
   const parent = await parentPage(browser);
   await parent.goto("/login");
   const form = parent.getByRole("region", { name: "Sign in" });
@@ -109,12 +110,22 @@ test("the parent signs in with their mobile number, forgets the password and res
 
   await parent.goto("/forgot-password");
   await parent.getByLabel("Mobile number or email").fill(MOBILE);
-  await viaApi(parent, /^\/api\/auth\/password-reset$/, "POST", 202, () => parent.getByRole("button", { name: "Text me a link" }).click());
-  await expect(parent.getByText("If that number has a portal account, we've texted a link. It works for 30 minutes.")).toBeVisible();
+  await viaApi(parent, /^\/api\/auth\/password-reset$/, "POST", 202, () => parent.getByRole("button", { name: "Text me a code" }).click());
+  await expect(parent.getByRole("heading", { name: "Enter your code" })).toBeVisible();
+  await expect(parent.getByText(`If ${MOBILE} has a portal account, we've texted it a 6-digit code. It works for 10 minutes.`)).toBeVisible();
 
   await signInAs(page, USERS.frontdesk);
-  await parent.goto(await textedLink(page, "reset"));
+  const code = await texted(page, "reset");
+  expect(code).toMatch(/^\d{6}$/);
+  const field = parent.getByLabel("6-digit code");
+  const next = parent.getByRole("button", { name: "Continue" });
+  await field.fill(String((Number(code) + 1) % 1_000_000).padStart(6, "0"));
+  await viaApi(parent, /^\/api\/auth\/password-code$/, "POST", 400, () => next.click());
+  await expect(parent.getByText("That code isn't right, or it has expired.")).toBeVisible();
+  await field.fill(`${code.slice(0, 3)} ${code.slice(3)}`);
+  await viaApi(parent, /^\/api\/auth\/password-code$/, "POST", 200, () => next.click());
   await expect(parent.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+  await expect.poll(() => new URL(parent.url()).pathname + new URL(parent.url()).hash).toBe("/set-password"); // no token left in the address bar
   await parent.getByLabel("New password").fill(SECOND);
   await viaApi(parent, /^\/api\/auth\/password-link\/accept$/, "POST", 200, () => parent.getByRole("button", { name: "Save and sign in" }).click());
   await expect(parent.getByRole("heading", { name: "Hello, Rosa" })).toBeVisible({ timeout: 30_000 });

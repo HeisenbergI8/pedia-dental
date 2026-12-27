@@ -70,10 +70,10 @@ const Env = z.object({
   // Text-abuse limits: the most billed parts every clinic together may send in a Manila day. Unset = the automatic cap
   // alone (dailyTextCap: the clinics' months over 30 days, times 3, at least 500); set, the smaller of the two.
   SMS_DAILY_PARTS_MAX: z.coerce.number().int().min(1).optional(),
-  // B11: the web app's address, which texted invite and reset links open. Set it in production (the default is dev's).
+  // B11: the web app's address, which texted invite links and the desk's QR codes open. Set it in production (the default is dev's).
   WEB_URL: z.url().default("http://localhost:3000"),
   // #2: the origin lock. Every request but the health probes must carry it in X-Primolar-Origin (origin-check.ts),
-  // which only the web's /api proxy sends. Required outside APP_ENV=local (from Secret Manager, primolar-origin-secret).
+  // which only the web's /api proxy sends. It also keys texted reset codes (portal/reset-code.ts). Required outside APP_ENV=local (from Secret Manager, primolar-origin-secret).
   ORIGIN_SECRET: z.string().min(32, "ORIGIN_SECRET must be at least 32 characters").optional(),
 }).superRefine((env, ctx) => {
   // #2: a hosted API answers only its own web's proxy.
@@ -136,6 +136,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   return parsed.data;
 }
 
+/** loadScriptEnv's stand-in: it keeps the origin lock's rule satisfied and must never key a reset code (codeKey). */
+export const SCRIPT_ORIGIN_SECRET = "script-task-no-http-listener-placeholder";
+
 /**
  * For one-off scripts run as a task (operator-totp, the backfills, clinic-data): they serve no web traffic, so the
  * web-facing settings (the origin lock, CORS, the web's address) get inert placeholders when absent, and no jobs run.
@@ -146,7 +149,7 @@ export function loadScriptEnv(source: NodeJS.ProcessEnv = process.env, { storage
   const inert = "https://script.invalid";
   return loadEnv({
     ...source,
-    ORIGIN_SECRET: source.ORIGIN_SECRET ?? "script-task-no-http-listener-placeholder",
+    ORIGIN_SECRET: source.ORIGIN_SECRET ?? SCRIPT_ORIGIN_SECRET,
     CORS_ORIGIN: source.CORS_ORIGIN ?? inert,
     WEB_URL: source.WEB_URL ?? inert,
     BACKGROUND_WORK: "false",
