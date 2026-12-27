@@ -97,7 +97,7 @@ describe("which routes the API serves", () => {
     const b11 = [
       ["GET", "/patients/p1/portal-access"], ["POST", "/patients/p1/guardians/g1/portal-invite"], ["POST", "/patients/p1/guardians/g1/portal-off"],
       ["POST", "/patients/p1/guardians/g1/portal-reset"], // texts off (2026-12-21): the desk's reset QR
-      ["POST", "/auth/password-link"], ["POST", "/auth/password-link/accept"], ["POST", "/auth/password-reset"], ["GET", "/auth/demo-texts"],
+      ["POST", "/auth/password-link"], ["POST", "/auth/password-link/accept"], ["POST", "/auth/password-reset"], ["POST", "/auth/password-code"], ["GET", "/auth/demo-texts"],
     ] as const;
     for (const [method, path] of b11) expect(api(method, path), `${method} ${path}`).toBe(true);
     expect(API_ROUTES).toHaveLength(14 + b3.length + b4.length + b5.length + b6.length + b7.length + b8.length + b9.length + b10.length + b11.length + B12_ROUTES + B13C2A_ROUTES + B13C2B_ROUTES + TIERS_ROUTES + PROMO_ROUTES + TRIAL_ROUTES);

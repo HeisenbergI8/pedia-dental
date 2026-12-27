@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_TEXTS_PER_HOUR, SetPasswordInput,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, FORGOT_PASSWORD_PATH, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_TRIES_PER_HOUR,
+  RESET_CODE_WRONG, RESET_TEXTS_PER_HOUR, ResetCodeInput, SetPasswordInput,
   FAILURE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber,
   smsSegments, textAllowance, uncountedKinds,
   type Guardian, type PortalAccess, type PortalAccount, type PortalLinkRecord, type Session,
@@ -22,6 +23,8 @@ const stamp = () => new Date().toISOString();
 /** 24 random bytes, base64url: the 32 characters PasswordLinkInput takes. */
 export const newToken = () =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_");
+/** A texted reset's 6-digit code. */
+const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, "0");
 
 const guardianOf = (guardianId: string): Guardian | undefined => db.patients.flatMap((p) => p.guardians).find((g) => g.id === guardianId);
 const liveLink = (l: PortalLinkRecord) => !l.usedAt && !l.cancelledAt && Date.parse(l.expiresAt) > Date.now();
@@ -78,12 +81,12 @@ export function portalNumberMoved(guardianId: string, patientId: string): void {
   }
 }
 
-/** Audit #3, #4: this account's links of `purpose` (one guardian's, if given) made in the last day. */
-const linksSince = (purpose: PortalLinkRecord["purpose"], guardianId?: string) =>
+/** Audit #3, #4: this account's links of `purpose` (one guardian's, if given) made in the last day, or the last `windowMs`. */
+const linksSince = (purpose: PortalLinkRecord["purpose"], guardianId?: string, windowMs: number = ACCOUNT_TEXT_LIMITS.windowMs) =>
   db.portalAccounts
     .filter((a) => !guardianId || a.guardianId === guardianId)
     .flatMap((a) => a.links)
-    .filter((l) => l.purpose === purpose && Date.parse(l.createdAt) > Date.now() - ACCOUNT_TEXT_LIMITS.windowMs).length;
+    .filter((l) => l.purpose === purpose && Date.parse(l.createdAt) > Date.now() - windowMs).length;
 
 function portalAccessOf(g: Guardian): PortalAccess {
   const a = portalAccountOf(db, g.id);
@@ -99,11 +102,15 @@ function portalAccessOf(g: Guardian): PortalAccess {
   };
 }
 
-/** A new link of this purpose; the older live ones are cancelled (decision 5: a resend cancels the older link). */
-function newLink(a: PortalAccount, purpose: PortalLinkRecord["purpose"]): PortalLinkRecord {
+/** A new link of this purpose; the older live ones are cancelled (decision 5: a resend cancels the older link). `byCode`: a texted reset, which carries a 6-digit code. */
+function newLink(a: PortalAccount, purpose: PortalLinkRecord["purpose"], byCode = false): PortalLinkRecord {
   const at = new Date();
   for (const l of a.links) if (l.purpose === purpose && liveLink(l)) l.cancelledAt = at.toISOString();
-  const link = { token: newToken(), purpose, createdAt: at.toISOString(), expiresAt: new Date(at.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]).toISOString() };
+  const link: PortalLinkRecord = {
+    token: newToken(), purpose, createdAt: at.toISOString(),
+    expiresAt: new Date(at.getTime() + (byCode ? RESET_CODE.lifetimeMs : PORTAL_LINK_LIFETIME_MS[purpose])).toISOString(),
+    ...(byCode && { code: newCode(), codeTries: 0 }),
+  };
   a.links.push(link);
   return link;
 }
@@ -113,7 +120,7 @@ const withdrawTexts = (g: Guardian) => {
   for (const m of db.messages) if (isAccountText(m.kind) && m.to === g.phone && m.status === "queued") m.status = "cancelled";
 };
 
-/** E4: the log's row for an account text: this guardian's own number, now, whatever the consents, the link as [link]. */
+/** E4: the log's row for an account text: this guardian's own number, now, whatever the consents, the link as [link], the code as [code]. */
 function logAccountText(kind: "portal_invite" | "password_reset", g: Guardian, patientId: string, childName?: string) {
   const at = stamp();
   const body = accountText(kind === "portal_invite" ? "invite" : "reset", { clinicName: currentAccount().name, childName });
@@ -138,18 +145,27 @@ function linkOf(token: string) {
     }
   }
 }
-/** Usable: live, and the account in the state the purpose needs (an invite: invited; a reset: active). */
+/** Usable: live, not a code still to be exchanged, and the account in the state the purpose needs (an invite: invited; a reset: active). */
 function usableLink(token: string) {
   const hit = linkOf(token);
   const guardian = hit && guardianOf(hit.account.guardianId);
   const wanted = hit?.link.purpose === "invite" ? "invited" : "active";
-  return hit && guardian && liveLink(hit.link) && hit.account.state === wanted ? { ...hit, guardian } : undefined;
+  return hit && guardian && !hit.link.code && liveLink(hit.link) && hit.account.state === wanted ? { ...hit, guardian } : undefined;
 }
 const GONE = () => new HttpResponse("This link has expired or was already used.", { status: 410 });
 const SAME_PASSWORD = "Choose a new password, not the one you use now";
 
 /** Decision 19: reset texts per sign-in value in the last hour, counted whether or not an account exists. In memory. */
 const resetTexts = new Map<string, number[]>();
+/** Code tries in the last hour, per sign-in value and for this browser (the API's address). In memory. */
+const codeTries = new Map<string, number[]>();
+const ADDRESS = "address"; // no sign-in value reads so (LoginId)
+/** Counts one hit on `key`; false once the last hour holds more than `limit`. */
+function hit(counts: Map<string, number[]>, key: string, limit: number): boolean {
+  const recent = [...(counts.get(key) ?? []).filter((t) => t > Date.now() - 3_600_000), Date.now()];
+  counts.set(key, recent);
+  return recent.length <= limit;
+}
 
 /** API contract for apps/api's PortalAccessController and PasswordLinksController (B11). */
 export const portalHandlers = [
@@ -276,9 +292,7 @@ export const portalHandlers = [
     const parsed = PasswordResetInput.safeParse(await request.json());
     if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
     const { login } = parsed.data;
-    const recent = (resetTexts.get(login) ?? []).filter((t) => t > Date.now() - 3_600_000);
-    if (recent.length >= RESET_TEXTS_PER_HOUR) return new HttpResponse("Too many reset texts for this number. Try again later.", { status: 429 });
-    resetTexts.set(login, [...recent, Date.now()]);
+    if (!hit(resetTexts, login, RESET_TEXTS_PER_HOUR)) return new HttpResponse("Too many reset texts for this number. Try again later.", { status: 429 });
     // Texts off (2026-12-21), as the API: nothing is texted, same answer. The forgot page points to the desk's QR code.
     if (!textsOn()) return HttpResponse.json({}, { status: 202 });
     for (const m of accountsByLogin(platform, login)) {
@@ -289,10 +303,11 @@ export const portalHandlers = [
       if (!smsNumber(g.phone)) continue;
       // Audit #3, #21: past the clinic's daily ceiling, or a day after a number change, nothing is sent (still 202).
       if (resetHeld(linksSince("reset"), a.numberChangedAt ? new Date(a.numberChangedAt) : undefined, new Date())) continue;
-      // Text-abuse limits: one live reset link at a time; while it works, asking again texts nothing.
-      if (a.links.some((l) => l.purpose === "reset" && liveLink(l))) continue;
+      // As the API: at most 3 resets an hour per parent, and asking again within a minute of a live one texts nothing.
+      if (linksSince("reset", a.guardianId, 3_600_000) >= RESET_TEXTS_PER_HOUR) continue;
+      if (a.links.some((l) => l.purpose === "reset" && liveLink(l) && Date.parse(l.createdAt) > Date.now() - RESET_CODE.resendMs)) continue;
       withdrawTexts(g); // only the newest reset text matters
-      newLink(a, "reset");
+      newLink(a, "reset", true);
       logAccountText("password_reset", g, db.patients.find((p) => p.guardians.some((x) => x.id === g.id))!.id);
       recordAudit(m.account, "create", "Password reset (requested)");
     }
@@ -300,7 +315,34 @@ export const portalHandlers = [
     return HttpResponse.json({}, { status: 202 });
   }),
 
-  // Prototype and demo deployments only (E6): the live links the demo would have texted, newest first, at most 5.
+  // A texted code for the token the set-password page takes: one answer for wrong, expired, dead and unknown. The
+  // address is counted first, so a blocked one can't use up a parent's tries.
+  http.post(url("/auth/password-code"), async ({ request }) => {
+    const parsed = ResetCodeInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const { login, code } = parsed.data;
+    if (!hit(codeTries, ADDRESS, RESET_CODE_TRIES_PER_HOUR.address) || !hit(codeTries, login, RESET_CODE_TRIES_PER_HOUR.login)) {
+      return new HttpResponse(RESET_CODE_LIMIT, { status: 429 });
+    }
+    for (const m of accountsByLogin(platform, login)) {
+      if (!m.account.guardianId) continue;
+      selectTenant(m.clinicId);
+      const link = portalAccountOf(db, m.account.guardianId)!.links.findLast((l) => l.code && liveLink(l));
+      if (!link) continue;
+      if (link.code === code) {
+        // Now an ordinary reset link, so the code works once.
+        Object.assign(link, { code: undefined, codeTries: undefined, expiresAt: new Date(Date.now() + PORTAL_LINK_LIFETIME_MS.reset).toISOString() });
+        persist();
+        return HttpResponse.json({ token: link.token });
+      }
+      link.codeTries = (link.codeTries ?? 0) + 1;
+      if (link.codeTries >= RESET_CODE.tries) link.cancelledAt = stamp();
+      persist();
+    }
+    return new HttpResponse(RESET_CODE_WRONG, { status: 400 });
+  }),
+
+  // Prototype and demo deployments only (E6): the live links and codes the demo would have texted, newest first, at most 5.
   // Audit #23: only to signed-in staff with portal.manage, and only for a seeded demo clinic (every MSW clinic is one).
   http.get(url("/auth/demo-texts"), ({ request }) => {
     const session = sessionOf(request);
@@ -313,7 +355,7 @@ export const portalHandlers = [
       .flatMap((a) => a.links.filter(liveLink).map((l) => ({ a, l })))
       .sort((x, y) => y.l.createdAt.localeCompare(x.l.createdAt))
       .slice(0, 5)
-      .map(({ a, l }) => ({ name: guardianOf(a.guardianId)?.fullName ?? "A parent", purpose: l.purpose, link: linkPath(l.token), expiresAt: l.expiresAt }));
+      .map(({ a, l }) => ({ name: guardianOf(a.guardianId)?.fullName ?? "A parent", purpose: l.purpose, ...(l.code ? { link: FORGOT_PASSWORD_PATH, code: l.code } : { link: linkPath(l.token) }), expiresAt: l.expiresAt }));
     return HttpResponse.json(DemoTexts.parse({ texts }));
   }),
 ];

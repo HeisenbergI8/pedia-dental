@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, seedPlatform } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, DemoTexts, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PatientPage, PortalAccess, PortalInvite, Session, inviteLimitMessage, numberChangedText, type RegisterPatientInput,
+  ACCOUNT_TEXT_LIMITS, DemoTexts, FORGOT_PASSWORD_PATH, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PatientPage, PortalAccess, PortalInvite, PortalResetLink, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_TRIES_PER_HOUR,
+  RESET_CODE_WRONG, ResetCodeResult, Session, inviteLimitMessage, numberChangedText, type RegisterPatientInput,
 } from "@pedia/shared";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,11 +61,18 @@ const drain = async () => {
 const lastToken = (number?: string) => calls.filter((c) => !number || c.number === number).at(-1)!.body.split("#t=")[1]!;
 const check = (token: string) => http().post("/api/auth/password-link").send({ token });
 const accept = (token: string, password: string) => http().post("/api/auth/password-link/accept").send({ token, password });
+const reset = (value: string) => http().post("/api/auth/password-reset").send({ login: value });
+/** The 6-digit code this number was texted last, from the provider's call. */
+const lastCode = (number: string) => calls.filter((c) => c.number === number).at(-1)!.body.match(/Your code is (\d{6})\./)![1]!;
+const tryCode = (value: string, code: string) => http().post("/api/auth/password-code").send({ login: value, code });
+const tokenFromCode = async (value: string, code: string) => ResetCodeResult.parse((await tryCode(value, code)).body).token;
+/** `n` codes that aren't `right`. */
+const wrongCodes = (right: string, n: number) => Array.from({ length: n }, (_, i) => String((Number(right) + 1 + i) % 1_000_000).padStart(6, "0"));
 const login = (email: string, password: string) => http().post("/api/auth/login").send({ email, password });
 
 let desk = "";
 /** A new child with two guardians: a mother on `phone` and a father on a landline. */
-async function family(name: string, phone: string, reminders = true, email?: string) {
+async function family(name: string, phone: string, reminders = true, email?: string, cookie = desk) {
   const input: RegisterPatientInput = {
     firstName: name, lastName: "Portal", birthDate: "2019-03-14", sex: "female", address: "",
     guardians: [
@@ -74,13 +83,21 @@ async function family(name: string, phone: string, reminders = true, email?: str
     dentalHistory: { previousClinic: "", notes: "" },
     privacyConsent: { guardianId: `g_m_${name}`, photos: true, reminders, confirmed: true },
   };
-  const res = await http().post("/api/patients").set("Cookie", desk).send(input);
+  const res = await http().post("/api/patients").set("Cookie", cookie).send(input);
   expect(res.status).toBe(201);
   return Patient.parse(res.body);
 }
 const access = async (id: string) => PortalAccess.array().parse((await http().get(`/api/patients/${id}/portal-access`).set("Cookie", desk)).body);
 const invite = (id: string, g: string, cookie = desk) => http().post(`/api/patients/${id}/guardians/${g}/portal-invite`).set("Cookie", cookie);
 const turnOff = (id: string, g: string) => http().post(`/api/patients/${id}/guardians/${g}/portal-off`).set("Cookie", desk);
+/** A family whose mother has accepted her invite: an active portal login on `phone`. */
+async function activeFamily(name: string, phone: string, cookie = desk) {
+  const kid = await family(name, phone, true, undefined, cookie);
+  await invite(kid.id, `g_m_${name}`, cookie);
+  await drain();
+  expect((await accept(lastToken(`63${phone.slice(1)}`), pw(30))).status).toBe(200); // this family's text, not a straggler's
+  return kid;
+}
 
 describe("portal invitations on MySQL (B11)", () => {
   beforeAll(async () => {
@@ -240,15 +257,15 @@ describe("portal invitations on MySQL (B11)", () => {
     await invite(kid.id, "g_m_Ku");
     await drain();
     const parent = cookieOf(await accept(lastToken("639170000011"), pw(10)));
-    // A reset link texted before a number change stops too.
+    // A reset code texted before a number change stops too.
     expect((await http().post("/api/auth/password-reset").send({ login: "09170000011" })).status).toBe(202);
     await drain();
-    const reset = lastToken("639170000011");
+    const code = lastCode("639170000011");
     expect((await quick("09170000012")).status).toBe(200);
-    expect([(await check(reset)).status, (await http().get("/api/auth/me").set("Cookie", parent)).status]).toEqual([410, 401]);
+    expect([(await tryCode("09170000012", code)).status, (await http().get("/api/auth/me").set("Cookie", parent)).status]).toEqual([400, 401]);
   });
 
-  it("lets an invite lapse after 72 hours and a reset after 30 minutes (decisions 5, 6)", async () => {
+  it("lets an invite lapse after 72 hours, a texted code after 10 minutes and a desk QR reset after 30 (decisions 5, 6)", async () => {
     const kid = await family("La", "09170000013");
     await invite(kid.id, "g_m_La");
     await drain();
@@ -262,9 +279,15 @@ describe("portal invitations on MySQL (B11)", () => {
     await accept(lastToken("639170000013"), pw(11));
     expect((await http().post("/api/auth/password-reset").send({ login: "09170000013" })).status).toBe(202);
     await drain();
-    const reset = lastToken("639170000013");
-    clock.set(new Date(clock.now().getTime() + 30 * 60_000 + 1000));
-    expect((await check(reset)).status).toBe(410);
+    const code = lastCode("639170000013");
+    clock.set(new Date(clock.now().getTime() + 10 * 60_000 + 1000));
+    expect((await tryCode("09170000013", code)).status).toBe(400);
+    const qr = await http().post(`/api/patients/${kid.id}/guardians/g_m_La/portal-reset`).set("Cookie", desk);
+    const shown = PortalResetLink.parse(qr.body).link.split("#t=")[1]!;
+    clock.set(new Date(clock.now().getTime() + 29 * 60_000));
+    expect((await check(shown)).status).toBe(200);
+    clock.set(new Date(clock.now().getTime() + 60_000 + 1000));
+    expect((await check(shown)).status).toBe(410);
     clock.set(NIGHT);
     desk = await signIn("frontdesk@gmail.com");
   });
@@ -300,8 +323,6 @@ describe("portal invitations on MySQL (B11)", () => {
 });
 
 describe("forgot password on MySQL (decisions 6, 19)", () => {
-  const reset = (value: string) => http().post("/api/auth/password-reset").send({ login: value });
-
   it("answers 202 whether or not the number has an account, and texts only a parent's", async () => {
     const before = await inClinic("clinic_demo", () => prisma.message.count());
     expect((await reset("09995550000")).status).toBe(202);
@@ -313,8 +334,8 @@ describe("forgot password on MySQL (decisions 6, 19)", () => {
     const old = cookieOf(await accept(lastToken("639170000009"), pw(6)));
     expect((await reset("0917 000 0009")).status).toBe(202);
     await drain();
-    expect(calls.at(-1)!.body).toMatch(/^Password reset from .*\. Set a new parent portal password within 30 minutes\. .* https:\/\/web\.example\.test\/set-password#t=/);
-    const token = lastToken("639170000009");
+    expect(calls.at(-1)!.body).toMatch(/^Password reset from .*\. Your code is \d{6}\. It works for 10 minutes\. If you did not ask, ignore this text\.$/);
+    const token = await tokenFromCode("0917 000 0009", lastCode("639170000009"));
     expect(PasswordLink.parse((await check(token)).body).purpose).toBe("reset");
     expect((await accept(token, pw(7))).status).toBe(200);
     expect((await http().get("/api/auth/me").set("Cookie", old)).status).toBe(401); // every device on the old password
@@ -324,7 +345,7 @@ describe("forgot password on MySQL (decisions 6, 19)", () => {
   it("refuses a reset to the password it replaces, and the link still works (BotF-6e)", async () => {
     expect((await reset("0917 000 0009")).status).toBe(202); // Rosa Jo, on pw(7) since the case above
     await drain();
-    const token = lastToken("639170000009");
+    const token = await tokenFromCode("09170000009", lastCode("639170000009"));
     const same = await accept(token, pw(7));
     expect([same.status, same.text]).toEqual([400, expect.stringContaining("Choose a new password, not the one you use now")]);
     expect((await accept(token, pw(8))).status).toBe(200);
@@ -344,21 +365,12 @@ describe("forgot password on MySQL (decisions 6, 19)", () => {
 });
 
 describe("account text limits (audit #3, #4, #21, #23)", () => {
-  const reset = (value: string) => http().post("/api/auth/password-reset").send({ login: value });
   /** `n` links of `purpose` made now for the demo clinic, so a daily cap is reached without texting them. */
   const fill = (purpose: "invite" | "reset", n: number) =>
     prisma.portalLink.createMany({
       data: Array.from({ length: n }, () => ({ clinicId: "clinic_demo", guardianId: "g_filler", purpose, createdAt: clock.now(), expiresAt: clock.now() })),
     });
   const unfill = () => prisma.portalLink.deleteMany({ where: { guardianId: "g_filler" } });
-  /** A family whose mother has accepted her invite: an active portal login on `phone`. */
-  const activeFamily = async (name: string, phone: string) => {
-    const kid = await family(name, phone);
-    await invite(kid.id, `g_m_${name}`);
-    await drain();
-    expect((await accept(lastToken(`63${phone.slice(1)}`), pw(30))).status).toBe(200); // this family's text, not a straggler's
-    return kid;
-  };
 
   beforeAll(async () => {
     desk = await signIn("frontdesk@gmail.com");
@@ -430,31 +442,30 @@ describe("account text limits (audit #3, #4, #21, #23)", () => {
     }
   });
 
-  it("texts one reset at a time while its link works, and again once its text failed (text-abuse limits)", async () => {
+  it("texts one code a minute, the newest one only, and again once its text failed (text-abuse limits)", async () => {
     await activeFamily("Oy", "09170000025");
     const texts = () => calls.filter((c) => c.number === "639170000025").length;
-    try {
-      clock.set(new Date(NIGHT.getTime() + 60_000));
-      calls.length = 0;
-      expect((await reset("09170000025")).status).toBe(202);
-      expect((await reset("0917 000 0025")).status).toBe(202);
-      await drain();
-      expect(texts()).toBe(1); // the first link still works: no second text
-      clock.set(new Date(NIGHT.getTime() + PORTAL_LINK_LIFETIME_MS.reset + 2 * 60_000));
-      expect((await reset("09170000025")).status).toBe(202);
-      await drain();
-      expect(texts()).toBe(2); // that link lapsed: a new one goes
-      // The provider refused the latest text: its link is still live, but it holds nothing back.
-      clock.set(new Date(NIGHT.getTime() + 2 * 3_600_000));
-      expect((await reset("09170000025")).status).toBe(202);
-      await inClinic("clinic_demo", () => prisma.message.updateMany({ where: { kind: "password_reset", to: "09170000025", status: "queued" }, data: { status: "failed", failureReason: "The SMS provider refused this number" } }));
-      expect((await reset("09170000025")).status).toBe(202);
-      await drain();
-      expect(texts()).toBe(3); // the refused one never reached the provider here; the new one did
-    } finally {
-      clock.set(NIGHT);
-      desk = await signIn("frontdesk@gmail.com");
-    }
+    calls.length = 0;
+    expect((await reset("09170000025")).status).toBe(202);
+    await drain();
+    clock.set(new Date(NIGHT.getTime() + RESET_CODE.resendMs - 1000));
+    expect((await reset("0917 000 0025")).status).toBe(202);
+    await drain();
+    expect(texts()).toBe(1); // asked again within the minute: no second text
+    const first = lastCode("639170000025");
+    clock.set(new Date(NIGHT.getTime() + RESET_CODE.resendMs + 1000));
+    await prisma.rateLimitCounter.deleteMany(); // the parent's own cap is below, not the sign-in value's
+    expect((await reset("09170000025")).status).toBe(202);
+    await drain();
+    expect(texts()).toBe(2); // a minute on: a new one goes, and the older one stops
+    expect([(await tryCode("09170000025", first)).status, (await tryCode("09170000025", lastCode("639170000025"))).status]).toEqual([400, 200]);
+    // The provider refused the latest text: its code is still live, but it holds nothing back.
+    clock.set(new Date(NIGHT.getTime() + 2 * 3_600_000));
+    expect((await reset("09170000025")).status).toBe(202);
+    await inClinic("clinic_demo", () => prisma.message.updateMany({ where: { kind: "password_reset", to: "09170000025", status: "queued" }, data: { status: "failed", failureReason: "The SMS provider refused this number" } }));
+    expect((await reset("09170000025")).status).toBe(202);
+    await drain();
+    expect(texts()).toBe(3); // the refused one never reached the provider here; the new one did
   });
 
   it("lists the demo clinic's texts signed out and to staff with portal.manage, never to other staff or parents", async () => {
@@ -465,6 +476,232 @@ describe("account text limits (audit #3, #4, #21, #23)", () => {
     expect((await http().get("/api/auth/demo-texts").set("Cookie", parent)).status).toBe(404);
     const res = await http().get("/api/auth/demo-texts").set("Cookie", desk);
     expect(DemoTexts.parse(res.body).texts.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a texted reset's code", () => {
+  const later = (ms: number) => clock.set(new Date(clock.now().getTime() + ms));
+  const MINUTE_ON = RESET_CODE.resendMs + 1000;
+  const linkRow = (guardianId: string) => prisma.portalLink.findFirstOrThrow({ where: { guardianId, purpose: "reset" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  const ask = async (value: string) => {
+    expect((await reset(value)).status).toBe(202);
+    await drain();
+  };
+
+  beforeEach(async () => {
+    desk = await signIn("frontdesk@gmail.com");
+    // The clinic's 30 resets a day are proven above: the cases here don't share them.
+    await prisma.portalLink.updateMany({ where: { purpose: "reset" }, data: { createdAt: new Date(NIGHT.getTime() - 2 * ACCOUNT_TEXT_LIMITS.windowMs) } });
+  });
+
+  it("texts the approved words with no link, stores no code, and the code opens the set-password page once", async () => {
+    await activeFamily("Ca", "09170000061");
+    await ask("09170000061");
+    const code = lastCode("639170000061");
+    expect(calls.at(-1)!.body).toBe(`Password reset from Bulilit Smiles Pediatric Dental. Your code is ${code}. It works for 10 minutes. If you did not ask, ignore this text.`);
+    const row = await linkRow("g_m_Ca");
+    expect(row).toMatchObject({ codeTries: 0, expiresAt: new Date(NIGHT.getTime() + RESET_CODE.lifetimeMs) });
+    expect(row.tokenHash).toHaveLength(64);
+    expect(row.tokenHash).not.toBe(createHash("sha256").update(code).digest("hex"));
+    const stored = await inClinic("clinic_demo", async () => ({
+      messages: await prisma.message.findMany({ where: { to: "09170000061" } }),
+      audit: await prisma.auditEvent.findMany({ where: { actorId: "guardian.g_m_Ca" } }),
+      outbox: await prisma.outboxMessage.findMany({ orderBy: { createdAt: "desc" }, take: 20 }),
+    }));
+    expect(stored.messages.find((m) => m.kind === "password_reset")!.body).toContain("Your code is [code].");
+    expect(stored.audit.length).toBeGreaterThan(0);
+    expect(JSON.stringify(stored, (_, v: unknown) => (typeof v === "bigint" ? String(v) : v))).not.toContain(code);
+
+    const token = await tokenFromCode("+63 917 000 0061", `${code.slice(0, 3)} ${code.slice(3)}`); // as a parent may type both
+    expect(PasswordLink.parse((await check(token)).body)).toMatchObject({ purpose: "reset", name: "Rosa Ca" });
+    expect((await tryCode("09170000061", code)).status).toBe(400); // exchanged: spent
+    expect((await accept(token, pw(31))).status).toBe(200);
+    expect((await login("09170000061", pw(31))).status).toBe(200);
+    expect([(await tryCode("09170000061", code)).status, (await accept(token, pw(32))).status]).toEqual([400, 410]);
+  });
+
+  it("stops a code at the fifth wrong try, however many come at once, and a new one can be asked for", async () => {
+    await activeFamily("Cb", "09170000062");
+    await ask("09170000062");
+    const first = lastCode("639170000062");
+    for (const [i, code] of wrongCodes(first, 4).entries()) {
+      expect((await tryCode("09170000062", code)).status).toBe(400);
+      expect(await linkRow("g_m_Cb")).toMatchObject({ codeTries: i + 1, cancelledAt: null });
+    }
+    expect((await tryCode("09170000062", wrongCodes(first, 5)[4]!)).status).toBe(400);
+    expect(await linkRow("g_m_Cb")).toMatchObject({ codeTries: 5, cancelledAt: NIGHT });
+    expect((await tryCode("09170000062", first)).status).toBe(400); // the right one, too late
+
+    await ask("09170000062"); // a dead code holds nothing back, even within the minute
+    const second = lastCode("639170000062");
+    await prisma.rateLimitCounter.deleteMany(); // the hour's 10 tries are proven below
+    const res = await Promise.all(wrongCodes(second, 8).map((code) => tryCode("09170000062", code)));
+    expect(res.map((r) => r.status)).toEqual(Array(8).fill(400));
+    const dead = await prisma.portalLink.findMany({ where: { guardianId: "g_m_Cb", purpose: "reset" }, select: { codeTries: true, cancelledAt: true } });
+    expect(dead).toEqual([{ codeTries: 5, cancelledAt: NIGHT }, { codeTries: 5, cancelledAt: NIGHT }]);
+    expect((await tryCode("09170000062", second)).status).toBe(400);
+  }, 60_000);
+
+  it("lets one of many parallel right codes through, and counts exactly the parallel wrong ones below five", async () => {
+    await activeFamily("Cc", "09170000063");
+    await ask("09170000063");
+    const code = lastCode("639170000063");
+    await Promise.all(wrongCodes(code, 4).map((c) => tryCode("09170000063", c)));
+    expect(await linkRow("g_m_Cc")).toMatchObject({ codeTries: 4, cancelledAt: null });
+    const res = await Promise.all(Array.from({ length: 4 }, () => tryCode("09170000063", code)));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 400, 400, 400]);
+  }, 60_000);
+
+  it("gives a wrong, expired, dead and unknown code one answer in no less than the same time", async () => {
+    await activeFamily("Cd", "09170000064");
+    const answer = async (value: string, code: string) => {
+      const started = performance.now();
+      const res = await tryCode(value, code);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(740);
+      return [res.status, res.text, res.headers["content-type"]];
+    };
+    const wrong = [400, RESET_CODE_WRONG, "text/plain; charset=utf-8"];
+    expect(await answer("09995550002", "482913")).toEqual(wrong); // no account
+    expect(await answer("frontdesk@gmail.com", "482913")).toEqual(wrong); // staff
+    expect(await answer("09170000064", "482913")).toEqual(wrong); // none asked for
+    await ask("09170000064");
+    const code = lastCode("639170000064");
+    expect(await answer("09170000064", wrongCodes(code, 1)[0]!)).toEqual(wrong);
+    later(RESET_CODE.lifetimeMs + 1000);
+    expect(await answer("09170000064", code)).toEqual(wrong); // expired
+    await ask("09170000064");
+    const next = lastCode("639170000064");
+    await prisma.portalLink.updateMany({ where: { guardianId: "g_m_Cd", purpose: "reset" }, data: { cancelledAt: clock.now() } });
+    expect(await answer("09170000064", next)).toEqual(wrong); // dead
+  }, 60_000);
+
+  it("refuses the eleventh try in an hour for a known and an unknown number alike, across new codes, keeping no digits", async () => {
+    await activeFamily("Ce", "09170000065");
+    for (const n of [4, 4, 2]) {
+      await ask("09170000065");
+      await Promise.all(wrongCodes(lastCode("639170000065"), n).map((c) => tryCode("0917 000 0065", c)));
+      later(MINUTE_ON);
+    }
+    for (let i = 0; i < 2; i++) await Promise.all(Array.from({ length: 5 }, () => tryCode("09995550003", "482913")));
+    const [known, unknown] = [await tryCode("09170000065", lastCode("639170000065")), await tryCode("09995550003", "482913")]; // even the right one
+    expect([known.status, known.text]).toEqual([429, RESET_CODE_LIMIT]);
+    expect([unknown.status, unknown.text]).toEqual([429, RESET_CODE_LIMIT]);
+    const buckets = (await prisma.rateLimitCounter.findMany({ select: { bucket: true } })).map((r) => r.bucket);
+    expect(buckets.filter((b) => b.startsWith("resetCode:"))).not.toHaveLength(0);
+    expect(buckets.some((b) => b.includes("9170000065") || b.includes("9995550003"))).toBe(false);
+  }, 60_000);
+
+  it("refuses one address past 60 tries in an hour across numbers, without using up a parent's own", async () => {
+    await activeFamily("Cf", "09170000066");
+    await ask("09170000066");
+    const code = lastCode("639170000066");
+    expect((await tryCode("09995550004", "482913")).status).toBe(400);
+    const own = await prisma.rateLimitCounter.count({ where: { bucket: { startsWith: "resetCode:" } } });
+    await prisma.rateLimitCounter.updateMany({ where: { bucket: { startsWith: "resetCodeAddress:" }, hits: { gt: 0 } }, data: { hits: RESET_CODE_TRIES_PER_HOUR.address } });
+    const blocked = await tryCode("09170000066", code);
+    expect([blocked.status, blocked.text]).toEqual([429, RESET_CODE_LIMIT]);
+    expect(await prisma.rateLimitCounter.count({ where: { bucket: { startsWith: "resetCode:" } } })).toBe(own);
+    expect(await linkRow("g_m_Cf")).toMatchObject({ codeTries: 0 });
+    await prisma.rateLimitCounter.deleteMany({ where: { bucket: { startsWith: "resetCodeAddress:" } } });
+    expect((await tryCode("09170000066", code)).status).toBe(200);
+  }, 60_000);
+
+  it("texts one parent at most 3 codes an hour, their number and email together", async () => {
+    const kid = await family("Cg", "09170000067", true, "rosa.cg@example.com");
+    await invite(kid.id, "g_m_Cg");
+    await drain();
+    expect((await accept(lastToken("639170000067"), pw(30))).status).toBe(200);
+    calls.length = 0;
+    for (const value of ["09170000067", "rosa.cg@example.com", "09170000067", "rosa.cg@example.com"]) {
+      await ask(value);
+      later(MINUTE_ON);
+    }
+    expect(calls.filter((c) => c.number === "639170000067")).toHaveLength(3);
+    expect((await tryCode("rosa.cg@example.com", lastCode("639170000067"))).status).toBe(200); // either sign-in value takes it
+  }, 60_000);
+
+  it("counts the desk's reset QR codes toward a parent's 3 an hour", async () => {
+    const kid = await activeFamily("Cx", "09170000089");
+    calls.length = 0;
+    await ask("09170000089");
+    for (let i = 0; i < 2; i++) expect((await http().post(`/api/patients/${kid.id}/guardians/g_m_Cx/portal-reset`).set("Cookie", desk)).status).toBeLessThan(300);
+    await ask("09170000089"); // the QR codes replaced the first code, so only the hour holds this one back
+    expect(calls.filter((c) => c.number === "639170000089")).toHaveLength(1);
+  });
+
+  it("opens the clinic that sent the code when one number has an account at two", async () => {
+    const ngiti = cookieOf(await http().post("/api/auth/login").send({ email: "owner@ngiti.demo", password: DEMO_PASSWORD, clinicId: "clinic_ngiti" }));
+    await activeFamily("Ch", "09170000068");
+    await activeFamily("Ci", "09170000068", ngiti);
+    calls.length = 0;
+    await ask("09170000068");
+    expect(calls).toHaveLength(2);
+    for (const sms of calls) {
+      const code = sms.body.match(/Your code is (\d{6})\./)![1]!;
+      const { clinicName, name } = PasswordLink.parse((await check(await tokenFromCode("09170000068", code))).body);
+      expect(sms.body).toContain(`from ${clinicName}.`);
+      expect(name).toBe(clinicName.startsWith("Bulilit") ? "Rosa Ch" : "Rosa Ci");
+    }
+  }, 60_000);
+
+  it("still sends and opens a reset link queued before codes, and a desk QR: wrong codes don't touch either", async () => {
+    const kid = await activeFamily("Cj", "09170000069");
+    expect((await reset("09170000069")).status).toBe(202);
+    const { id } = await linkRow("g_m_Cj");
+    // As the release before this one left them: no codeTries, 30 minutes, [link] in the waiting text.
+    await prisma.portalLink.update({ where: { id }, data: { codeTries: null, expiresAt: new Date(NIGHT.getTime() + PORTAL_LINK_LIFETIME_MS.reset) } });
+    await inClinic("clinic_demo", () => prisma.message.updateMany({ where: { linkId: id }, data: { body: "Password reset from Bulilit. Set a new parent portal password within 30 minutes. [link]" } }));
+    await drain();
+    expect(calls.at(-1)!.body).toMatch(new RegExp(`${WEB}/set-password#t=[\\w-]{32}$`));
+    const texted = lastToken("639170000069");
+    for (const code of wrongCodes("100000", 5)) expect((await tryCode("09170000069", code)).status).toBe(400);
+    expect(await linkRow("g_m_Cj")).toMatchObject({ codeTries: null, cancelledAt: null });
+    expect((await check(texted)).status).toBe(200);
+    expect((await accept(texted, pw(33))).status).toBe(200);
+
+    const qr = await http().post(`/api/patients/${kid.id}/guardians/g_m_Cj/portal-reset`).set("Cookie", desk);
+    const shown = PortalResetLink.parse(qr.body).link.split("#t=")[1]!;
+    for (const code of wrongCodes("200000", 5)) expect((await tryCode("09170000069", code)).status).toBe(400);
+    expect((await accept(shown, pw(34))).status).toBe(200);
+  }, 60_000);
+
+  it("draws a new code with a fresh 10 minutes when a failed text is sent again", async () => {
+    await activeFamily("Ck", "09170000070");
+    outcomes = [new SmsUnavailable("down")];
+    await ask("09170000070");
+    const first = lastCode("639170000070");
+    later(61_000); // the first retry delay
+    await drain();
+    const second = lastCode("639170000070");
+    expect(calls.filter((c) => c.number === "639170000070" && c.body.includes("code"))).toHaveLength(2);
+    expect((await linkRow("g_m_Ck")).expiresAt).toEqual(new Date(clock.now().getTime() + RESET_CODE.lifetimeMs));
+    expect([(await tryCode("09170000070", first)).status, (await tryCode("09170000070", second)).status]).toEqual([400, 200]);
+  });
+
+  it("sends nothing more, and keeps the parent's token, when a text that arrived was reported failed and its code is already used", async () => {
+    await activeFamily("Cz", "09170000099");
+    outcomes = [new SmsUnavailable("down")]; // the phone has it (calls), the provider answered 503
+    await ask("09170000099");
+    const token = await tokenFromCode("09170000099", lastCode("639170000099"));
+    const sent = calls.length;
+    later(61_000); // the first retry delay
+    await drain();
+    expect(calls).toHaveLength(sent);
+    const { id } = await linkRow("g_m_Cz");
+    expect(await inClinic("clinic_demo", () => prisma.message.findMany({ where: { linkId: id }, select: { status: true } }))).toEqual([{ status: "cancelled" }]);
+    expect((await check(token)).status).toBe(200);
+    expect((await accept(token, pw(35))).status).toBe(200);
+  });
+
+  it("shows the code in the demo's texts until it is used", async () => {
+    await activeFamily("Cl", "09170000071");
+    await prisma.portalLink.updateMany({ where: { cancelledAt: null }, data: { cancelledAt: NIGHT } }); // the list is the newest five: the cases above made some
+    await ask("09170000071");
+    const mine = async () => DemoTexts.parse((await http().get("/api/auth/demo-texts")).body).texts.find((t) => t.name === "Rosa Cl");
+    const code = lastCode("639170000071");
+    expect(await mine()).toMatchObject({ purpose: "reset", link: FORGOT_PASSWORD_PATH, code });
+    expect((await tryCode("09170000071", code)).status).toBe(200);
+    expect(await mine()).toBeUndefined();
   });
 });
 

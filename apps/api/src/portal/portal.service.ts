@@ -2,14 +2,14 @@ import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, GoneException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber, smsSegments, uncountedKinds,
-  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type PortalResetLink, type Session, type SetPasswordInput,
+  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, FORGOT_PASSWORD_PATH, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_WRONG, RESET_TEXTS_PER_HOUR, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber, smsSegments, uncountedKinds,
+  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type PortalResetLink, type ResetCodeInput, type ResetCodeResult, type Session, type SetPasswordInput,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { Hasher } from "../auth/hashing";
 import { IdentityService, type ClinicIdentity } from "../auth/identity.service";
-import { RATE_LIMITS, RateLimitService, hashedBucketOf } from "../auth/rate-limit";
+import { RATE_LIMITS, RateLimitService, bucketOf, hashedBucketOf } from "../auth/rate-limit";
 import { SessionService, hashToken } from "../auth/session.service";
 import { lockAccount, ownClinicId } from "../clinic/account-lock";
 import { Clock } from "../common/clock";
@@ -26,6 +26,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { clinicData } from "../prisma/tenant-scope";
 import { runInTransaction, type Tx } from "../prisma/transaction";
 import { RESET_ANSWER_MS, atLeast } from "./at-least";
+import { codeHash, codeKey, newCode, sameHash } from "./reset-code";
 
 /** Audit #23: the seeded demo clinics, the only ones whose texted links a demo deployment lists. */
 const DEMO_CLINIC_IDS: readonly string[] = [DEMO_CLINIC_ID, NGITI_ID, IPIN_ID];
@@ -41,7 +42,7 @@ const clashText = (g: Pick<FamilyGuardian, "phone">, holder: Pick<FamilyGuardian
 /** The state a link's purpose needs: an invite opens an invited account, a reset an active one. */
 const NEEDS = { invite: "invited", reset: "active" } as const satisfies Record<PortalLinkPurpose, string>;
 
-type LinkRow = { id: string; clinicId: string; guardianId: string; purpose: PortalLinkPurpose; expiresAt: Date; usedAt: Date | null; cancelledAt: Date | null };
+type LinkRow = { id: string; clinicId: string; guardianId: string; purpose: PortalLinkPurpose; expiresAt: Date; usedAt: Date | null; cancelledAt: Date | null; codeTries: number | null };
 
 /**
  * B11: parents' portal accounts (features/portal/mocks.ts). Owns PortalAccount and PortalLink; a parent's Credential is
@@ -68,17 +69,30 @@ export class PortalService implements OnModuleInit {
   ) {}
 
   onModuleInit() {
-    this.links.register((tx, linkId) => this.mint(tx, linkId));
+    this.links.register((tx, linkId, byCode) => this.mint(tx, linkId, byCode));
   }
 
   /**
    * E5: the token is drawn when the text is sent, inside the sender's claim. Only its SHA-256 is kept (and, on a demo
    * deployment, the token itself for GET /auth/demo-texts). A resent text draws a new one, so only the last text works.
+   * A texted reset (codeTries set) draws a 6-digit code instead and keeps only its HMAC (reset-code.ts).
    */
-  private async mint(tx: Tx, linkId: string): Promise<string | undefined> {
+  private async mint(tx: Tx, linkId: string, byCode = false): Promise<string | undefined> {
     const [link] = await tx.$queryRaw<LinkRow[]>`
-      SELECT id, clinicId, guardianId, purpose, expiresAt, usedAt, cancelledAt FROM PortalLink WHERE id = ${linkId} AND clinicId = ${ownClinicId()} FOR UPDATE`;
+      SELECT id, clinicId, guardianId, purpose, expiresAt, usedAt, cancelledAt, codeTries FROM PortalLink WHERE id = ${linkId} AND clinicId = ${ownClinicId()} FOR UPDATE`;
     if (!link || !this.live(link)) return undefined;
+    // The code was already exchanged: a retry (its first try may have arrived) must not replace the token the parent is using.
+    if (byCode && link.codeTries === null) return undefined;
+    if (link.codeTries !== null) {
+      const code = newCode();
+      // The 10 minutes start when the text goes, so a retried text still says the truth. codeTries is kept.
+      await tx.portalLink.update({
+        where: { id: linkId },
+        data: { tokenHash: codeHash(codeKey(this.env), linkId, code), demoToken: this.env.DEMO_LOGINS ? code : null, expiresAt: new Date(this.clock.now().getTime() + RESET_CODE.lifetimeMs) },
+        select: { id: true },
+      });
+      return code;
+    }
     const token = randomBytes(24).toString("base64url");
     await tx.portalLink.update({ where: { id: linkId }, data: { tokenHash: hashToken(token), demoToken: this.env.DEMO_LOGINS ? token : null }, select: { id: true } });
     return `${this.env.WEB_URL}${linkPath(token)}`;
@@ -155,26 +169,26 @@ export class PortalService implements OnModuleInit {
     if (live.length) await tx.portalLink.updateMany({ where: { id: { in: live.map((l) => l.id) } }, data: { cancelledAt: now } });
   }
 
-  /** Links of this purpose made for this clinic (one guardian's, if given) in the last day (ACCOUNT_TEXT_LIMITS.windowMs). */
-  private async linksSince(tx: Tx, purpose: PortalLinkPurpose, guardianId?: string): Promise<number> {
-    const since = new Date(this.clock.now().getTime() - ACCOUNT_TEXT_LIMITS.windowMs);
+  /** Links of this purpose made for this clinic (one guardian's, if given) in the last day, or the last `windowMs`. */
+  private async linksSince(tx: Tx, purpose: PortalLinkPurpose, guardianId?: string, windowMs: number = ACCOUNT_TEXT_LIMITS.windowMs): Promise<number> {
+    const since = new Date(this.clock.now().getTime() - windowMs);
     return tx.portalLink.count({ where: { clinicId: ownClinicId(), purpose, ...(guardianId && { guardianId }), createdAt: { gt: since } } });
   }
 
-  /** A new link of this purpose for this guardian, without its token yet (E5: minted when it is handed over). */
-  private async newLink(tx: Tx, purpose: PortalLinkPurpose, guardianId: string): Promise<string> {
+  /** A new link of this purpose for this guardian, without its token yet (E5: minted when it is handed over). `byCode`: a texted reset, minted a 6-digit code. */
+  private async newLink(tx: Tx, purpose: PortalLinkPurpose, guardianId: string, byCode = false): Promise<string> {
     const now = this.clock.now();
     const link = await tx.portalLink.create({
-      data: { clinicId: ownClinicId(), guardianId, purpose, createdAt: now, expiresAt: new Date(now.getTime() + PORTAL_LINK_LIFETIME_MS[purpose]) },
+      data: { clinicId: ownClinicId(), guardianId, purpose, createdAt: now, expiresAt: new Date(now.getTime() + (byCode ? RESET_CODE.lifetimeMs : PORTAL_LINK_LIFETIME_MS[purpose])), codeTries: byCode ? 0 : null },
       select: { id: true },
     });
     return link.id;
   }
 
-  /** A new link, and its text in the log with [link] (E4); sent now, at any hour (decisions 3, 12, 20). */
+  /** A new invite link or reset code, and its text in the log with [link] or [code] (E4); sent now, at any hour (decisions 3, 12, 20). */
   private async sendLink(tx: Tx, purpose: PortalLinkPurpose, g: FamilyGuardian, patientId: string, childName?: string): Promise<void> {
     const clinicId = ownClinicId();
-    const link = { id: await this.newLink(tx, purpose, g.guardianId) };
+    const link = { id: await this.newLink(tx, purpose, g.guardianId, purpose === "reset") };
     const { name: clinicName } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true } });
     await this.queue.queueAccountText(tx, {
       kind: purpose === "invite" ? "portal_invite" : "password_reset",
@@ -344,7 +358,7 @@ export class PortalService implements OnModuleInit {
   private async usable(token: string, tx: Tx = this.prisma): Promise<{ link: LinkRow; g: FamilyGuardian & { firstChildId: string } } | undefined> {
     const link = await tx.portalLink.findUnique({
       where: { tokenHash: hashToken(token) },
-      select: { id: true, clinicId: true, guardianId: true, purpose: true, expiresAt: true, usedAt: true, cancelledAt: true },
+      select: { id: true, clinicId: true, guardianId: true, purpose: true, expiresAt: true, usedAt: true, cancelledAt: true, codeTries: true },
     });
     if (!link || !this.live(link) || link.clinicId !== ownClinicId()) return undefined;
     const a = await tx.portalAccount.findUnique({ where: { clinicId_guardianId: { clinicId: link.clinicId, guardianId: link.guardianId } }, select: { state: true } });
@@ -442,18 +456,73 @@ export class PortalService implements OnModuleInit {
               this.log.warn(`Password reset not sent (${held === "clinic_ceiling" ? "the clinic's daily reset ceiling" : "sign-in number changed in the last day"}): clinic ${clinicId}, guardian ${guardianId}`);
               return;
             }
-            // Text-abuse limits: one live reset link at a time. While the last one still works (30 minutes) and its text
-            // is waiting or sent, asking again texts nothing: the parent uses the text they have. A link whose text failed
-            // (the provider refused it) doesn't hold the next one back.
-            const live = (await tx.portalLink.findMany({ where: { clinicId, guardianId, purpose: "reset", usedAt: null, cancelledAt: null, expiresAt: { gt: this.clock.now() } }, select: { id: true } })).map((l) => l.id);
+            // At most RESET_TEXTS_PER_HOUR resets an hour per parent too: a number and an email are two sign-in values.
+            // Desk QR resets count here as well.
+            if ((await this.linksSince(tx, "reset", guardianId, 60 * 60_000)) >= RESET_TEXTS_PER_HOUR) return;
+            // A reset made under a minute ago, still live, its text waiting or sent: asking again texts nothing. After
+            // that a new code replaces it. A dead code or a failed text holds nothing back.
+            const now = this.clock.now().getTime();
+            const live = (await tx.portalLink.findMany({
+              where: { clinicId, guardianId, purpose: "reset", usedAt: null, cancelledAt: null, expiresAt: { gt: new Date(now) }, createdAt: { gt: new Date(now - RESET_CODE.resendMs) } },
+              select: { id: true },
+            })).map((l) => l.id);
             if (live.length && (await tx.message.count({ where: { linkId: { in: live }, status: { in: ["queued", "sent"] } } }))) return;
-            await this.cancelLinks(tx, guardianId, "reset"); // none live; kept so only the newest reset text could ever work
+            await this.cancelLinks(tx, guardianId, "reset"); // only the newest reset works, and its tries start from zero
             await this.sendLink(tx, "reset", g, g.firstChildId);
             await this.audit.record("create", "Password reset (requested)", undefined, tx);
           }),
         );
       }
       return {};
+    });
+  }
+
+  /**
+   * POST /auth/password-code: a texted code for the long token the set-password page takes. Wrong, expired, dead and
+   * unknown get one answer, never sooner than RESET_ANSWER_MS (atLeast). The address is counted first, so a blocked one
+   * can't use up a parent's tries. A number at several clinics: the code is tried at each and opens the one that sent it.
+   */
+  async checkCode({ login, code }: ResetCodeInput, ip: string): Promise<ResetCodeResult> {
+    return atLeast(RESET_ANSWER_MS, async () => {
+      const tooMany = () => new HttpException(RESET_CODE_LIMIT, HttpStatus.TOO_MANY_REQUESTS);
+      if (!(await this.limits.hitRolling(bucketOf("resetCodeAddress", ip), RATE_LIMITS.resetCodeAddress)).allowed) throw tooMany();
+      if (!(await this.limits.hitRolling(hashedBucketOf("resetCode", login), RATE_LIMITS.resetCode)).allowed) throw tooMany();
+      for (const m of await this.identity.loginsBy(login)) {
+        if (m.isStaff) continue;
+        const guardianId = m.accountId.slice("guardian.".length);
+        const token = await requestContext.within({ clinicId: m.clinicId, user: m.actor }, () => this.tryCode(guardianId, code));
+        if (token) return { token };
+      }
+      throw new BadRequestException(RESET_CODE_WRONG);
+    });
+  }
+
+  /** One try under the clinic's lock, so parallel tries count one by one. Returns on a wrong try, never throws: a throw would undo the count. */
+  private async tryCode(guardianId: string, code: string): Promise<string | undefined> {
+    return runInTransaction(this.prisma, async (tx) => {
+      const clinicId = await lockAccount(tx);
+      const now = this.clock.now();
+      const row = await tx.portalLink.findFirst({
+        where: { clinicId, guardianId, purpose: "reset", codeTries: { not: null }, tokenHash: { not: null }, usedAt: null, cancelledAt: null, expiresAt: { gt: now } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, tokenHash: true, codeTries: true },
+      });
+      if (!row) return undefined;
+      if (!sameHash(row.tokenHash!, codeHash(codeKey(this.env), row.id, code))) {
+        const codeTries = row.codeTries! + 1;
+        const dead = codeTries >= RESET_CODE.tries;
+        await tx.portalLink.update({ where: { id: row.id }, data: { codeTries, ...(dead && { cancelledAt: now }) }, select: { id: true } });
+        if (dead) this.log.warn(`Password reset code stopped after ${codeTries} wrong tries: clinic ${clinicId}, guardian ${guardianId}`);
+        return undefined;
+      }
+      // Now an ordinary reset link: the code's hash is replaced, so the code works once.
+      const token = randomBytes(24).toString("base64url");
+      await tx.portalLink.update({
+        where: { id: row.id },
+        data: { tokenHash: hashToken(token), codeTries: null, demoToken: null, expiresAt: new Date(now.getTime() + PORTAL_LINK_LIFETIME_MS.reset) },
+        select: { id: true },
+      });
+      return token;
     });
   }
 
@@ -471,13 +540,18 @@ export class PortalService implements OnModuleInit {
       where: { clinicId, demoToken: { not: null }, usedAt: null, cancelledAt: null, expiresAt: { gt: this.clock.now() } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 5,
-      select: { guardianId: true, purpose: true, demoToken: true, expiresAt: true },
+      select: { guardianId: true, purpose: true, demoToken: true, codeTries: true, expiresAt: true },
     });
     const names = new Map(
       (await requestContext.within({ clinicId }, () => this.family.guardians(this.prisma, rows.map((r) => r.guardianId)))).map((g) => [g.guardianId, g.fullName]),
     );
     return {
-      texts: rows.map((r) => ({ name: names.get(r.guardianId) ?? "A parent", purpose: r.purpose, link: linkPath(r.demoToken!), expiresAt: r.expiresAt.toISOString() })),
+      texts: rows.map((r) => ({
+        name: names.get(r.guardianId) ?? "A parent",
+        purpose: r.purpose,
+        ...(r.codeTries === null ? { link: linkPath(r.demoToken!) } : { link: FORGOT_PASSWORD_PATH, code: r.demoToken! }),
+        expiresAt: r.expiresAt.toISOString(),
+      })),
     };
   }
 

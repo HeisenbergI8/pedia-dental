@@ -36,7 +36,7 @@ patient list's "no contact" and Today's greeting ticks, served in `hybrid`. B10:
 documents (uploads streamed through the API, checked, then stored; reads are a 302 to a 5-minute private link), the
 issued-documents log with the mock's checks, S3 storage (local disk without `S3_BUCKET`), the patient photo off
 multer, and each clinic's stored bytes, served in `hybrid`. B11: parents' portal accounts (staff invite a guardian by
-SMS, the parent sets a password from the texted link, signs in with their mobile or email, resets it by text, and staff
+SMS, the parent sets a password from the texted link, signs in with their mobile or email, resets it with a texted code, and staff
 can turn it off), sign-in by mobile, parents' own password change, a number change moving the sign-in, and every route a
 parent can pass proven owner-checked, served in `hybrid`. B12: Primolar's console (accounts, plans, Owners, pauses,
 the delivered look), public sign-ups and approve → a working clinic in one transaction, prices and the payment QR,
@@ -125,7 +125,7 @@ Run from the repo root.
 | File storage | `src/storage/` | `StorageService` (clinic-scoped keys), `FileStorage` (the driver), `LocalDiskStorage`, and the `storage.delete` outbox handler (`delete-file.handler.ts`). Import `StorageModule` where files are kept |
 | Platform files (B12) | `src/storage/` | `PlatformFilesService` (Primolar's files under `platform/<area>/`: sign-up files, receipts, the QR; no ledger, no clinic), `platformKey`/`parsePlatformKey`, `readUploads` (several named file parts), `image-form.ts` (`readImageForm`: a `data` part and one sniffed image) |
 | File storage (B10) | `src/storage/` | `S3FileStorage`, `fileStorageOf` (picks the driver), `readUpload` (busboy → temp file, `multipart.ts`), `sniff`, `LocalFilesController` (`GET /files/:token`, the local driver's signed links), the `StoredFile` ledger and `StorageService.link`/`putFile`/`usedBytes` |
-| Portal | `src/portal/` | B11: `PortalService` (the only reader and writer of `PortalAccount` and `PortalLink`: invite, turn off, link check, accept, reset, the demo's texts, the link minter, a number change), `PortalAccessController` (`/patients/:id/portal-access`, `…/portal-invite`, `…/portal-off`), `PasswordLinksController` (`/auth/password-link`, `…/accept`, `/auth/password-reset`, `/auth/demo-texts`) |
+| Portal | `src/portal/` | B11: `PortalService` (the only reader and writer of `PortalAccount` and `PortalLink`: invite, turn off, link check, accept, reset, the demo's texts, the link and code minter, a number change), `reset-code.ts` (a texted reset's 6-digit code and its keyed hash), `PortalAccessController` (`/patients/:id/portal-access`, `…/portal-invite`, `…/portal-off`), `PasswordLinksController` (`/auth/password-link`, `…/accept`, `/auth/password-reset`, `/auth/password-code`, `/auth/demo-texts`) |
 | Platform settings | `src/platform-settings/` | B12: `PlatformSettingsService` (the only reader and writer of `PlatformSettings` and `PriceChange`: the price list, one `PriceChange` per day, `monthlyFee` by the list in force when a month began, the payment QR; `lockPlatform`, E6's first lock), `PricesController` (`/signups/prices`, `/operator/prices`), `PaymentQrController` (`/operator/payment-qr`, the public `/signups/payment-qr/image`) |
 | Sign-ups | `src/signups/` | B12: `SignupsService` (the only reader and writer of `Signup`: submit with its rate limit, status by reference, the console's list, files, fix, payment, reject, approve and the direct creation, the sign-up's receipts, the purge), `ClinicFactory` (a new clinic's rows in one transaction), `signup-form.ts` (`readSignupForm`, `brandingRefusal`), `signup.rows.ts`, `signups.jobs.ts` (the 03:15 purge of rejected sign-ups' files) |
 | Subscription records | `src/subscription-records/` | B12: `SubscriptionRecordsService` (the only reader and writer of `Subscription`, `SubscriptionPayment`, `SubscriptionLine`; the PRM-INV counter is `invoice-counter.ts`, shared with top-ups: the view, settle and `settleAll`, payments, plan changes, cancel, the Owner's receipts and their decisions, `waitingDowngrade`, `pausedForPayment`), `subscription.rows.ts`, `subscriptions.jobs.ts` (the 00:05 settle) |
@@ -470,7 +470,7 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   as `&#039;` and the text never arrives, though it shows "Sent" (tried 2026-12-27). Write wording without them.
 - **Every text starts with the sender name** (`outgoingText`, added at send time): Smart silently drops a text that
   doesn't start with PRIMOLAR, or that holds a link (Semaphore support, 2026-12-27), and it still shows "Sent". So
-  texted invites and resets don't reach Smart numbers; their QR codes do the job.
+  a texted invite doesn't reach a Smart number (its QR code does the job), and a texted reset carries a 6-digit code.
 - **Texts on or off is `textsOn(env)` in `config/env.ts`, the only answer** (2026-12-21). Production needs both
   `SEMAPHORE_API_KEY` and `SMS_SENDER_NAME`; local and demo stay on with the log driver; `TEXTS_OFF=true` forces off.
   While off, the send handler fails each due text as `FAILURE.textsOff` before any counting, texted invites get 409,
@@ -492,14 +492,20 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   patient-lock` made the provider undefined at decoration time. Keep shared constants in the leaf file.
 - **A batch's chart entries share `recordedAt`**; `GET /patients/:id/chart` breaks the tie by id, not insertion order.
 - `test/app.test.ts` logs a stack trace on purpose (the "unexpected error" case). It isn't a failure.
-- **An invite or reset link is made when its text is sent, never stored readable** (B11 E5). The log's body holds
-  `[link]`; `MessageSendHandler` asks `AccountLinks` (the portal registers the one minter) inside its claim, stores only
-  the token's SHA-256, and puts the link in the body it hands the provider. A retry after a definite failure mints a
-  new token, so only the last text's link works. Lock order: `Message`, then `PortalLink` (a resend or a turn-off
+- **An invite's link or a reset's code is made when its text is sent, never stored readable** (B11 E5). The log's body
+  holds `[link]` or `[code]`; `MessageSendHandler` asks `AccountLinks` (the portal registers the one minter) inside its claim, stores only
+  the token's SHA-256 (the code's HMAC), and puts it in the body it hands the provider. A retry after a definite failure
+  mints a new one, so only the last text's works, and restarts a code's 10 minutes; once the code was used, the retry
+  sends nothing (the first try may have arrived, and the parent is using its token). Lock order: `Message`, then `PortalLink` (a resend or a turn-off
   withdraws the texts before it cancels the links).
+- **`PortalLink.codeTries` set means a texted reset's code** (2026-12-28): `tokenHash` is then an HMAC keyed with
+  `ORIGIN_SECRET` (`codeKey`, `codeHash`), because a plain hash of 6 digits is undone in a moment. So `ORIGIN_SECRET` keys
+  codes as well as the origin lock: changing it kills codes texted in the last 10 minutes, and `codeKey` refuses the
+  scripts' placeholder. `codeTries` null is a link. A wrong try is counted under the clinic's lock in a transaction that
+  returns, never throws: a throw would undo the count. The right code turns the row into an ordinary 30-minute reset link.
 - **`PortalLink.demoToken` is filled only on a demo deployment (`DEMO_LOGINS`)**, for `GET /auth/demo-texts`. Elsewhere
-  the route is a 404 and no usable link is in the database.
-- **Set `WEB_URL` in production**: the texted links open the web app there (the default is dev's
+  the route is a 404 and no usable link or code is in the database.
+- **Set `WEB_URL` in production**: the texted invite links and the desk's QR codes open the web app there (the default is dev's
   `http://localhost:3000`).
 - **A patient edit takes the clinic's lock first since B11** (`update`, `quickUpdate`): a guardian's new number is
   checked against other parents' numbers under the same lock as an invite.
@@ -556,7 +562,8 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   the real tokens are only in the httpOnly cookies. A switch or password change rotates the session.
 - **Rate limits** (B2): fixed windows in `RateLimitCounter`, per client address: 20 sign-ins per 5 minutes and 120 auth
   calls per minute (`RATE_LIMITS`), bound to the two auth controllers (and `PasswordLinksController`). Services count
-  their own rolling hours with `hitRolling`: reset texts per sign-in value (B11), sign-ups and receipts per address
+  their own rolling hours with `hitRolling`: reset texts per sign-in value (B11), reset-code tries per sign-in value (10,
+  `resetCode`) and per address (60, `resetCodeAddress`, counted first), sign-ups and receipts per address
   (B12), and the Owner's staff password resets per Owner login (`staffReset`).
 - **Demo login** (B2): `/auth/demo-accounts` and `DemoLogin` rows exist only when `DEMO_LOGINS=true` (demo deployments). There, the demo password can't be changed.
 - **Outbox** (B1): polled from MySQL with `SELECT … FOR UPDATE SKIP LOCKED`; no Redis or BullMQ until volume says so.
@@ -652,13 +659,15 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   - Any guardian with a mobile number can be invited, by staff with `portal.manage` (front desk, the Owner, admins)
     from the child's Overview; registering sends nothing (1, 2, 16). The invite is an SMS through the B9 queue with
     sender PRIMOLAR; no email in B11 (3). Status per guardian: not invited, invited (with expiry), active, off (17).
-  - Links: an invite works once for 72 hours, a reset once for 30 minutes; a resend cancels the older link (5, 6).
+  - Links: an invite works once for 72 hours, a desk reset QR once for 30 minutes; a resend cancels the older link (5, 6).
+    A texted reset is a 6-digit code for 10 minutes, dead at the fifth wrong try (2026-12-28, replacing its link).
     Invite and reset texts go at any hour and even when the family declined reminders (12, 20), and count in SMS usage (21).
   - Sign-in by mobile or email in one box (4); one mobile (or email) is one sign-in per clinic, a second guardian on a
     taken number is refused, a shared email leaves that parent on their number (14); one account per clinic, with the
     chooser (9). The staff password rule for everyone (8); parents change theirs in the portal (7).
   - Forgot password never says whether an account exists; 3 reset texts per number in any rolling hour, counted under
-    a hash of what was typed (19; `RateLimitService.hitRolling`).
+    a hash of what was typed (19; `RateLimitService.hitRolling`), and 3 resets an hour per parent, desk QRs included.
+    Wrong, expired, dead and unknown codes get one answer, never sooner than `RESET_ANSWER_MS`.
   - A guardian removed from their last child stops being a login at once (10); a number changed by staff moves the
     sign-in, ends the parent's sessions and cancels links already texted to the old number (15); staff can turn one guardian off, which signs them out (18). A suspended
     clinic's parents still sign in, read-only (11). After setting a password, the privacy notice, then the portal (22).

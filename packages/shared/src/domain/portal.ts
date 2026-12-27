@@ -1,13 +1,23 @@
 import type { LoggedMessageKind } from "../schemas/message";
 import { FAILURE, smsNumber } from "./sending";
 
-/** Decisions 5 and 6: how long a link works, from when it was made. Data, not `if` statements. */
+/** Decisions 5 and 6: how long a link works, from when it was made (a texted reset is a code: RESET_CODE). Data, not `if` statements. */
 export const PORTAL_LINK_LIFETIME_MS = { invite: 72 * 60 * 60_000, reset: 30 * 60_000 } as const;
 export type PortalLinkPurpose = keyof typeof PORTAL_LINK_LIFETIME_MS;
 /** Decision 19: reset texts per number (or email) per hour. */
 export const RESET_TEXTS_PER_HOUR = 3;
 /** Where the link sits in a logged account text. The real link is put in only by the sender (B11 E5). */
 export const LINK_MARK = "[link]";
+/** Where a texted reset's code sits in the logged text. The real code is put in only by the sender. */
+export const CODE_MARK = "[code]";
+/** A texted reset's code: how long it works, the wrong try that kills it, how soon a new one can be asked for. */
+export const RESET_CODE = { lifetimeMs: 10 * 60_000, tries: 5, resendMs: 60_000 } as const;
+/** Code tries in a rolling hour: per sign-in value (across resends), and per address (across many sign-in values). */
+export const RESET_CODE_TRIES_PER_HOUR = { login: 10, address: 60 } as const;
+/** One answer for wrong, expired, dead and unknown. */
+export const RESET_CODE_WRONG = `That code isn't right, or it has expired. Check the text and try again. After ${RESET_CODE.tries} wrong tries you'll need a new code.`;
+export const RESET_CODE_LIMIT = "Too many codes tried. Try again in an hour, or ask your clinic's front desk to show you a reset QR code.";
+export const FORGOT_PASSWORD_PATH = "/forgot-password";
 /** The web page a link opens; the token rides in the fragment, which no server log sees (E1). */
 export const SET_PASSWORD_PATH = "/set-password";
 export const linkPath = (token: string) => `${SET_PASSWORD_PATH}#t=${token}`;
@@ -29,11 +39,14 @@ export function maskedNumber(phone: string | undefined): string {
   return n ? `0${n.slice(2, 5)} ••• ${n.slice(-4)}` : "your number";
 }
 
-/** Account texts aren't clinic templates (E4): fixed words, what the text is for first, the link last so a split text keeps it whole. */
-export function accountText(purpose: PortalLinkPurpose, v: { clinicName: string; childName?: string }, link = LINK_MARK): string {
+/**
+ * Account texts aren't clinic templates (E4): fixed words, what the text is for first. An invite's link goes last so a
+ * split text keeps it whole. A reset carries a 6-digit code, never a link: Smart drops a text that holds one.
+ */
+export function accountText(purpose: PortalLinkPurpose, v: { clinicName: string; childName?: string }, secret = purpose === "invite" ? LINK_MARK : CODE_MARK): string {
   return purpose === "invite"
-    ? `Parent portal invite from ${v.clinicName}${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${link}`
-    : `Password reset from ${v.clinicName}. Set a new parent portal password within 30 minutes. If you did not ask, ignore this text. ${link}`;
+    ? `Parent portal invite from ${v.clinicName}${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${secret}`
+    : `Password reset from ${v.clinicName}. Your code is ${secret}. It works for 10 minutes. If you did not ask, ignore this text.`;
 }
 
 /** Audit #21: to the old number when a parent's sign-in number changes. No link, so nothing to take over. */
@@ -107,7 +120,7 @@ export const RESET_LIMIT_MESSAGE = `Your clinic has made ${ACCOUNT_TEXT_LIMITS.r
 
 /**
  * Texts off (2026-12-21): what the clinic phone's camera opens as a ready text (SMSTO), for a text that failed because
- * texts are off. Never for an invite or a reset: their texts carry a secret link.
+ * texts are off. Never for an invite or a reset: their texts carry a secret link or code.
  */
 export function clinicPhoneText(m: { kind: string; to: string; body: string; status: string; failureReason?: string }): string | undefined {
   if (m.status !== "failed" || m.failureReason !== FAILURE.textsOff || m.kind === "portal_invite" || m.kind === "password_reset") return undefined;

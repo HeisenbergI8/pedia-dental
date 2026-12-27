@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
-import { FAILURE, FREE_TEXT_KINDS, LINK_MARK, MESSAGE_RETRY_DELAYS_MS, dailyTextCap, isAccountText, isFreeText, textAllowance, manilaMonth, nextSendingTime, smsNumber, smsSegments, textPartsRefusal, uncountedKinds, type LoggedMessageKind, type Tier } from "@pedia/shared";
+import { CODE_MARK, FAILURE, FREE_TEXT_KINDS, LINK_MARK, MESSAGE_RETRY_DELAYS_MS, dailyTextCap, isAccountText, isFreeText, textAllowance, manilaMonth, nextSendingTime, smsNumber, smsSegments, textPartsRefusal, uncountedKinds, type LoggedMessageKind, type Tier } from "@pedia/shared";
 import { addDays, addMonths, format, parseISO } from "date-fns";
 import { lockAccount } from "../clinic/account-lock";
 import { Clock } from "../common/clock";
@@ -123,19 +123,20 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
         return { permanent: FAILURE.noPhone };
       }
       // Texts off (2026-12-21): decided now, at send time, for every kind. Never dispatched, never counted, never "no
-      // contact" (CLINIC_SIDE_FAILURES). Before the mint, so an invite or reset link is never made.
+      // contact" (CLINIC_SIDE_FAILURES). Before the mint, so an invite link or a reset code is never made.
       if (!textsOn(this.env)) {
         await tx.message.update({ where: { id: messageId }, data: { status: "failed", failureReason: FAILURE.textsOff }, select: { id: true } });
         await this.settled(tx, m);
         return { permanent: FAILURE.textsOff };
       }
-      // B11 E5: the link is made now, inside the claim, and exists only in memory until the provider has it.
-      const link = m.linkId ? await this.links.mint(tx, m.linkId) : undefined;
-      if (m.linkId && !link) {
+      // B11 E5: the link or code is made now, inside the claim, and exists only in memory until the provider has it.
+      const secret = m.linkId ? await this.links.mint(tx, m.linkId, m.body.includes(CODE_MARK)) : undefined;
+      if (m.linkId && !secret) {
         await tx.message.update({ where: { id: messageId }, data: { status: "cancelled" }, select: { id: true } }); // used, cancelled or expired
         return { skip: true };
       }
-      const body = outgoingText(link ? m.body.replace(LINK_MARK, link) : m.body, this.env.SMS_SENDER_NAME);
+      // A reset queued before codes still holds [link]; its row has no codeTries, so it is minted a link.
+      const body = outgoingText(secret ? m.body.replace(LINK_MARK, secret).replace(CODE_MARK, secret) : m.body, this.env.SMS_SENDER_NAME);
       const parts = smsSegments(body);
       // B12 decisions 2, 3, 19: past the month's parts a template text fails and is never sent later; account texts always go.
       // Feature 16 (revised): the month's parts are the plan's plus that month's confirmed top-ups (textAllowance). A

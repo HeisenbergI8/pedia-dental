@@ -268,10 +268,13 @@ model PortalLink {
   clinicId    String
   guardianId  String            @db.VarChar(64)
   purpose     PortalLinkPurpose
-  /// SHA-256 of the token, hex. Null until the text is sent; a resent text replaces it.
+  /// SHA-256 of the token, hex, or, while codeTries is set, the HMAC of the code (reset-code.ts). Null until the text
+  /// is sent; a resent text replaces it.
   tokenHash   String?           @unique @db.Char(64)
-  /// Demo deployments only (DEMO_LOGINS): the token itself, for GET /auth/demo-texts (E6).
+  /// Demo deployments only (DEMO_LOGINS): the token or code itself, for GET /auth/demo-texts (E6).
   demoToken   String?           @db.VarChar(64)
+  /// A texted reset's 6-digit code: its wrong tries. Null: a link (invites, desk QR codes, and a code once exchanged).
+  codeTries   Int?
   createdAt   DateTime
   expiresAt   DateTime
   usedAt      DateTime?

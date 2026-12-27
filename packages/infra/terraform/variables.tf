@@ -35,7 +35,7 @@ variable "web_origins" {
 
 variable "web_url" {
   type        = string
-  description = "The web app's address: texted invite and reset links open it (WEB_URL)."
+  description = "The web app's address: texted invite links and the desk's QR codes open it (WEB_URL)."
   validation {
     condition     = startswith(var.web_url, "https://")
     error_message = "web_url must be the web app's https:// address."

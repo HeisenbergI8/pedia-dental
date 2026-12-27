@@ -667,3 +667,55 @@ test.describe("edge cases", () => {
     await expect(childSwitcher(page).getByRole("button")).toHaveText(["Mazie", "Mika"]);
   });
 });
+
+test.describe("forgot password", () => {
+  /** The code the demo "texted" Aliya last, read off the sign-in page in a second tab. */
+  async function textedCode(page: Page) {
+    const tab = await page.context().newPage();
+    await tab.goto("/login");
+    const text = await tab.getByRole("listitem").filter({ hasText: "Password reset" }).first().getByText(/^Code \d{6}$/).textContent();
+    await tab.close();
+    return text!.slice(-6);
+  }
+
+  test("a parent resets their password with the texted code, after a wrong one and a new one", async ({ page }) => {
+    await page.clock.install();
+    await page.goto("/forgot-password");
+    await page.getByLabel("Mobile number or email").fill(USERS.parent);
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await expect(page.getByRole("heading", { name: "Enter your code" })).toBeVisible();
+    await expect(page.getByText(`If ${USERS.parent} has a portal account, we've texted a 6-digit code to its mobile number. It works for 10 minutes.`)).toBeVisible();
+    const field = page.getByLabel("6-digit code");
+    await expect(field).toBeFocused();
+    await expect(page.getByText(/You can ask for a new code in [01]:\d\d\./)).toBeVisible();
+
+    const first = await textedCode(page);
+    await field.fill(String((Number(first) + 1) % 1_000_000).padStart(6, "0"));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByText("That code isn't right, or it has expired.")).toBeVisible();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+
+    await page.clock.fastForward(61_000);
+    await page.getByRole("button", { name: "Text me a new code" }).click();
+    await expect(page.getByText(/we've texted a new code\. Use the newest one\./)).toBeVisible();
+    await expect(field).toHaveValue("");
+    await expect(field).toBeFocused();
+    const code = await textedCode(page);
+    await field.fill(`${code.slice(0, 3)} ${code.slice(3)}`); // as a phone may paste it
+    await page.getByRole("button", { name: "Continue" }).click();
+
+    await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/set-password"); // no token left in the address bar
+    await page.getByLabel("New password").fill("EXAMPLE-reset-1");
+    await page.getByRole("button", { name: "Save and sign in" }).click();
+    await expect(page.getByRole("heading", { name: NOTICE_HEADING })).toBeVisible({ timeout: 30_000 });
+  });
+
+  test("goes back to the number, still filled in, from the code page", async ({ page }) => {
+    await page.goto("/forgot-password");
+    await page.getByLabel("Mobile number or email").fill("0917 123 4567");
+    await page.getByRole("button", { name: "Text me a code" }).click();
+    await page.getByRole("button", { name: "Use a different number" }).click();
+    await expect(page.getByLabel("Mobile number or email")).toHaveValue("0917 123 4567");
+  });
+});

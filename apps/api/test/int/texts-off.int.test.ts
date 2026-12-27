@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_CLINIC_ID, DEMO_PASSWORD, seedPlatform } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, ClinicContext, FAILURE, PORTAL_LINK_LIFETIME_MS, Patient, PortalInvite, PortalResetLink, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, resetNeedsActive,
+  ACCOUNT_TEXT_LIMITS, ClinicContext, FAILURE, PORTAL_LINK_LIFETIME_MS, Patient, PortalInvite, PortalResetLink, RESET_CODE_WRONG, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, resetNeedsActive,
   type RegisterPatientInput,
 } from "@pedia/shared";
 import request from "supertest";
@@ -141,6 +141,8 @@ describe("texts off (2026-12-21)", () => {
     expect((await http(off).post("/api/auth/password-reset").send({ login: "09170000052" })).status).toBe(202);
     await drain(off);
     expect([await links(), await texts(), calls.length]).toEqual([l0, t0, 0]);
+    const code = await http(off).post("/api/auth/password-code").send({ login: "09170000052", code: "482913" });
+    expect([code.status, code.text]).toEqual([400, RESET_CODE_WRONG]); // the ordinary answer: nothing says texts are off
   });
 
   it("fails the number-change warning while texts are off, so staff can send it from the clinic phone (texts off)", async () => {

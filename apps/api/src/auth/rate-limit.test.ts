@@ -26,6 +26,12 @@ describe("rate-limit policy", () => {
     expect(groupOf("POST", "/auth/password-reset")).toBe("auth"); // the address limit still applies; the per-number one is PortalService's
   });
 
+  it("allows 10 code tries per sign-in value and 60 per address per rolling hour, counted by the service", () => {
+    expect(RATE_LIMITS.resetCode).toEqual({ hits: 10, windowSeconds: 3600 });
+    expect(RATE_LIMITS.resetCodeAddress).toEqual({ hits: 60, windowSeconds: 3600 });
+    expect(groupOf("POST", "/auth/password-code")).toBe("auth"); // the 120-a-minute address limit still applies
+  });
+
   it("allows 5 sign-ups and 10 sign-up receipts per address per rolling hour, counted by the service (B12 decision 14)", () => {
     expect(RATE_LIMITS.signup).toEqual({ hits: 5, windowSeconds: 3600 });
     expect(RATE_LIMITS.receipt).toEqual({ hits: 10, windowSeconds: 3600 });

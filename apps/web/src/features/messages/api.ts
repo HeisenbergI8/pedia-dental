@@ -18,7 +18,7 @@ export const KIND_LABEL: Record<LoggedMessageKind, string> = {
   recall: "Recall",
   birthday: "Birthday greeting",
   portal_invite: "Portal invitation",
-  password_reset: "Password reset link",
+  password_reset: "Password reset",
   sign_in_changed: "Sign-in number changed",
 };
 

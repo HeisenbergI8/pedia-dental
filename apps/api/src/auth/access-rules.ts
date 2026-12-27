@@ -192,6 +192,7 @@ export const SELF_CHECKED_RULES: readonly Route[] = [
   { method: "POST", path: "/auth/password-link" },
   { method: "POST", path: "/auth/password-link/accept" },
   { method: "POST", path: "/auth/password-reset" },
+  { method: "POST", path: "/auth/password-code" },
   { method: "GET", path: "/auth/demo-texts" },
   { method: "POST", path: "/operator/auth/login" },
   { method: "GET", path: "/operator/auth/me" },

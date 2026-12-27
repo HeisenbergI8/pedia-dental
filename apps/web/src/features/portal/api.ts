@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, PortalResetLink, Session, type InviteDelivery, type PasswordResetInput, type SetPasswordInput } from "@pedia/shared";
+import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, PortalResetLink, ResetCodeResult, Session, type InviteDelivery, type PasswordResetInput, type ResetCodeInput, type SetPasswordInput } from "@pedia/shared";
 import { ROLE_HOME } from "@/features/auth/access";
 import { messageKeys } from "@/features/messages/api";
 import { api } from "@/lib/api-client";
@@ -75,7 +75,14 @@ export function useRequestReset() {
   });
 }
 
-/** Demo deployments only (B11 E6): the links the demo would have texted. `enabled` once the backend is known to be a demo. */
+/** A texted reset code for the token the set-password page takes. */
+export function useCheckCode() {
+  return useMutation({
+    mutationFn: (input: ResetCodeInput) => api("/auth/password-code", ResetCodeResult, { method: "POST", body: JSON.stringify(input) }),
+  });
+}
+
+/** Demo deployments only (B11 E6): the links and codes the demo would have texted. `enabled` once the backend is known to be a demo. */
 export function useDemoTexts(enabled: boolean) {
   return useQuery({ queryKey: portalKeys.demoTexts, queryFn: () => api("/auth/demo-texts", DemoTexts), enabled });
 }
