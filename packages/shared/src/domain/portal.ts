@@ -33,12 +33,12 @@ export function maskedNumber(phone: string | undefined): string {
 export function accountText(purpose: PortalLinkPurpose, v: { clinicName: string; childName?: string }, link = LINK_MARK): string {
   return purpose === "invite"
     ? `Parent portal invite from ${v.clinicName}${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${link}`
-    : `Password reset from ${v.clinicName}. Set a new parent portal password within 30 minutes. Didn't ask? Ignore this text. ${link}`;
+    : `Password reset from ${v.clinicName}. Set a new parent portal password within 30 minutes. If you did not ask, ignore this text. ${link}`;
 }
 
 /** Audit #21: to the old number when a parent's sign-in number changes. No link, so nothing to take over. */
 export const numberChangedText = (clinicName: string) =>
-  `Sign-in number changed: your Primolar number for ${clinicName} was changed. If this wasn't you, call the clinic.`;
+  `Sign-in number changed: your Primolar number for ${clinicName} was changed. If this was not you, call the clinic.`;
 
 /** Fixed-word texts about a parent's portal account: sent at any hour, and never deciding a child's "no contact". */
 export const ACCOUNT_TEXT_KINDS = ["portal_invite", "password_reset", "sign_in_changed"] as const;

@@ -18,7 +18,7 @@ import { ENV, textsOn, type Env } from "../config/env";
 import { AccountLinks } from "../message-queue/account-links";
 import { MessageQueueService } from "../message-queue/message-queue.service";
 import { allowanceIn, partsIn } from "../message-queue/message-send.handler";
-import { withSenderName } from "../message-queue/sms-provider";
+import { outgoingText } from "../message-queue/sms-provider";
 import { FamilyService, type FamilyGuardian } from "../patients/family.service";
 import { lockPatient } from "../patients/patient-lock";
 import type { Viewer } from "../patients/patient.views";
@@ -200,7 +200,7 @@ export class PortalService implements OnModuleInit {
     const month = manilaMonth(this.clock.today());
     if (uncountedKinds(month).includes("portal_invite")) return;
     const { name: clinicName, tier } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true, tier: true } });
-    const parts = smsSegments(withSenderName(accountText("invite", { clinicName, childName }, `${this.env.WEB_URL}${linkPath("x".repeat(32))}`), this.env.SMS_SENDER_NAME));
+    const parts = smsSegments(outgoingText(accountText("invite", { clinicName, childName }, `${this.env.WEB_URL}${linkPath("x".repeat(32))}`), this.env.SMS_SENDER_NAME));
     const own = (await tx.portalLink.findMany({ where: { clinicId, guardianId, purpose: "invite" }, select: { id: true } })).map((l) => l.id);
     const waiting = await tx.message.count({ where: { kind: "portal_invite", status: "queued", dispatchedAt: null, NOT: { linkId: { in: own } } } });
     if ((await partsIn(tx, month)) + (waiting + 1) * parts > (await allowanceIn(tx, clinicId, tier, month))) throw new ConflictException(inviteTextsUsedUpMessage(month));
