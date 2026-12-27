@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { seedPlatform } from "@pedia/seed";
-import { ClinicUsage, FAILURE, GB, TIER_LIMITS, choiceDeclined, inviteTextsUsedUpMessage, manilaMonth, storageFullMessage } from "@pedia/shared";
+import { ClinicUsage, FAILURE, GB, TIER_LIMITS, accountText, choiceDeclined, inviteTextsUsedUpMessage, linkPath, manilaMonth, smsSegments, storageFullMessage } from "@pedia/shared";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Hasher } from "../../src/auth/hashing";
@@ -205,8 +205,10 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
       const other = ngiti.patients.find((p) => p.id !== kid.id && p.guardians.some((x) => /^09\d{9}$/.test(x.phone) && x.phone !== g.phone))!;
       const g2 = other.guardians.find((x) => /^09\d{9}$/.test(x.phone) && x.phone !== g.phone)!;
       await inClinic(NGITI, () => prisma.portalAccount.updateMany({ where: { guardianId: g2.id }, data: { state: "off" } }));
-      // Room for one invite of about 2 parts, not two.
-      await dispatched(TIER_LIMITS.small.textParts - 3, new Date(`${DEC}-01T09:00:00+08:00`));
+      // Room for one invite, not two, however many parts the wording takes.
+      const { name: clinicName } = await prisma.clinicAccount.findUniqueOrThrow({ where: { id: NGITI }, select: { name: true } });
+      const parts = smsSegments(accountText("invite", { clinicName, childName: other.firstName }, `http://localhost:3000${linkPath("x".repeat(32))}`));
+      await dispatched(TIER_LIMITS.small.textParts - (2 * parts - 1), new Date(`${DEC}-01T09:00:00+08:00`));
       expect((await invite()).status).toBe(200);
       const second = await http().post(`/api/patients/${other.id}/guardians/${g2.id}/portal-invite`).set("Cookie", await owner());
       expect([second.status, second.text]).toEqual([409, inviteTextsUsedUpMessage(DEC)]);
