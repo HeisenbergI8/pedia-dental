@@ -33,7 +33,7 @@ const calls: SmsSend[] = [];
 
 beforeAll(async () => {
   const env = { DEMO_LOGINS: "true", WEB_URL: WEB };
-  [on, off] = await Promise.all([createIntApp({ clock, env }), createIntApp({ clock, env: { ...env, TEXTS_OFF: "true" } })]);
+  [on, off] = await Promise.all([createIntApp({ clock, env: { ...env, SMS_SENDER_NAME: "PRIMOLAR" } }), createIntApp({ clock, env: { ...env, TEXTS_OFF: "true" } })]);
   prisma = on.get(PrismaService);
   await resetDatabase(prisma);
   await seedDatabase(prisma, new Hasher(), { DEMO_LOGINS: true }, platform);
@@ -120,6 +120,7 @@ describe("texts off (2026-12-21)", () => {
     const id = await queueOne(off);
     await drain(on);
     expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatch(/^PRIMOLAR: \S/); // Smart drops a text that doesn't start with the sender name
     expect(await message(id)).toMatchObject({ status: "sent" });
   });
 

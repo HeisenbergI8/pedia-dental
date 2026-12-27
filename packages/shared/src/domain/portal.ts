@@ -29,16 +29,16 @@ export function maskedNumber(phone: string | undefined): string {
   return n ? `0${n.slice(2, 5)} ••• ${n.slice(-4)}` : "your number";
 }
 
-/** Account texts aren't clinic templates (E4): fixed words, the link last so a split text keeps it whole. */
+/** Account texts aren't clinic templates (E4): fixed words, what the text is for first, the link last so a split text keeps it whole. */
 export function accountText(purpose: PortalLinkPurpose, v: { clinicName: string; childName?: string }, link = LINK_MARK): string {
   return purpose === "invite"
-    ? `${v.clinicName}: You're invited to the parent portal${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${link}`
-    : `${v.clinicName}: Reset your parent portal password within 30 minutes. Didn't ask? Ignore this text. ${link}`;
+    ? `Parent portal invite from ${v.clinicName}${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${link}`
+    : `Password reset from ${v.clinicName}. Set a new parent portal password within 30 minutes. Didn't ask? Ignore this text. ${link}`;
 }
 
 /** Audit #21: to the old number when a parent's sign-in number changes. No link, so nothing to take over. */
 export const numberChangedText = (clinicName: string) =>
-  `Your Primolar sign-in number for ${clinicName} was changed. If this wasn't you, call the clinic.`;
+  `Sign-in number changed: your Primolar number for ${clinicName} was changed. If this wasn't you, call the clinic.`;
 
 /** Fixed-word texts about a parent's portal account: sent at any hour, and never deciding a child's "no contact". */
 export const ACCOUNT_TEXT_KINDS = ["portal_invite", "password_reset", "sign_in_changed"] as const;

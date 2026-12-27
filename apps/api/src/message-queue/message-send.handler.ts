@@ -13,7 +13,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { runInTransaction, type Tx } from "../prisma/transaction";
 import { AccountLinks } from "./account-links";
 import { MESSAGE_SEND } from "./message.rows";
-import { SMS_PROVIDER, SmsInDoubt, SmsRejected, type SmsProvider } from "./sms-provider";
+import { SMS_PROVIDER, SmsInDoubt, SmsRejected, type SmsProvider, withSenderName } from "./sms-provider";
 
 /** A Manila month's start and the next one's, as instants (B12 E9). */
 const monthStart = (month: string) => new Date(`${month}-01T00:00:00+08:00`);
@@ -135,7 +135,7 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
         await tx.message.update({ where: { id: messageId }, data: { status: "cancelled" }, select: { id: true } }); // used, cancelled or expired
         return { skip: true };
       }
-      const body = link ? m.body.replace(LINK_MARK, link) : m.body;
+      const body = withSenderName(link ? m.body.replace(LINK_MARK, link) : m.body, this.env.SMS_SENDER_NAME);
       const parts = smsSegments(body);
       // B12 decisions 2, 3, 19: past the month's parts a template text fails and is never sent later; account texts always go.
       // Feature 16 (revised): the month's parts are the plan's plus that month's confirmed top-ups (textAllowance). A

@@ -3,6 +3,13 @@ export type SmsSend = { messageId: string; number: string; body: string };
 /** What the provider took: its reference, and the parts it billed. */
 export type SmsReceipt = { providerRef: string; segments: number };
 
+/**
+ * The words as they go out: the sender name first ("PRIMOLAR: ..."). Smart silently drops a text that doesn't start with
+ * it (Semaphore support, 2026-12-27). Added at send time, so it covers wording clinics edited; counted as billed parts.
+ */
+export const withSenderName = (body: string, senderName: string | undefined): string =>
+  !senderName || body.startsWith(`${senderName}:`) ? body : `${senderName}: ${body}`;
+
 /** Semaphore, or the log driver until an API key is set (decision 11, E11). Picked once, at startup. */
 export interface SmsProvider {
   readonly name: "log" | "semaphore";
