@@ -313,7 +313,7 @@ describe("forgot password on MySQL (decisions 6, 19)", () => {
     const old = cookieOf(await accept(lastToken("639170000009"), pw(6)));
     expect((await reset("0917 000 0009")).status).toBe(202);
     await drain();
-    expect(calls.at(-1)!.body).toMatch(/Reset your parent portal password within 30 minutes\. .* https:\/\/web\.example\.test\/set-password#t=/);
+    expect(calls.at(-1)!.body).toMatch(/^Password reset from .*\. Set a new parent portal password within 30 minutes\. .* https:\/\/web\.example\.test\/set-password#t=/);
     const token = lastToken("639170000009");
     expect(PasswordLink.parse((await check(token)).body).purpose).toBe("reset");
     expect((await accept(token, pw(7))).status).toBe(200);
