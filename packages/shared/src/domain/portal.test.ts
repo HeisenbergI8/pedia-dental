@@ -49,7 +49,7 @@ describe("account texts (E4)", () => {
 describe("account text limits (audit #3, #4, #21)", () => {
   it("treats the sign-in-changed text as an account text, with no link in it", () => {
     expect(isAccountText("sign_in_changed")).toBe(true);
-    expect(numberChangedText("Bulilit")).toBe("Sign-in number changed: your Primolar number for Bulilit was changed. If this wasn't you, call the clinic.");
+    expect(numberChangedText("Bulilit")).toBe("Sign-in number changed: your Primolar number for Bulilit was changed. If this was not you, call the clinic.");
     expect(numberChangedText("Bulilit")).not.toContain(LINK_MARK);
   });
 

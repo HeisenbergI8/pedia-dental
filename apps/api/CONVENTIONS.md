@@ -466,7 +466,9 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   api.semaphore.co/docs, and get the sender name approved on the Semaphore account, **before** setting
   `SEMAPHORE_API_KEY`. `SMS_SENDER_NAME=PRIMOLAR` (decision 18) is set only once Semaphore approves it; until then
   texts are off in production (`textsOn`), and Semaphore's default name is used only outside production.
-- **Every text starts with the sender name** (`withSenderName`, added at send time): Smart silently drops a text that
+- **No apostrophe goes out in a text** (`outgoingText`, at send time, also `&`, quotes and `<>`): Semaphore encodes it
+  as `&#039;` and the text never arrives, though it shows "Sent" (tried 2026-12-27). Write wording without them.
+- **Every text starts with the sender name** (`outgoingText`, added at send time): Smart silently drops a text that
   doesn't start with PRIMOLAR, or that holds a link (Semaphore support, 2026-12-27), and it still shows "Sent". So
   texted invites and resets don't reach Smart numbers; their QR codes do the job.
 - **Texts on or off is `textsOn(env)` in `config/env.ts`, the only answer** (2026-12-21). Production needs both
