@@ -6,8 +6,9 @@ which ship in the API image as `dist/clinic-data.mjs` and run as a one-off execu
 `primolar-release`. Every Google Cloud step here is the owner's or the operator's, never an agent's. Both scripts are
 written to the operator trail.
 
-**Nothing in sections 3 to 7 has been run against Google Cloud yet.** Try the whole flow on the demo deployment first,
-with a demo clinic, before the first real one. If a `gcloud` flag has changed, fix this file.
+**Section 7 (delete) works in production:** it was run on 2026-12-28 for three test clinics. **Sections 3 to 6 (the
+export) have never been run against Google Cloud.** Try them on the demo deployment first, with a demo clinic, before the
+first real one. If a `gcloud` flag has changed, fix this file.
 
 The `<placeholders>` are the only things the operator fills in. `<bucket>` is the files bucket:
 `terraform -chdir=packages/infra/terraform output -raw files_bucket` (it is `<project id>-primolar-files`).
@@ -17,15 +18,33 @@ The `<placeholders>` are the only things the operator fills in. `<bucket>` is th
 - A clinic asks **in writing** (an email from its `contactEmail`, or a signed letter) for its data to be returned,
   deleted, or both, at cancellation. Keep the request with the ticket.
 - "Deleted without return" skips sections 3 to 6.
+- A test clinic of our own needs no request, no handover and no letter: do sections 2 and 7 only.
 - *Confirm with counsel:* the wording of the acknowledgement, and how long to wait for the clinic's confirmation
   (default: 30 days, then delete anyway and say so in writing).
 
 ## 2. Before
 
-1. In the console, cancel the subscription and wait until the paid month is over.
-2. Pause the account.
-3. Note the clinic id and the **exact** name on the account (the purge compares it, trimmed, case-sensitive).
-4. Have your operator user id ready (`--operator`).
+1. End the subscription, in the console (`https://ops.primolar.ph/operator`):
+   - **A paying clinic:** cancel the subscription, wait until the paid month is over, then pause the account.
+   - **An unpaid free trial:** open the clinic, click **End trial now**, then **End trial now** again. This also pauses
+     the account. Nothing is deleted yet, and **Add 3 more days** undoes it.
+
+   ![The console asks before it ends a free trial](images/clinic-delete-1-end-trial.png)
+
+2. Check that the clinic now says **Paused** in Clinic accounts.
+
+   ![Clinic accounts: the three test clinics are paused](images/clinic-delete-2-paused.png)
+
+3. Note the clinic id: open the clinic, and copy the last part of the page's address
+   (`https://ops.primolar.ph/operator/accounts/<clinicId>`). Note the **exact** name on the account too (the purge
+   compares it, trimmed, case-sensitive).
+4. Have your operator user id ready (`--operator`). The console doesn't show it. The API logs it when you save the
+   price list, or pause or reactivate an account, so read it from there and check that the time is one when you did that yourself:
+
+   ```
+   gcloud logging read 'resource.labels.service_name="primolar-api" AND jsonPayload.operatorId:*' --freshness=30d --limit 5 --format='value(timestamp,jsonPayload.operatorId,jsonPayload.msg)'
+   ```
+
 5. Do not run a deploy while sections 3 and 7 are in progress (they change the release job for a while).
 
 ## 3. Export, in production
@@ -153,22 +172,47 @@ The clinic confirms in writing that it opened and kept the copy. Then delete `ha
 
 ## 7. Purge
 
-A one-off execution of the release job again, with this command. It needs no storage settings: the API's own
-instance deletes the files through the outbox.
+**This can't be undone.** Check the clinic id and the name twice, and delete one clinic first before doing several.
+
+**7.1. Run it.** This is a one-off execution of the release job. Fill in the three placeholders and run it on your Mac:
 
 ```
 gcloud run jobs execute primolar-release --region asia-southeast1 --wait \
-  --args='^##^export DATABASE_URL="mysql://$DB_USER:$DB_PASSWORD@localhost/$DB_NAME?socket=$DB_SOCKET" && node dist/clinic-data.mjs purge <clinicId> --confirm "<exact clinic name>" --operator <operatorId>'
+  --args='^##^export S3_BUCKET=script-task-no-storage DATABASE_URL="mysql://$DB_USER:$DB_PASSWORD@localhost/$DB_NAME?socket=$DB_SOCKET" && node dist/clinic-data.mjs purge <clinicId> --confirm "<exact clinic name>" --operator <operatorId>'
 ```
 
+- **Keep `S3_BUCKET=script-task-no-storage`.** Without it the script stops at once with `S3_BUCKET is required outside
+  APP_ENV=local`. It is a stand-in, not a real bucket: the purge never opens the storage itself, the API's own instance
+  deletes the files through the outbox.
 - If the clinic's name has a single quote (`'`) in it, write the command into a file instead, as in step 3.4.
 - The release job signs in as the master user, so the script has the rights it needs.
-- It refuses, and deletes nothing, unless the subscription has ended (cancelled with its paid month over, or an unpaid free trial past its last day), the account is paused and the name matches.
+- It refuses, and deletes nothing, unless the subscription has ended (cancelled with its paid month over, or an unpaid
+  free trial past its last day), the account is paused and the name matches.
 - Running it again after a crash is safe; after it has finished it does nothing.
-- The files go through the outbox within minutes. Check the API's log for `storage.delete` failures (Logs Explorer:
-  `resource.type="cloud_run_revision" resource.labels.service_name="primolar-api" "storage.delete"`).
+
+It worked when the terminal says **has successfully completed**. Note the execution's name in the square brackets:
+
+![The terminal after the delete: the execution has successfully completed](images/clinic-delete-3-job-done.png)
+
+**7.2. Read what was deleted.** The terminal doesn't show it. Put the execution's name in:
+
+```
+gcloud logging read 'resource.type="cloud_run_job" AND labels."run.googleapis.com/execution_name"="<execution name>"' --freshness=1h --order=asc --format='value(textPayload)'
+```
+
+It prints the clinic id, the number of `rows` deleted, `filesQueued` and a count for each table.
+
+**7.3. Check the console.** The clinic shows **No Owner**, 0 branches, 0 staff logins and 0 patients. Every other clinic is
+unchanged.
+
+![Clinic accounts after the delete: the three test clinics are empty](images/clinic-delete-4-deleted.png)
+
+- The name stays in the list as **Paused**, and still counts in "clinics paused" under To do. That is expected.
 - Primolar keeps the account row (now with `purgedAt`; the console's Reactivate is refused), its own invoices and
   receipts, the agreements and the sign-up.
+- If `filesQueued` was more than 0, the files go through the outbox within minutes. Check the API's log for
+  `storage.delete` failures (Logs Explorer: `resource.type="cloud_run_revision"
+  resource.labels.service_name="primolar-api" "storage.delete"`).
 
 ## 8. Tell the clinic in writing
 
