@@ -129,10 +129,11 @@ test("a wrong password, a short PIN and the same PIN are each refused in the dia
   await expect(dialog.getByText("That's already your PIN. Choose a different one.")).toBeVisible();
 });
 
-test("the forgot-password page tells clinic Owners to contact Primolar, the same whatever is typed", async ({ page }) => {
+test("the forgot-password page gives clinic Owners Primolar's number, the same whatever is typed", async ({ page }) => {
   await page.goto("/forgot-password");
-  const line = page.getByText("Clinic Owners: contact Primolar. We'll call you back on the number we have on file.");
+  const line = page.getByText("Clinic Owners: call or text Primolar at 0962 844 6853. We'll call you back on the number we have on file.");
   await expect(line).toBeVisible();
+  await expect(page.getByRole("link", { name: "0962 844 6853" })).toHaveAttribute("href", "tel:09628446853");
   for (const typed of [USERS.owner, "nobody@nowhere.test", "0917 000 0000"]) {
     await page.getByRole("textbox").first().fill(typed);
     await expect(line).toBeVisible();
