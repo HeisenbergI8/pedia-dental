@@ -6,7 +6,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 
 export const EXAMPLE_FIRST = "EXAMPLE-first-choice";
 export const EXAMPLE_SECOND = "EXAMPLE-second-choice";
-type Clinic = { name: string; owner: string; email: string; phone: string };
+type Clinic = { name: string; owner: string; email: string; phone: string; branch?: string; plan?: "Clinic" };
 export const CLINIC: Clinic = { name: "Reset Kids Dental", owner: "Dr. Rina Reset", email: "rina@reset.test", phone: "(046) 413 0555" };
 
 export const valueOf = (scope: Locator, label: string) => scope.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
@@ -30,10 +30,11 @@ export async function newClinic(page: Page, clinic: Clinic = CLINIC) {
   await page.getByRole("button", { name: "New clinic account" }).click();
   const dialog = page.getByRole("dialog", { name: "New clinic account" });
   for (const [label, value] of [
-    ["Clinic name", clinic.name], ["Contact email", clinic.email], ["TIN", "123456789"], ["Branch name", "Silang"],
+    ["Clinic name", clinic.name], ["Contact email", clinic.email], ["TIN", "123456789"], ["Branch name", clinic.branch ?? "Silang"],
     ["Address", "5 Calamba Road, Silang, Cavite"], ["Phone", clinic.phone], ["Full name", clinic.owner],
   ] as const) await dialog.getByLabel(label).fill(value);
   await dialog.getByLabel("Email", { exact: true }).fill(clinic.email);
+  if (clinic.plan) await dialog.getByRole("radio", { name: new RegExp(`^${clinic.plan}`) }).click();
   await dialog.getByRole("radio", { name: /^Use the default look/ }).click();
   await dialog.getByRole("checkbox", { name: /Signed agreement on file/ }).check();
   await dialog.getByRole("button", { name: /^(Create|Open|Add)/ }).click();

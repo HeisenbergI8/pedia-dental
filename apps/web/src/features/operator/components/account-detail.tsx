@@ -230,11 +230,11 @@ function AgreementCard({ row }: { row: AccountOverview }) {
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-ink-muted">Agreement</dt>
-          <dd className="font-medium">{how}</dd>
+          <dd className="font-medium wrap-anywhere">{how}</dd>
         </div>
         <div>
           <dt className="text-ink-muted">Versions and who</dt>
-          <dd className="font-medium">{agreement ? `Terms v${agreement.termsVersion}, DPA v${agreement.dpaVersion}, by ${agreement.acceptedBy}` : "—"}</dd>
+          <dd className="font-medium wrap-anywhere">{agreement ? `Terms v${agreement.termsVersion}, DPA v${agreement.dpaVersion}, by ${agreement.acceptedBy}` : "—"}</dd>
         </div>
         <div>
           <dt className="text-ink-muted">Patients without consent recorded</dt>
@@ -271,7 +271,7 @@ function OwnerCard({ row }: { row: AccountOverview }) {
       }
     >
       {row.owner ? (
-        <p className="text-sm">
+        <p className="text-sm wrap-anywhere">
           <span className="font-semibold">{row.owner.name}</span> · {row.owner.email}
         </p>
       ) : (

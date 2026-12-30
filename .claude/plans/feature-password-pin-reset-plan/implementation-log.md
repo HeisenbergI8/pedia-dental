@@ -33,3 +33,8 @@
 - E2 uses the demo clinic, which has two branches; it never sends the reset.
 
 **Gate (all phases):** `pnpm check` 1,700 passed (686 API, 581 web, 348 shared, 53 infra, 32 seed), `pnpm lint` 0 errors, offline browser 19 of 19 (new spec and the two phone specs), real API browser 4 of 4.
+
+## Fixes after the Tester's first run on a97d4dc (2026-12-30)
+
+- **A password change could undo a reset sent at the same moment** (also live today for staff resets). `IdentityService.changePassword` now locks the login's row before it reads the password, as `changePin` does. New test, 10 timings: 4 failed without the lock, all pass with it.
+- **The reset dialog was wider than a phone with a long branch name, and a very long Owner name pushed its buttons out.** The branch list shrinks, and names wrap in the dialog, the Owner card and the agreement card. New phone test at 375 px.

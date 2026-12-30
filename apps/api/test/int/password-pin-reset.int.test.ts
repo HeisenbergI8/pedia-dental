@@ -288,6 +288,18 @@ describe("Primolar resets a clinic Owner's password", () => {
     expect((await login("owner@gmail.com", temporaryPassword)).status).toBe(200);
   });
 
+  it.each([0, 0, 0, 10, 20, 30, 40, 60, 80, 120])("is never undone by a password change sent at the same moment (reset %i ms after)", async (gap) => {
+    const cookie = await as(OWNER);
+    const later = async () => { await new Promise((r) => setTimeout(r, gap)); return ask(OWNER); };
+    const [changed, asked] = await Promise.all([call("post", "/auth/password", cookie, { current: DEMO_PASSWORD, next: EXAMPLE_CHOSEN }).then((r) => r), later()]);
+    expect(asked.status, asked.text).toBe(200);
+    expect([200, 400, 401]).toContain(changed.status);
+    expect((await cred(...OWNER)).mustChange).toBe(true);
+    expect((await login("owner@gmail.com", ResetOwnerPasswordResult.parse(asked.body).temporaryPassword)).status).toBe(200);
+    expect((await login("owner@gmail.com", EXAMPLE_CHOSEN)).status).toBe(401);
+    if (changed.status === 200) expect([401, 403]).toContain((await call("get", "/patients", sessionCookie(changed))).status);
+  });
+
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("never resets the new Owner when ownership moves at the same moment (round %i)", async (round) => {
     const [from, to] = round % 2 ? ["staff_villanueva", "staff_delacruz"] : ["staff_delacruz", "staff_villanueva"];
     const next = await cred(DEMO_CLINIC_ID, to!);

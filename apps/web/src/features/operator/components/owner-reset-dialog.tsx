@@ -39,7 +39,7 @@ export function OwnerResetDialog({ clinicId, owner, paused, onClose }: { clinicI
     <Dialog open onOpenChange={(o) => !o && !locked && onClose()}>
       <DialogContent showCloseButton={!locked} onCloseAutoFocus={returnFocus}>
         <DialogHeader>
-          <DialogTitle className="pr-6 break-words">{result ? `${owner.name}'s password is reset` : `Reset ${owner.name}'s password?`}</DialogTitle>
+          <DialogTitle className="pr-6 wrap-anywhere">{result ? `${owner.name}'s password is reset` : `Reset ${owner.name}'s password?`}</DialogTitle>
           <DialogDescription>{result ? "Read it to them on the call." : "They are signed out everywhere and must use the new temporary password."}</DialogDescription>
         </DialogHeader>
         {result ? (
@@ -56,13 +56,13 @@ export function OwnerResetDialog({ clinicId, owner, paused, onClose }: { clinicI
             {onFile.error && !onFile.data && <ErrorState what="the clinic's phone number" onRetry={() => void onFile.refetch()} />}
             {onFile.data && !phone && <p className="text-sm">This clinic has no phone number on file, so its Owner&apos;s password can&apos;t be reset here.</p>}
             {phones.length > 1 && (
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="branch-called">Branch you called</Label>
                 <Select value={phone} onValueChange={setChosen} disabled={reset.isPending}>
                   <SelectTrigger id="branch-called" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent className="max-w-[calc(100vw-2rem)]">
                     {phones.map((p) => (
                       <SelectItem key={p.phone} value={p.phone}>
                         {p.branch} · {p.phone}
@@ -75,7 +75,7 @@ export function OwnerResetDialog({ clinicId, owner, paused, onClose }: { clinicI
             {phone && (
               <label htmlFor="called-owner" className="flex min-h-11 cursor-pointer items-start gap-3 py-1 text-sm">
                 <Checkbox id="called-owner" className="mt-0.5" checked={ticked} disabled={reset.isPending} onCheckedChange={(on) => setCalled(on === true ? phone : undefined)} />
-                <span>
+                <span className="min-w-0 wrap-anywhere">
                   I called the clinic on <strong className="whitespace-nowrap">{phone}</strong>, the number on file, and spoke to {owner.name}.
                 </span>
               </label>
