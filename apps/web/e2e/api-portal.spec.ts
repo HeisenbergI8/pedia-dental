@@ -6,7 +6,7 @@ import { USERS, signIn } from "./support/users";
  *   CREATE DATABASE pedia_dental_e2e_b11; then in apps/api: DATABASE_URL=… pnpm db:deploy && DEMO_LOGINS=true pnpm db:seed
  *   DATABASE_URL=… PORT=4150 DEMO_LOGINS=true COOKIE_SECURE=false WEB_URL=http://localhost:3190 pnpm dev:api
  *   NEXT_DIST_DIR=.next-hybrid NEXT_PUBLIC_API_MOCKING=disabled API_PROXY_TARGET=http://localhost:4150 pnpm exec next dev --port 3190
- * The API's worker sends the texts (log driver); DEMO_LOGINS lets /auth/demo-texts show their links and codes. Re-runnable on one
+ * The API's worker sends the reset text (log driver); DEMO_LOGINS lets /auth/demo-texts show its code. Re-runnable on one
  * database: each run registers its own child on its own number. 6 sign-ins and 2 link sign-ins a run.
  */
 test.skip(!process.env.E2E_API, "Needs apps/api and a web server on it: E2E_API=1 E2E_BASE_URL=…");
@@ -21,6 +21,7 @@ const MOBILE = `0917${String(Date.now()).slice(-7)}`; // this run's own number: 
 const [FIRST, SECOND] = [`EXAMPLE-${RUN}-1`, `EXAMPLE-${RUN}-2`];
 const NOTICE_HEADING = "Bulilit Smiles Pediatric Dental's privacy notice";
 let childId = "";
+let inviteLink = ""; // shown to staff once, so the first test keeps it for the parent's
 
 /** Answered by apps/api: Nest stamps `x-request-id`. MSW's passthrough also reports fromServiceWorker(), so not that. */
 const fromApi = async (response: Response) => !!(await response.allHeaders())["x-request-id"];
@@ -36,18 +37,16 @@ async function signInAs(page: Page, email: string) {
   await signIn(page, email);
   await expect(page.getByRole("button", { name: /Account menu/ }).first()).toBeVisible({ timeout: 45_000 });
 }
-/** The newest invite link or reset code the demo "texted" this run's mother, once the API's worker has sent it. */
-async function texted(page: Page, purpose: "invite" | "reset") {
-  let secret = "";
+/** The newest reset code the demo "texted" this run's mother, once the API's worker has sent it. */
+async function textedCode(page: Page) {
+  let code = "";
   await expect
     .poll(async () => {
-      const { texts } = (await (await page.request.get("/api/auth/demo-texts")).json()) as { texts: { name: string; purpose: string; link: string; code?: string }[] };
-      const mine = texts.find((t) => t.name === MOTHER && t.purpose === purpose);
-      secret = mine?.code ?? mine?.link ?? "";
-      return secret;
+      const { texts } = (await (await page.request.get("/api/auth/demo-texts")).json()) as { texts: { name: string; purpose: string; code?: string }[] };
+      return (code = texts.find((t) => t.name === MOTHER && t.purpose === "reset")?.code ?? "");
     }, { timeout: 30_000 })
     .not.toBe("");
-  return secret;
+  return code;
 }
 /** The parent's own browser: a second context, with the project's address and clock zone. */
 const parentPage = async (browser: Browser) =>
@@ -68,16 +67,44 @@ test("front desk invites a guardian from the child's Overview, and the status sh
 
   await viaApi(page, /^\/api\/patients\/[^/]+\/portal-access$/, "GET", 200, () => page.goto(`/patients/${childId}`));
   await expect(page.getByText("Portal: not invited")).toBeVisible();
+  // Held on its way: the dialog can't be closed, so the link always reaches staff.
+  let release = () => {};
+  await page.route(/\/portal-invite$/, async (route) => {
+    await new Promise<void>((done) => (release = done));
+    await route.continue();
+  });
+  const answered = loads(page, /\/portal-invite$/, "POST");
   await page.getByRole("button", { name: "Invite to portal" }).click();
-  await viaApi(page, /\/portal-invite$/, "POST", 200, () => page.getByRole("button", { name: /Text the link/ }).click());
-  await expect(page.getByText(`Invite sent to ${MOBILE.slice(0, 4)} ••• ${MOBILE.slice(-4)}`)).toBeVisible();
+  const making = page.getByRole("dialog", { name: `Invite ${MOTHER} to the parent portal` });
+  await expect(making).toContainText("Making the QR code and link");
+  await page.keyboard.press("Escape");
+  await expect(making).toBeVisible();
+  await expect(making.getByRole("button", { name: "Close" })).toHaveCount(0);
+  await expect(page.getByText("Making the link…")).toBeDisabled();
+  release();
+  const res2 = await answered;
+  expect([res2.status(), await fromApi(res2)]).toEqual([200, true]);
+  await page.unroute(/\/portal-invite$/);
+  const dialog = page.getByRole("dialog", { name: "Scan to join the parent portal" });
+  await expect(dialog.getByRole("img", { name: `Portal invite for ${MOTHER}` })).toBeVisible();
+  inviteLink = await dialog.getByLabel("Or send them this link").inputValue();
+  expect(inviteLink).toMatch(/\/set-password#t=[\w-]{32}$/);
+  await dialog.getByRole("button", { name: "Done" }).click();
   await expect(page.getByText(/^Portal: invited on /)).toBeVisible();
   await expect(page.getByRole("button", { name: "Resend invite" })).toBeVisible();
+
+  // A page opened before 2026-12-30 asks for a text, by name or with no body: refused in plain words, and the link lives.
+  for (const options of [{ data: { delivery: "text" } }, {}]) {
+    const old = await page.request.post(`/api/patients/${childId}/guardians/${guardian.id}/portal-invite`, options);
+    expect([old.status(), await old.text()]).toEqual([409, "Invites aren't sent by text anymore. Refresh this page, then show the parent the QR code or copy the link."]);
+  }
+  const texts = (await (await page.request.get(`/api/messages?patientId=${childId}`)).json()) as unknown[];
+  expect(texts).toEqual([]);
 });
 
-test("the invited parent opens the texted link, sets a password, reads the notice and sees only their child (CHUNKS B11 done-when)", async ({ page, browser }) => {
+test("the invited parent opens the invite link, sets a password, reads the notice and sees only their child (CHUNKS B11 done-when)", async ({ page, browser }) => {
   await signInAs(page, USERS.frontdesk);
-  const link = await texted(page, "invite");
+  const link = inviteLink;
   const parent = await parentPage(browser);
   await viaApi(parent, /^\/api\/auth\/password-link$/, "POST", 200, () => parent.goto(link));
   await expect(parent.getByRole("heading", { name: "Welcome, Rosa" })).toBeVisible();
@@ -115,7 +142,7 @@ test("the parent signs in with their mobile number, forgets the password and res
   await expect(parent.getByText(`If ${MOBILE} has a portal account, we've texted it a 6-digit code. It works for 10 minutes.`)).toBeVisible();
 
   await signInAs(page, USERS.frontdesk);
-  const code = await texted(page, "reset");
+  const code = await textedCode(page);
   expect(code).toMatch(/^\d{6}$/);
   const field = parent.getByLabel("6-digit code");
   const next = parent.getByRole("button", { name: "Continue" });

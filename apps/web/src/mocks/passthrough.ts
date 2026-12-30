@@ -136,8 +136,8 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/patients/:id/documents" },
   { method: "POST", path: "/patients/:id/documents" },
   { method: "GET", path: "/files/:token" },
-  // B11: parents' portal accounts (PortalAccessController, PasswordLinksController). Invite and reset texts are queued
-  // by the API and sent by its worker; on a demo deployment (DEMO_LOGINS) /auth/demo-texts lists their links and codes.
+  // B11: parents' portal accounts (PortalAccessController, PasswordLinksController). Reset texts are queued
+  // by the API and sent by its worker; on a demo deployment (DEMO_LOGINS) /auth/demo-texts lists invite links and reset codes.
   { method: "GET", path: "/patients/:id/portal-access" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-invite" },
   { method: "POST", path: "/patients/:id/guardians/:guardianId/portal-off" },

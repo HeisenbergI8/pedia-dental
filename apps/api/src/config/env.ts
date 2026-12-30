@@ -70,7 +70,7 @@ const Env = z.object({
   // Text-abuse limits: the most billed parts every clinic together may send in a Manila day. Unset = the automatic cap
   // alone (dailyTextCap: the clinics' months over 30 days, times 3, at least 500); set, the smaller of the two.
   SMS_DAILY_PARTS_MAX: z.coerce.number().int().min(1).optional(),
-  // B11: the web app's address, which texted invite links and the desk's QR codes open. Set it in production (the default is dev's).
+  // B11: the web app's address, which invite links and the desk's QR codes open. Set it in production (the default is dev's).
   WEB_URL: z.url().default("http://localhost:3000"),
   // #2: the origin lock. Every request but the health probes must carry it in X-Primolar-Origin (origin-check.ts),
   // which only the web's /api proxy sends. It also keys texted reset codes (portal/reset-code.ts). Required outside APP_ENV=local (from Secret Manager, primolar-origin-secret).

@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, GoneException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, PORTAL_LINK_LIFETIME_MS, FORGOT_PASSWORD_PATH, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_WRONG, RESET_TEXTS_PER_HOUR, accountText, passwordIsLogin, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, linkPath, manilaMonth, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber, smsSegments, uncountedKinds,
-  type DemoTexts, type InviteDelivery, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type PortalResetLink, type ResetCodeInput, type ResetCodeResult, type Session, type SetPasswordInput,
+  ACCOUNT_TEXT_LIMITS, LOGIN_PASSWORD_MESSAGE, RESET_LIMIT_MESSAGE, PORTAL_LINK_LIFETIME_MS, FORGOT_PASSWORD_PATH, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_WRONG, RESET_TEXTS_PER_HOUR, passwordIsLogin, inviteLimitMessage, inviteLimitReached, linkPath, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, resetText, rolesCan, smsNumber,
+  type DemoTexts, type PasswordLink, type PasswordLinkInput, type PasswordResetInput, type PortalAccess, type PortalInvite, type PortalLinkPurpose, type PortalResetLink, type ResetCodeInput, type ResetCodeResult, type Session, type SetPasswordInput,
 } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -17,8 +17,6 @@ import { requestContext } from "../common/request-context";
 import { ENV, textsOn, type Env } from "../config/env";
 import { AccountLinks } from "../message-queue/account-links";
 import { MessageQueueService } from "../message-queue/message-queue.service";
-import { allowanceIn, partsIn } from "../message-queue/message-send.handler";
-import { outgoingText } from "../message-queue/sms-provider";
 import { FamilyService, type FamilyGuardian } from "../patients/family.service";
 import { lockPatient } from "../patients/patient-lock";
 import type { Viewer } from "../patients/patient.views";
@@ -28,7 +26,7 @@ import { runInTransaction, type Tx } from "../prisma/transaction";
 import { RESET_ANSWER_MS, atLeast } from "./at-least";
 import { codeHash, codeKey, newCode, sameHash } from "./reset-code";
 
-/** Audit #23: the seeded demo clinics, the only ones whose texted links a demo deployment lists. */
+/** Audit #23: the seeded demo clinics, the only ones whose links a demo deployment lists. */
 const DEMO_CLINIC_IDS: readonly string[] = [DEMO_CLINIC_ID, NGITI_ID, IPIN_ID];
 
 const GONE = "This link has expired or was already used.";
@@ -152,12 +150,12 @@ export class PortalService implements OnModuleInit {
   }
 
   /** The guardian a staff route names, under the patient's lock: 404s in the mock's words. */
-  private async guardianOn(tx: Tx, patientId: string, guardianId: string): Promise<{ g: FamilyGuardian; firstName: string }> {
+  private async guardianOn(tx: Tx, patientId: string, guardianId: string): Promise<FamilyGuardian> {
     await lockPatient(tx, patientId);
     const family = await this.family.familyOf(tx, patientId);
     const g = family?.guardians.find((x) => x.guardianId === guardianId);
     if (!family || !g) throw new NotFoundException(`This guardian isn't on ${family?.firstName ?? "this child"}'s record`);
-    return { g, firstName: family.firstName };
+    return g;
   }
 
   /** Withdraws the waiting texts of this guardian's live links, then cancels the links (E9's order). */
@@ -185,58 +183,28 @@ export class PortalService implements OnModuleInit {
     return link.id;
   }
 
-  /** A new invite link or reset code, and its text in the log with [link] or [code] (E4); sent now, at any hour (decisions 3, 12, 20). */
-  private async sendLink(tx: Tx, purpose: PortalLinkPurpose, g: FamilyGuardian, patientId: string, childName?: string): Promise<void> {
-    const clinicId = ownClinicId();
-    const link = { id: await this.newLink(tx, purpose, g.guardianId, purpose === "reset") };
-    const { name: clinicName } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true } });
-    await this.queue.queueAccountText(tx, {
-      kind: purpose === "invite" ? "portal_invite" : "password_reset",
-      patientId,
-      guardian: g,
-      linkId: link.id,
-      body: accountText(purpose, { clinicName, childName }),
-    });
+  /** A new reset code, and its text in the log with [code] (E4); sent now, at any hour (decisions 3, 12, 20). */
+  private async sendResetCode(tx: Tx, g: FamilyGuardian, patientId: string): Promise<void> {
+    const linkId = await this.newLink(tx, "reset", g.guardianId, true);
+    const { name: clinicName } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: ownClinicId() }, select: { name: true } });
+    await this.queue.queueAccountText(tx, { kind: "password_reset", patientId, guardian: g, linkId, body: resetText(clinicName) });
   }
 
   /**
-   * Text-abuse limits: an invite counts toward the clinic's month (staff send it), so one the month can't carry is
-   * refused here, before the older link is cancelled. The sender checks again (the authoritative count), as for any
-   * text; this only gives staff the reason at once. The link's length is a real token's (24 bytes, base64url).
-   * Invites still waiting to be sent count too, at this invite's size (two invites back to back can't both pass), except
-   * this guardian's own, which this invite withdraws. Before INVITES_COUNT_FROM, invites don't count at all.
+   * POST …/portal-invite: invite, or resend (decision 5: the older link stops, and an old invite text still waiting is
+   * withdrawn). Sends no text: the link is handed back once, for staff to show as a QR code or copy.
    */
-  private async refuseIfNoTexts(tx: Tx, clinicId: string, guardianId: string, childName: string): Promise<void> {
-    // Texts off (2026-12-21): no texted invites; the QR code works.
-    if (!textsOn(this.env)) throw new ConflictException(TEXTS_OFF_INVITE);
-    // Free trial (decision 18): no texted invites until the clinic pays; the QR code works.
-    if ((await tx.subscription.findUnique({ where: { clinicId }, select: { trialEndsOn: true } }))?.trialEndsOn) throw new ConflictException(TRIAL_INVITE_NO_TEXT);
-    const month = manilaMonth(this.clock.today());
-    if (uncountedKinds(month).includes("portal_invite")) return;
-    const { name: clinicName, tier } = await tx.clinicAccount.findUniqueOrThrow({ where: { id: clinicId }, select: { name: true, tier: true } });
-    const parts = smsSegments(outgoingText(accountText("invite", { clinicName, childName }, `${this.env.WEB_URL}${linkPath("x".repeat(32))}`), this.env.SMS_SENDER_NAME));
-    const own = (await tx.portalLink.findMany({ where: { clinicId, guardianId, purpose: "invite" }, select: { id: true } })).map((l) => l.id);
-    const waiting = await tx.message.count({ where: { kind: "portal_invite", status: "queued", dispatchedAt: null, NOT: { linkId: { in: own } } } });
-    if ((await partsIn(tx, month)) + (waiting + 1) * parts > (await allowanceIn(tx, clinicId, tier, month))) throw new ConflictException(inviteTextsUsedUpMessage(month));
-  }
-
-  /**
-   * POST …/portal-invite: invite, or resend (decision 5: the older link and its text are withdrawn). `text` queues the
-   * text; `qr` sends none and hands the link back for staff to show, so it needs no text left in the month.
-   */
-  async invite(viewer: Viewer, patientId: string, guardianId: string, delivery: InviteDelivery = "text"): Promise<PortalInvite> {
+  async invite(viewer: Viewer, patientId: string, guardianId: string): Promise<PortalInvite> {
     return runInTransaction(this.prisma, async (tx) => {
       const clinicId = await lockAccount(tx);
-      const { g, firstName } = await this.guardianOn(tx, patientId, guardianId);
+      const g = await this.guardianOn(tx, patientId, guardianId);
       const a = await tx.portalAccount.findUnique({ where: { clinicId_guardianId: { clinicId, guardianId } }, select: { state: true } });
       if (a?.state === "active") throw new ConflictException(`${g.fullName} already uses the portal`);
       const blocked = await this.blocked(tx, g);
       if (blocked) throw new ConflictException(blocked);
-      // Audit #4: invites are account texts (never refused for the plan, never counted), so they have their own limits:
-      // per guardian and per clinic in the last day, counted under the clinic's lock.
+      // Audit #4: invites per guardian and per clinic in the last day, counted under the clinic's lock.
       const over = inviteLimitReached(await this.linksSince(tx, "invite", guardianId), await this.linksSince(tx, "invite"));
       if (over) throw new HttpException(inviteLimitMessage(over, g.fullName), HttpStatus.TOO_MANY_REQUESTS);
-      if (delivery === "text") await this.refuseIfNoTexts(tx, clinicId, guardianId, firstName);
       await this.cancelLinks(tx, guardianId);
       const now = this.clock.now();
       const invited = { state: "invited" as const, invitedAt: now, invitedBy: viewer.name, turnedOffAt: null };
@@ -246,11 +214,10 @@ export class PortalService implements OnModuleInit {
         update: invited,
         select: { guardianId: true },
       });
-      let link: string | undefined;
-      if (delivery === "text") await this.sendLink(tx, "invite", g, patientId, firstName);
-      else link = await this.mint(tx, await this.newLink(tx, "invite", guardianId));
+      const link = await this.mint(tx, await this.newLink(tx, "invite", guardianId));
+      if (!link) throw new GoneException(GONE); // just made: can't happen
       await this.audit.record("create", "Portal invitation", patientId, tx);
-      return { ...(await this.accessOf(tx, g)), ...(link && { link }) };
+      return { ...(await this.accessOf(tx, g)), link };
     });
   }
 
@@ -262,7 +229,7 @@ export class PortalService implements OnModuleInit {
   async resetLink(patientId: string, guardianId: string): Promise<PortalResetLink> {
     return runInTransaction(this.prisma, async (tx) => {
       const clinicId = await lockAccount(tx);
-      const { g } = await this.guardianOn(tx, patientId, guardianId);
+      const g = await this.guardianOn(tx, patientId, guardianId);
       const a = await tx.portalAccount.findUnique({ where: { clinicId_guardianId: { clinicId, guardianId } }, select: { state: true } });
       if (a?.state !== "active") throw new ConflictException(resetNeedsActive(g.fullName));
       if ((await this.linksSince(tx, "reset")) >= ACCOUNT_TEXT_LIMITS.resetsPerClinic) throw new HttpException(RESET_LIMIT_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
@@ -281,7 +248,7 @@ export class PortalService implements OnModuleInit {
     const clinicId = ownClinicId();
     const status = await runInTransaction(this.prisma, async (tx) => {
       await lockAccount(tx);
-      const { g } = await this.guardianOn(tx, patientId, guardianId);
+      const g = await this.guardianOn(tx, patientId, guardianId);
       const a = await tx.portalAccount.findUnique({ where: { clinicId_guardianId: { clinicId, guardianId } }, select: { state: true } });
       if (!a || a.state === "off") throw new ConflictException(`${g.fullName} doesn't have portal access`);
       await this.cancelLinks(tx, guardianId);
@@ -296,7 +263,7 @@ export class PortalService implements OnModuleInit {
 
   /**
    * Decision 15, from a guardian edit (PatientWritesService, in its transaction, after its locks): the mobile sign-in
-   * follows the new number, and links already texted to the old one stop working. 409 when another parent signs in
+   * follows the new number, and links made for the old one stop working. 409 when another parent signs in
    * with it or was invited on it (decision 14) and this guardian has portal access. Returns the login whose sessions
    * the caller ends after its commit.
    *
@@ -317,7 +284,7 @@ export class PortalService implements OnModuleInit {
     }
     const holder = n ? await this.numberHolder(tx, n, g.guardianId) : undefined;
     if (holder) throw new ConflictException(clashText(g, holder));
-    // A link already texted went to the old number (a lost phone, a typo): it stops working. Staff resend an invite.
+    // A link already given may have gone to the old number (a lost phone, a typo): it stops working. Staff resend an invite.
     await this.cancelLinks(tx, g.guardianId);
     if (a.state !== "active") return undefined; // an invite reads the number when it is accepted
     const moved = await this.identity.followPhone(tx, clinicId, g.guardianId, n ?? null, clashText(g, { fullName: "another parent" }));
@@ -468,7 +435,7 @@ export class PortalService implements OnModuleInit {
             })).map((l) => l.id);
             if (live.length && (await tx.message.count({ where: { linkId: { in: live }, status: { in: ["queued", "sent"] } } }))) return;
             await this.cancelLinks(tx, guardianId, "reset"); // only the newest reset works, and its tries start from zero
-            await this.sendLink(tx, "reset", g, g.firstChildId);
+            await this.sendResetCode(tx, g, g.firstChildId);
             await this.audit.record("create", "Password reset (requested)", undefined, tx);
           }),
         );

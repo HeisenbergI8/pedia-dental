@@ -3,7 +3,7 @@ import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
   ACCOUNT_TEXT_LIMITS, DemoTexts, FAILURE, LoginResult, Message, PORTAL_LINK_LIFETIME_MS, PasswordLink, Patient, PortalAccess, PortalInvite, PortalResetLink, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_WRONG, RESET_LIMIT_MESSAGE, ResetCodeResult,
-  Session, IDEMPOTENCY_HEADER, TEXTS_OFF_INVITE, inviteLimitMessage, numberChangedText, resetNeedsActive, type RegisterPatientInput,
+  Session, IDEMPOTENCY_HEADER, INVITE_QR_ONLY, inviteLimitMessage, numberChangedText, resetNeedsActive, type RegisterPatientInput,
 } from "@pedia/shared";
 import { DEMO_PASSWORD } from "@pedia/seed";
 import { api } from "@/lib/api-client";
@@ -40,8 +40,9 @@ async function family(name: string, phone: string, reminders = true) {
   return api("/patients", Patient, post(input));
 }
 const access = (id: string) => api(`/patients/${id}/portal-access`, z.array(PortalAccess));
-const invite = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalAccess, post());
-const inviteQr = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalInvite, post({ delivery: "qr" }));
+const invite = (id: string, g: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalInvite, post({ delivery: "qr" }));
+/** An old page's request: `body` as typed, or none. */
+const inviteRaw = (id: string, g: string, body?: string) => api(`/patients/${id}/guardians/${g}/portal-invite`, PortalInvite, { ...post(), body });
 /** Obviously fake test passwords (8+ characters, the staff rule). */
 const pw = (n: number) => `fake-pw-${n}-EXAMPLE`;
 const tokenOf = async (name: string) => (await api("/auth/demo-texts", DemoTexts)).texts.find((t) => t.name === name)!.link.split("#t=")[1]!;
@@ -63,24 +64,22 @@ describe("portal invitations (B11)", () => {
     expect((await access(sibling().id))[0]).toMatchObject({ state: "active" });
   });
 
-  it("invites by text even when the family declined reminders, with the link kept out of the log (decisions 3, 20, E4)", async () => {
+  it("invites a family that declined reminders, texting nothing (decisions 3, 20)", async () => {
     const kid = await family("Bo", "09170000002", false);
     const before = Date.now();
     const status = await invite(kid.id, "g_m_Bo");
     expect(status.state).toBe("invited");
     expect(Date.parse(status.inviteExpiresAt!) - before).toBeGreaterThanOrEqual(72 * 3_600_000 - 1000);
-    const [text] = await api(`/messages?patientId=${kid.id}`, z.array(Message));
-    expect(text).toMatchObject({ kind: "portal_invite", to: "09170000002", status: "queued" });
-    expect(text!.body).toContain("[link]");
+    expect(await api(`/messages?patientId=${kid.id}`, z.array(Message))).toEqual([]);
   });
 
-  it("shows a QR invite's link once and texts nothing; the link works and a later text invite stops it (2026-12-02)", async () => {
+  it("shows a QR invite's link once and texts nothing; the link works and a later invite stops it (2026-12-02)", async () => {
     const kid = await family("Qi", "09170000097");
-    const shown = await inviteQr(kid.id, "g_m_Qi");
+    const shown = await invite(kid.id, "g_m_Qi");
     expect(shown).toMatchObject({ state: "invited" });
     expect(shown.link).toContain("/set-password#t=");
     expect(await api(`/messages?patientId=${kid.id}`, z.array(Message))).toEqual([]);
-    const token = shown.link!.split("#t=")[1]!;
+    const token = shown.link.split("#t=")[1]!;
     expect(await api("/auth/password-link", PasswordLink, post({ token }))).toMatchObject({ purpose: "invite", name: "Rosa Qi" });
     await invite(kid.id, "g_m_Qi");
     await expect(api("/auth/password-link", PasswordLink, post({ token }))).rejects.toThrow(/expired or was already used/);
@@ -89,18 +88,31 @@ describe("portal invitations (B11)", () => {
 
   it("refuses an unknown delivery with a 400 and changes nothing", async () => {
     const kid = await family("Qx", "09170000098");
-    const raw = (body: string) => api(`/patients/${kid.id}/guardians/g_m_Qx/portal-invite`, PortalInvite, { ...post(), body });
-    for (const body of [JSON.stringify({ delivery: "email" }), "null", "{bad"]) await expect(raw(body)).rejects.toMatchObject({ status: 400 });
+    for (const body of [JSON.stringify({ delivery: "email" }), "null", "{bad"]) await expect(inviteRaw(kid.id, "g_m_Qx", body)).rejects.toMatchObject({ status: 400 });
     expect((await access(kid.id))[0]).toMatchObject({ state: "not_invited" });
     expect(await api(`/messages?patientId=${kid.id}`, z.array(Message))).toEqual([]);
+  });
+
+  it("refuses a texted invite, asked for by name or with no body, and changes nothing (old pages)", async () => {
+    const kid = await family("Qo", "09170000096");
+    const token = (await invite(kid.id, "g_m_Qo")).link.split("#t=")[1]!;
+    const state = async () => structuredClone([await access(kid.id), db.portalAccounts.find((a) => a.guardianId === "g_m_Qo"), db.messages.length]);
+    const before = await state();
+    for (const body of [JSON.stringify({ delivery: "text" }), "{}", undefined]) {
+      await expect(inviteRaw(kid.id, "g_m_Qo", body)).rejects.toMatchObject({ status: 409, message: INVITE_QR_ONLY });
+    }
+    expect(await state()).toEqual(before);
+    expect(await api("/auth/password-link", PasswordLink, post({ token }))).toMatchObject({ purpose: "invite" }); // the link staff already gave still works
   });
 
   it("cancels the older link and text on a resend (decision 5)", async () => {
     const kid = await family("Cy", "09170000003");
     await invite(kid.id, "g_m_Cy");
+    // A text still waiting, as the release before 2026-12-30 left them.
+    db.messages.push({ ...db.messages[0]!, id: "old_invite", patientId: kid.id, kind: "portal_invite", to: "09170000003", status: "queued", sendAt: new Date().toISOString() });
     await invite(kid.id, "g_m_Cy");
     expect((await api("/auth/demo-texts", DemoTexts)).texts.filter((t) => t.name === "Rosa Cy")).toHaveLength(1);
-    expect((await api(`/messages?patientId=${kid.id}`, z.array(Message))).map((m) => m.status).sort()).toEqual(["cancelled", "queued"]);
+    expect((await api(`/messages?patientId=${kid.id}`, z.array(Message))).map((m) => [m.kind, m.status])).toEqual([["portal_invite", "cancelled"]]);
   });
 
   it("refuses a second guardian on a number another parent uses, and a parent already active (decision 14)", async () => {
@@ -121,7 +133,7 @@ describe("portal invitations (B11)", () => {
     expect((await invite(kid.id, "g_m_Fe")).state).toBe("invited");
   });
 
-  it("stops a link already texted to the old number when staff change the number (decision 15, B11 audit)", async () => {
+  it("stops an invite link made before staff change the number (decision 15, B11 audit)", async () => {
     const kid = await family("Hu", "09170000007");
     await invite(kid.id, "g_m_Hu");
     expect((await api("/auth/demo-texts", DemoTexts)).texts.some((t) => t.name === "Rosa Hu")).toBe(true);
@@ -349,9 +361,9 @@ describe("texts off (2026-12-21)", () => {
   async function activeParent(name: string, phone: string) {
     signIn(FRONT_DESK);
     const kid = await family(name, phone);
-    const { link } = await inviteQr(kid.id, `g_m_${name}`);
+    const { link } = await invite(kid.id, `g_m_${name}`);
     signIn(null);
-    await accept(tokenIn(link!), pw(20));
+    await accept(tokenIn(link), pw(20));
     signIn(FRONT_DESK);
     return kid;
   }
@@ -361,8 +373,8 @@ describe("texts off (2026-12-21)", () => {
     try {
       signIn(FRONT_DESK);
       const kid = await family("Oy", "09170000051");
-      await expect(invite(kid.id, "g_m_Oy")).rejects.toMatchObject({ status: 409, message: TEXTS_OFF_INVITE });
-      expect((await inviteQr(kid.id, "g_m_Oy")).link).toMatch(/\/set-password#t=/);
+      await expect(inviteRaw(kid.id, "g_m_Oy")).rejects.toMatchObject({ status: 409, message: INVITE_QR_ONLY });
+      expect((await invite(kid.id, "g_m_Oy")).link).toMatch(/\/set-password#t=/);
     } finally {
       setTextsOff(null);
     }

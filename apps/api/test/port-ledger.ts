@@ -33,7 +33,6 @@ export const PORT_LEDGER: Readonly<Record<string, Readonly<Record<string, Ported
     "stores the same photo on a bigger plan, counting it once however often it is replaced": { api: "test/int/patient-photo.int.test.ts › stores the same photo on a bigger plan, counting it once however often it is replaced" }, // was a gap: written for B13c1
     "logs a template text past the month's parts as not sent": { api: "test/int/allowances.int.test.ts › sends one of two reminders at 499 of 500 parts and fails the other" }, // texts.inUse counted: test/int/allowances.int.test.ts › shows the same storage and texts on the Plan and in the console
     "shows the console the same usage as the Owner (decision 17)": { api: "test/int/allowances.int.test.ts › shows the same storage and texts on the Plan and in the console" },
-    "still sends an invite in November 2026 with the month's texts used, as invites count only from December (text-abuse limits)": { api: "test/int/allowances.int.test.ts › never counts nor refuses an invite before December 2026, so onboarding invites stay free (rollout)" }, // the December refusal: test/int/allowances.int.test.ts › refuses an invite at once when the month's texts are used, until a top-up makes room
     "never counts or refuses an invite before December 2026, so onboarding invites stay free (text-abuse limits)": { api: "test/int/allowances.int.test.ts › never counts nor refuses an invite before December 2026, so onboarding invites stay free (rollout)" },
   },
   "cross-branch.test.ts": {
@@ -93,13 +92,13 @@ export const PORT_LEDGER: Readonly<Record<string, Readonly<Record<string, Ported
     "stops only the Owner when the Terms change, until they accept (#9)": { api: "test/int/privacy.int.test.ts › stops only the Owner when the Terms change, until they accept (#9)" }, // was a gap: written for B13c1
     "asks a staff login to acknowledge confidentiality once per version (#21)": { api: "test/int/auth-steps.int.test.ts › takes a login the Owner added from its temporary password, through confidentiality, to work" }, // was a gap: written for B13c1 (extends it); the 403 text: access-guard.int "holds a login that must change its password, or hasn't acknowledged confidentiality"
   },
-  // portal.test.ts: 16 cases; 2 have an identical API title ("stops a link already texted to the old number ...",
-  // "is front desk's, the Owner's and admins': ...").
+  // portal.test.ts: 17 cases; 3 have an identical API title ("stops an invite link made before staff ...",
+  // "refuses a texted invite, asked for by name ...", "is front desk's, the Owner's and admins': ...").
   "portal.test.ts": {
-    "shows a QR invite's link once and texts nothing; the link works and a later text invite stops it (2026-12-02)": { api: "test/int/portal.int.test.ts › shows a QR invite's link once, texts nothing, and the link signs the parent up; a later invite stops it (2026-12-02)" },
+    "shows a QR invite's link once and texts nothing; the link works and a later invite stops it (2026-12-02)": { api: "test/int/portal.int.test.ts › shows a QR invite's link once, texts nothing, and the link signs the parent up; a later invite stops it (2026-12-02)" },
     "shows a new family as not invited, the landline as blocked, and a seeded parent as active (decisions 1, 13, 17)": { api: "test/int/portal.int.test.ts › shows a new family as not invited, with the landline blocked (decisions 1, 17)" }, // was a gap: written for B13c1 (extends it)
-    "invites by text even when the family declined reminders, with the link kept out of the log (decisions 3, 20, E4)": { api: "test/int/portal.int.test.ts › texts an invite at night to a family that declined reminders, the real link only to the phone (decisions 12, 20, E5)" },
-    "cancels the older link and text on a resend (decision 5)": { api: "test/int/portal.int.test.ts › makes only the newest link work: a resend, and a retry after a failed send (decision 5, E5)" }, // was a gap: written for B13c1 (extends it)
+    "invites a family that declined reminders, texting nothing (decisions 3, 20)": { api: "test/int/portal.int.test.ts › hands staff an invite's link at any hour, even for a family that declined reminders, keeping only its hash (decisions 12, 20, E5)" },
+    "cancels the older link and text on a resend (decision 5)": { api: "test/int/portal.int.test.ts › makes only the newest link work, and a resend withdraws an invite text still waiting (decision 5)" }, // was a gap: written for B13c1 (extends it)
     "refuses a second guardian on a number another parent uses, and a parent already active (decision 14)": { api: "test/int/portal.int.test.ts › refuses a second guardian on a number another parent uses, under parallel invites too (decision 14)" }, // was a gap: written for B13c1 (extends it)
     "turns access off and can invite again (decision 18)": { api: "test/int/portal.int.test.ts › turns access off: the parent is signed out and can be invited again (decision 18)" },
     "signs a seeded parent in by their number, in any common form, on the demo password (decision 13)": { api: "test/int/portal-sign-in.int.test.ts › opens the same login from the number in any common form, and from the email" },

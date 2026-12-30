@@ -204,7 +204,7 @@ function DemoLogins({ logins, password }: Pick<DemoAccounts, "logins" | "passwor
   );
 }
 
-/** Demo deployments only (B11 E6): the invite links and reset codes the demo would have texted. */
+/** Demo deployments only (B11 E6): parents' invite links, and the links and codes for new passwords. */
 function DemoTextsList() {
   const { data } = useDemoTexts(true); // rendered only once the backend is a demo
   if (!data?.texts.length) return null;
@@ -212,7 +212,7 @@ function DemoTextsList() {
     <section aria-labelledby="demo-texts" className="space-y-3">
       <div>
         <h2 id="demo-texts" className="text-lg font-semibold">Demo texts</h2>
-        <p className="text-sm text-ink-muted">The demo sends no SMS. These are the links and codes it would have texted to parents.</p>
+        <p className="text-sm text-ink-muted">The demo sends no SMS. These are parents&apos; invite links, and the links and codes for new passwords.</p>
       </div>
       <ul className="space-y-2">
         {data.texts.map((t) => (

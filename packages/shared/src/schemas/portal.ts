@@ -20,17 +20,18 @@ export const PortalAccess = z.object({
 export type PortalAccess = z.infer<typeof PortalAccess>;
 
 /**
- * How staff hand an invite over (2026-12-02): texted to the parent's mobile, or shown on staff's screen as a QR code
- * and a link to copy, for a parent at the desk or over chat. `qr` sends no text, so it never uses the clinic's texts.
+ * How staff ask for an invite. `qr`: a link shown on staff's screen as a QR code and a link to copy, for a parent at the
+ * desk or over chat. `text` is only an old page's request (2026-12-30: a texted link doesn't reach Smart), refused with
+ * INVITE_QR_ONLY.
  */
 export const InviteDelivery = z.enum(["text", "qr"]);
 export type InviteDelivery = z.infer<typeof InviteDelivery>;
-/** The request body. No body at all (an older page) is a text; `null` or anything else that isn't this object is a 400. */
+/** The request body. No body, or no delivery (an older page), reads as `text`; `null` or anything else that isn't this object is a 400. */
 export const PortalInviteInput = z.object({ delivery: InviteDelivery.default("text") }).default({ delivery: "text" });
 export type PortalInviteInput = z.infer<typeof PortalInviteInput>;
 
-/** POST …/portal-invite: the guardian's access, plus the link itself for `qr`. Shown once: only its hash is kept. */
-export const PortalInvite = PortalAccess.extend({ link: z.string().url().optional() });
+/** POST …/portal-invite: the guardian's access and the link itself. Shown once: only its hash is kept. */
+export const PortalInvite = PortalAccess.extend({ link: z.string().url() });
 export type PortalInvite = z.infer<typeof PortalInvite>;
 
 /** POST …/portal-reset (texts off, 2026-12-21): a reset link shown once at the desk, as a QR code and a link to copy. */
@@ -38,7 +39,7 @@ export const PortalResetLink = z.object({ link: z.string().url(), expiresAt: Iso
 export type PortalResetLink = z.infer<typeof PortalResetLink>;
 
 /** The token from the link's fragment: 24 random bytes, base64url (32 characters). */
-const Token = z.string().regex(/^[\w-]{32}$/, "This link isn't complete. Open it again from the text.");
+const Token = z.string().regex(/^[\w-]{32}$/, "This link isn't complete. Scan the QR code again, or open the whole link you were sent.");
 export const PasswordLinkInput = z.object({ token: Token });
 export type PasswordLinkInput = z.infer<typeof PasswordLinkInput>;
 
@@ -97,7 +98,7 @@ export const PortalAccount = ClinicScoped.extend({
 });
 export type PortalAccount = z.infer<typeof PortalAccount>;
 
-/** Prototype and demo deployments only (E6): the links and codes the demo would have texted. Never served elsewhere. A row with a `code` has the forgot-password page as its `link`. */
+/** Prototype and demo deployments only (E6): parents' invite links, and the links and codes for new passwords. Never served elsewhere. A row with a `code` has the forgot-password page as its `link`. */
 export const DemoTexts = z.object({
   texts: z.array(z.object({ name: z.string(), purpose: z.enum(["invite", "reset"]), link: z.string(), code: z.string().optional(), expiresAt: IsoDateTime })),
 });

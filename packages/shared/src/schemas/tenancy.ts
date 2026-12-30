@@ -35,13 +35,13 @@ export const HEADING_FONT_LABEL: Record<HeadingFont, string> = {
   fredoka: "Fredoka",
 };
 
-/** The longest clinic name (audit #4): it is the first words of every portal invite and reset text. */
+/** The longest clinic name (audit #4): it is the first words of every reset text. */
 export const CLINIC_NAME_MAX = 80;
 
 /** One paying dental business (the tenant), with its branding (decisions #18, #28–#31). */
 export const ClinicAccount = z.object({
   id: Id,
-  // Audit #4: the name is in every account text (invites, resets), so it is capped like a text's other parts.
+  // Audit #4: the name is in every account text (resets, number changes), so it is capped like a text's other parts.
   name: z.string().trim().min(1, "Enter the clinic's name"),
   logoRef: z.string().optional(), // a blob-store key from Owner settings, or `demo/<file>` for a seeded logo in public/
   contactEmail: z.string().trim().toLowerCase().email("Enter the clinic's email address, like hello@clinic.ph"),

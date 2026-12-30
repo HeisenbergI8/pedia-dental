@@ -21,7 +21,7 @@ const nextMonth = (month: string) => format(addMonths(parseISO(`${month}-01`), 1
 
 /**
  * Billed parts this clinic handed to the provider in `month` (decision 18): the claims' `segments`, by `dispatchedAt`.
- * Template texts and, from INVITES_COUNT_FROM, invites (text-abuse limits): resets and number-change warnings are never
+ * Template texts and, from INVITES_COUNT_FROM, old invite texts (text-abuse limits): resets and number-change warnings are never
  * refused, so they never count either, or a stranger asking for resets could use up the clinic's month (audit #3).
  */
 export async function partsIn(tx: Tx, month: string): Promise<number> {

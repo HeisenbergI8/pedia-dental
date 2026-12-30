@@ -37,7 +37,7 @@ export class UsageService {
       ["patients", db.$queryRaw<Row[]>`SELECT clinicId, COUNT(*) AS n FROM Patient WHERE clinicId IN (${ids}) GROUP BY clinicId`],
       ["storageBytes", db.$queryRaw<Row[]>`SELECT clinicId, SUM(bytes) AS n FROM StoredFile WHERE clinicId IN (${ids}) GROUP BY clinicId`],
       [
-        // As the send claim counts them (partsIn): template texts and (from INVITES_COUNT_FROM) invites; never free texts.
+        // As the send claim counts them (partsIn): template texts and (from INVITES_COUNT_FROM) old invite texts; never free texts.
         "textParts",
         db.$queryRaw<Row[]>`SELECT clinicId, SUM(segments) AS n FROM Message WHERE clinicId IN (${ids}) AND dispatchedAt >= ${from} AND dispatchedAt < ${to} AND kind NOT IN (${Prisma.join([...uncountedKinds(month)])}) GROUP BY clinicId`,
       ],
