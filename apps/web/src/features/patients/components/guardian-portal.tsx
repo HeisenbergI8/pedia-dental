@@ -18,7 +18,7 @@ function status(a: PortalAccess): { icon: typeof ClockIcon; text: string } {
   if (a.state === "off") return { icon: CircleOffIcon, text: `Portal: turned off on ${on(a.turnedOffAt)}` };
   if (a.state === "invited") {
     const expired = !a.inviteExpiresAt || Date.parse(a.inviteExpiresAt) <= Date.now();
-    return { icon: ClockIcon, text: expired ? `Portal: invite expired (sent ${on(a.invitedAt)})` : `Portal: invited on ${on(a.invitedAt)} · expires ${on(a.inviteExpiresAt)}` };
+    return { icon: ClockIcon, text: expired ? `Portal: invite expired (made ${on(a.invitedAt)})` : `Portal: invited on ${on(a.invitedAt)} · expires ${on(a.inviteExpiresAt)}` };
   }
   return { icon: CircleDashedIcon, text: "Portal: not invited" };
 }

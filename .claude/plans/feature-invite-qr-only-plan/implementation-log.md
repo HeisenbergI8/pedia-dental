@@ -33,7 +33,9 @@ handed to the tester and auditor as a scratch file. Its decisions, as built:
 ## Phase 4: browser proof (2026-12-30)
 
 **Steps completed:** 4.1, 4.2
-**Deviations from plan:** the old-page refusal in `api-portal.spec.ts` is asked through the page's own session, not by an old build.
+**Deviations from plan:** the old-page refusal in `api-portal.spec.ts` is asked through the page's own session, not by an old
+build (the tester then ran the real old build). `portal-invite.spec.ts` takes no screenshots; they were made apart. The
+comment at `message-send.handler.ts:111` stays: it is still true for old rows.
 
 **Gate (phases 1 to 4):** `pnpm check` 1,698 passed (686 API, 581 web, 346 shared, 53 infra, 32 seed); `pnpm lint` 0
 errors, 10 warnings; `test:int` 855 of 855; browser 6 of 6 offline and 4 of 4 on the real API.
@@ -43,3 +45,17 @@ errors, 10 warnings; `test:int` 855 of 855; browser 6 of 6 offline and 4 of 4 on
 Web first (it goes live on merge), then the API by `deploy.yml` once `check` is green on master. Never from 7:45 to
 8:20 AM Manila. Rollback: the API to the image it printed as "Running now"; the web by reverting the merge. Each side
 works with the other's old version, and there is nothing to undo in the database.
+
+Until the API is deployed, a page left open from before the merge can still text an invite and say "Invite sent", so
+deploy the API soon after the merge. Rolling the API back brings that back too. To return to texted invites: API first,
+then web.
+
+After the deploy, read-only: `/api/health/ready` answers ok and the site opens.
+
+## Checks (2026-12-30)
+
+- **Tester:** pass, with the old web on the new API and the new web on the old API. Left as is: a 200 with no link,
+  which no API sends, would show raw words in the red message.
+- **Regression:** pass. Three offline operator tests fail at times, on `b4bf674` too.
+- **Auditor:** 77 of 100, five low gaps. Fixed: "invite expired (sent ...)" now says "made", and these notes. Accepted:
+  no test retries an old invite text whose first send failed (the reset code's retry test covers that path).
