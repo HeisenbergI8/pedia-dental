@@ -383,6 +383,8 @@ model Chair {
   clinicId String
   branchId String
   name     String
+  /// Archived, never deleted: out of booking, its appointments keep its name.
+  archived Boolean @default(false)
   /// List order (the mock's array order). New chairs go last.
   position Int    @default(0)
 

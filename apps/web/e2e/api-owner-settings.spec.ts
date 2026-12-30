@@ -171,3 +171,67 @@ test("the Owner adds a staff login whose password works only on the API, then de
   await page.reload();
   await expect(staffRow(page, fullName)).toContainText("Deactivated");
 });
+
+test("the Owner adds, renames and archives a chair and changes a fee, and a fresh browser sees them", async ({ page, browser }) => {
+  await signInAs(page, USERS.owner);
+  await openTab(page, "reference", "/chairs");
+  const name = `Chair ${RUN}`;
+  await page.getByRole("button", { name: "Add chair at Imus" }).click();
+  const add = page.getByRole("dialog", { name: "Add a chair at Imus" });
+  await add.getByLabel("Chair name").fill(name);
+  await add.getByRole("button", { name: "Add chair" }).click();
+  await expect(toast(page, `${name} added at Imus`)).toBeVisible();
+  await page.getByRole("button", { name: `Rename ${name} at Imus` }).click();
+  const rename = page.getByRole("dialog", { name: `Rename ${name}` });
+  await rename.getByLabel("Chair name").fill(`Room ${RUN}`);
+  await rename.getByRole("button", { name: "Save name" }).click();
+  await expect(toast(page, `${name} is now Room ${RUN}`)).toBeVisible();
+
+  const setFee = async (pesos: string, shown: string) => {
+    await page.getByRole("button", { name: "Edit fee for Restoration" }).click();
+    const fee = page.getByRole("dialog", { name: "Edit fee for Restoration" });
+    await fee.getByLabel("Fee per tooth (₱)").fill(pesos);
+    await fee.getByRole("button", { name: "Save fee" }).click();
+    await expect(toast(page, `Restoration is now ${shown}`)).toBeVisible();
+  };
+  await setFee("2300", "₱2,300.00");
+  const fresh = await (await browser.newContext()).newPage();
+  await signInAs(fresh, USERS.owner);
+  await openTab(fresh, "reference", "/procedures");
+  await expect(fresh.getByRole("list", { name: "Chairs at Imus" }).getByText(`Room ${RUN}`)).toBeVisible();
+  await expect(fresh.getByRole("table", { name: "Procedure catalog" }).getByRole("row").filter({ hasText: "Restoration" })).toContainText("₱2,300.00");
+  await fresh.context().close();
+
+  await setFee("2000", "₱2,000.00");
+  await page.getByRole("button", { name: `Archive Room ${RUN} at Imus` }).click();
+  await page.getByRole("dialog", { name: `Archive Room ${RUN} at Imus?` }).getByRole("button", { name: `Archive Room ${RUN}` }).click();
+  await expect(toast(page, `Room ${RUN} archived`)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(new RegExp(`^Archived: .*Room ${RUN}`))).toBeVisible();
+});
+
+test("on an API without chair archiving, the Owner sees chairs and fees read-only", async ({ page }) => {
+  // The gap between the web going live and the API's deploy: GET /chairs without `archived`, and no edit routes.
+  await page.route("**/api/chairs", async (route) => {
+    const response = await route.fetch();
+    const chairs = (await response.json()) as { archived?: boolean }[];
+    await route.fulfill({ response, json: chairs.map(({ archived: _, ...c }) => c) });
+  });
+  await signInAs(page, USERS.owner);
+  await openTab(page, "reference", "/chairs");
+  await expect(page.getByRole("table", { name: "Chairs" }).getByText("Chair 1").first()).toBeVisible();
+  await expect(page.getByRole("table", { name: "Procedure catalog" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add chair|Rename|Archive|Edit fee/ })).toHaveCount(0);
+});
+
+test("when the branches don't load, the Owner is told and can try again", async ({ page }) => {
+  let down = true;
+  await page.route("**/api/branches", (route) => (down ? route.fulfill({ status: 500, json: "Down" }) : route.continue()));
+  await signInAs(page, USERS.owner);
+  await openTab(page, "reference", "/chairs");
+  const retry = page.getByRole("tabpanel").getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  down = false;
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Add chair at Imus" })).toBeVisible();
+});

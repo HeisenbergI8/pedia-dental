@@ -34,7 +34,7 @@ TanStack Query · React Hook Form + Zod 4 · Zustand (UI state, plus the demo se
 | Google Cloud infrastructure (Terraform): test, plan, apply | Text tests `pnpm --filter @pedia/infra test` (in `check`); `terraform -chdir=packages/infra/terraform plan` / `apply`. Deploys: Actions → deploy (`packages/infra/runbooks/deploy.md`); every Google Cloud step is run by the owner, never by an agent |
 | Run against the real API | `NEXT_PUBLIC_API_MOCKING=hybrid API_PROXY_TARGET=http://localhost:4100 pnpm dev` with `pnpm dev:api` running (`DEMO_LOGINS=true COOKIE_SECURE=false`, seeded with `pnpm --filter api db:seed`). `enabled` = MSW answers everything (the demo); `hybrid` = MSW answers all but `API_ROUTES` (`mocks/passthrough.ts`: since B2, sign-in, `/operator/auth/*` and the clinic reads; since B3, the Owner's settings, `/clinic/usage`, the logo and the reference data; since B4, patients, consents, the patient photo and the privacy notice; since B5, visits and the dental chart; since B6, notes, growth and the treatment plan; since B7, appointments, parents' requests, the due list and Today; since B8, bills, payments, deposits, voids, the day's collections and the financial dashboard; since B9, the message log, recall texts and birthday greetings; since B10, clinical photos, the issued-documents log and the API's `/files/<token>` links; since B11, portal access, invites, the set-password and reset links and `/auth/demo-texts`; since B12, every `/operator/*` route, the public `/signups*` routes and `/clinic/subscription*`), which go through Next's `/api` proxy to the API; `disabled`/unset = no MSW |
 | Sign-in against the API, end to end | Both servers on free ports (the web on its own `NEXT_DIST_DIR=.next-hybrid`), then in `apps/web`: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-sign-in.spec.ts --project=desktop`. Start-up commands: the B2d plan, Step 4.1. It signs in 10 times; the API allows 20 sign-ins per 5 minutes per address |
-| Owner settings against the API, end to end | As sign-in, against a fresh database that has B3's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-owner-settings.spec.ts --project=desktop` (9 sign-ins a run). Start-up commands: the B3 plan, Step 11.1 |
+| Owner settings against the API, end to end | As sign-in, against a fresh database that has B3's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-owner-settings.spec.ts --project=desktop` (13 sign-ins a run). Start-up commands: the B3 plan, Step 11.1 |
 | Notes, growth and the plan against the API | Fresh database with B6's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-notes-plan.spec.ts --project=desktop` (4 sign-ins a run). Start-up commands: the B6 plan, Step 7.2 |
 | Scheduling against the API | Fresh database with B7's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-scheduling.spec.ts --project=desktop` (8 sign-ins a run; re-runnable on one database). Start-up commands: the spec's header, or the B7 plan, Step 9.2 |
 | Billing against the API | Fresh database with B8's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-billing.spec.ts --project=desktop` (about 8 sign-ins a run; re-runnable on one database). Start-up commands: the spec's header, or the B8 plan, Step 10.2 |
@@ -123,6 +123,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   invoices, payments) also to one branch (`branchId`). Mock handlers scope every read and write to the
   signed-in account; no account ever sees another's data, and the operator never sees patient records.
 - The clinic's name, hours, address and branding come from its account and branch, never from constants.
+- Chairs and fees (2026-12-30): the Owner adds, renames and archives chairs and edits procedure fees (`clinic.manage`; rules,
+  refusals and audit words in `domain/catalog.ts`). A chair is archived, never deleted or reopened: `useChairs` still lists it
+  so old bookings keep its name, `useBranchChairs` (what booking offers) doesn't. Never archived: a branch's last open chair,
+  or one with bookings still to come. Open chairs at one branch have different names. A new fee is only the starting value of
+  new plan items; plan items, bills and receipts keep their own.
 - Tier limits are data, not `if` statements, and are enforced in the handler as well as the UI.
 - A clinic's brand colour is checked and derived in `domain/branding.ts` (`brandColorProblem`, `deriveBrandPalette`)
   and applied only by `brandCss` (`features/clinic/brand-css.ts`). Never colour a component from
@@ -305,7 +310,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   Owner's own login, a deactivated one or another clinic's; a seeded login on the demo password keeps it (MSW always,
   the API with `DEMO_LOGINS`). `STAFF_PASSWORD_RESETS_PER_HOUR` (10) per Owner login, a rolling hour.
   Owner-settings tests live in `mocks/owner-settings.test.ts`, since they change tiers, staff and branches. The same
-  cases run against the API in `apps/api/test/int/owner-settings.int.test.ts`; change both together.
+  cases run against the API in `apps/api/test/int/owner-settings.int.test.ts` (chairs and fees: `chairs-and-fees.int.test.ts`); change both together.
 - The operator is not a clinic user: token `operator.<id>`, cookie `pd_operator`, routes `/operator/*`, store
   `stores/operator-session-store.ts`. Operator handlers read `platform.tenants[id]` and never touch `db`,
   `selectTenant` or `sessionOf` (guarded in `mocks/operator.test.ts`, which also sends the operator token to every

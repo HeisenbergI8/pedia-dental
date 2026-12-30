@@ -94,6 +94,11 @@ export class AppointmentRecordsService {
     return tx.appointment.count({ where: { branchId, status: { in: UPCOMING }, startsAt: { gte: now } } });
   }
 
+  /** What blocks archiving a chair: upcomingAt's rule, for one chair. */
+  async upcomingInChair(tx: Tx, chairId: string, now: Date): Promise<number> {
+    return tx.appointment.count({ where: { chairId, status: { in: UPCOMING }, startsAt: { gte: now } } });
+  }
+
   /** B13c2b E7: a child's bookings still to come (the same statuses as upcomingAt). */
   async upcomingFor(tx: Tx, patientId: string, now: Date): Promise<number> {
     return tx.appointment.count({ where: { patientId, status: { in: UPCOMING }, startsAt: { gte: now } } });

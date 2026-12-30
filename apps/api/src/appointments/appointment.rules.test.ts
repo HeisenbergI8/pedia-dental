@@ -30,6 +30,12 @@ describe("slotRefusal (appointments/mocks.ts rejectSlot)", () => {
     expect(slotRefusal(slot({ chairId: "chair_4" }), refs())).toEqual({ status: 400, message: "Choose a chair at this branch" });
   });
 
+  it("keeps bookings out of an archived chair, and lets two dentists work at one time in two chairs", () => {
+    const archived = db.chairs.map((c) => (c.id === "chair_2" ? { ...c, archived: true } : c));
+    expect(slotRefusal(slot({ chairId: "chair_2" }), refs([], { chairs: archived }))).toEqual({ status: 400, message: "Chair 2 is archived. Choose another chair." });
+    expect(slotRefusal(slot({ dentistId: "staff_villanueva", chairId: "chair_2" }), refs([slot({ id: "a1" })]))).toBeUndefined();
+  });
+
   it("keeps to the branch's hours and days", () => {
     expect(slotRefusal(slot({ startsAt: "2030-01-06T01:00:00.000Z" }), refs())?.message).toBe("The clinic is closed on Sundays. Pick another day.");
     expect(slotRefusal(slot({ startsAt: "2030-01-14T23:15:00.000Z" }), refs())?.message).toBe("Book between 8:00 AM and 6:00 PM.");

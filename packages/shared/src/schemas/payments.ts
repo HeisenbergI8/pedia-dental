@@ -11,7 +11,7 @@ export type PaymentQrView = z.infer<typeof PaymentQrView>;
 
 /** PUT /operator/payment-qr, the `data` part (the image is the `file` part). An empty caption is none. */
 export const PaymentQrInput = z.object({
-  caption: z.string().trim().max(120, tooLong(120, "the text")).transform((s) => s || null),
+  caption: z.string().trim().max(120, tooLong(120, "the text")).nullable().transform((s) => s || null),
 });
 export type PaymentQrInput = z.infer<typeof PaymentQrInput>;
 

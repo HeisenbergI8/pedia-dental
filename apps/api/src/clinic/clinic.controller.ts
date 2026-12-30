@@ -11,6 +11,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { PrivacyNoticeService } from "../legal/privacy-notice.service";
 import { readUpload, tooLargeToRead } from "../storage/multipart";
 import { BranchesService } from "./branches.service";
+import { CatalogService } from "./catalog.service";
 import { ClinicService } from "./clinic.service";
 import { StaffService } from "./staff.service";
 import { LOGO_HEADERS, LOGO_TOO_LARGE } from "./logo";
@@ -25,6 +26,7 @@ export class ClinicController {
     private readonly clinic: ClinicService,
     private readonly branchWrites: BranchesService,
     private readonly staffWrites: StaffService,
+    private readonly catalog: CatalogService,
     private readonly notices: PrivacyNoticeService,
   ) {}
 
@@ -133,6 +135,27 @@ export class ClinicController {
   @HttpCode(200)
   reopenBranch(@Param("id") id: string) {
     return this.branchWrites.reopen(id);
+  }
+
+  @Post("chairs")
+  addChair(@Body() body: unknown) {
+    return this.catalog.addChair(body);
+  }
+
+  @Put("chairs/:id")
+  renameChair(@Param("id") id: string, @Body() body: unknown) {
+    return this.catalog.renameChair(id, body);
+  }
+
+  @Post("chairs/:id/archive")
+  @HttpCode(200)
+  archiveChair(@Param("id") id: string) {
+    return this.catalog.archiveChair(id);
+  }
+
+  @Put("procedures/:code/fee")
+  setFee(@Param("code") code: string, @Body() body: unknown) {
+    return this.catalog.setFee(code, body);
   }
 
   // 201 for a new login (as the mock); the two actions answer 200.

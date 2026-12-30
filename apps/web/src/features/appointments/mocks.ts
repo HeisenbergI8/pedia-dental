@@ -12,6 +12,7 @@ import {
   RescheduleAppointmentInput,
   canReschedule,
   canTransition,
+  chairNotBookable,
   findConflict,
   isDueItemOpen,
   outsideClinicHours,
@@ -49,9 +50,9 @@ function rejectSlot(slot: Appointment) {
   const branch = db.branches.find((b) => b.id === slot.branchId);
   if (!branch || branch.archived) return new HttpResponse("This branch isn't taking bookings", { status: 400 });
   if (!worksAt(dentist, branch)) return new HttpResponse(`${dentist.fullName} doesn't work at this branch`, { status: 400 });
-  if (!db.chairs.some((c) => c.id === slot.chairId && c.branchId === slot.branchId)) {
-    return new HttpResponse("Choose a chair at this branch", { status: 400 });
-  }
+  const chair = db.chairs.find((c) => c.id === slot.chairId && c.branchId === slot.branchId);
+  if (!chair) return new HttpResponse("Choose a chair at this branch", { status: 400 });
+  if (chair.archived) return new HttpResponse(chairNotBookable(chair.name), { status: 400 });
   const closed = outsideClinicHours(slot.startsAt, slot.durationMin, branch.openingHours);
   if (closed) return new HttpResponse(closed, { status: 400 });
   const conflict = findConflict(slot, db.appointments);

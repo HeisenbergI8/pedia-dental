@@ -4,7 +4,7 @@ import { clinicNameKey, sameClinicName } from "../domain/signup";
 import { CreateAppointmentRequestInput, BookAppointmentInput } from "./appointment";
 import { RecordPaymentInput } from "./billing";
 import { CreateChartBatchInput, CreateChartEntryInput } from "./chart";
-import { AddStaffInput } from "./clinic";
+import { AddChairInput, AddStaffInput, Chair, UpdateProcedureFeeInput } from "./clinic";
 import { CentavosAmount, cleanName, manilaToday, tooLong } from "./common";
 import { SaveGrowthInput } from "./growth";
 import { AddPlanItemInput } from "./plan";
@@ -151,6 +151,28 @@ describe("amounts (issue 23)", () => {
     expect(CentavosAmount.safeParse(-1_000_000_001).success).toBe(false);
     expect(AddPlanItemInput.safeParse({ procedureCode: "x", fee: 2_147_483_648 }).success).toBe(false);
     expect(RecordPaymentInput.safeParse({ amount: 2_147_483_648, method: "cash", receivedBy: "s" }).success).toBe(false);
+  });
+});
+
+describe("chairs and fees (feature-chairs-and-fees)", () => {
+  it("chair names are 1 to 40 characters", () => {
+    expect(messages(AddChairInput, { branchId: "b", name: "  " })).toEqual(["Enter a chair name"]);
+    expect(messages(AddChairInput, { branchId: "b", name: long(41) })).toEqual(["Keep the chair name to 40 characters or fewer"]);
+    expect(AddChairInput.safeParse({ branchId: "b", name: long(40) }).success).toBe(true);
+    expect(AddChairInput.parse({ branchId: "b", name: " Surgery\u200b room " }).name).toBe("Surgery room");
+  });
+
+  it("a fee is ₱0 to ₱10,000,000 in whole centavos", () => {
+    for (const fee of [0, 1_000_000_000]) expect(UpdateProcedureFeeInput.safeParse({ fee }).success).toBe(true);
+    expect(messages(UpdateProcedureFeeInput, { fee: -1 })).toEqual(["The fee can't be below ₱0"]);
+    expect(messages(UpdateProcedureFeeInput, { fee: 1_000_000_001 })).toEqual(["Amounts can be at most ₱10,000,000"]);
+    expect(UpdateProcedureFeeInput.safeParse({ fee: 10.5 }).success).toBe(false);
+  });
+
+  it("a chair reads with or without `archived`: an old tab and an old API both keep working", () => {
+    const chair = { id: "c", clinicId: "x", branchId: "b", name: "Chair 1" };
+    expect(Chair.parse(chair)).toEqual(chair);
+    expect(Chair.omit({ archived: true }).parse({ ...chair, archived: true })).toEqual(chair);
   });
 });
 

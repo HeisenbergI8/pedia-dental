@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addMinutes, format, parseISO } from "date-fns";
 import { toast } from "sonner";
-import { canReschedule, canTransition, ruleLabel, type Appointment, type ChangeAppointmentStatusInput } from "@pedia/shared";
+import { canReschedule, canTransition, chairLabel, ruleLabel, type Appointment, type ChangeAppointmentStatusInput } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -30,7 +30,7 @@ function Details({ appointment: a, onReschedule }: { appointment: Appointment; o
   const router = useRouter();
   const patient = usePatient(a.patientId);
   const staff = useStaff();
-  const chairs = useChairs();
+  const chair = useChairs().data?.find((c) => c.id === a.chairId);
   const procedures = useProcedures();
   const procedureName = (code: string) => procedures.data?.find((p) => p.code === code)?.name ?? code;
   const change = useChangeAppointmentStatus();
@@ -72,7 +72,7 @@ function Details({ appointment: a, onReschedule }: { appointment: Appointment; o
         <Row label="Reason">{a.reason}</Row>
         {a.sourceRuleId && <Row label="Booked from">{ruleLabel(a.sourceRuleId, procedureName) ?? "A follow-up rule"}</Row>}
         <Row label="Dentist">{staff.data?.find((s) => s.id === a.dentistId)?.fullName}</Row>
-        <Row label="Chair">{chairs.data?.find((c) => c.id === a.chairId)?.name}</Row>
+        <Row label="Chair">{chair && chairLabel(chair)}</Row>
         <Link href={`/patients/${a.patientId}`} className="inline-block text-brand underline">
           Open patient record
         </Link>

@@ -10,6 +10,10 @@ describe("payment shapes (B12)", () => {
   it("treats a blank caption as none", () => {
     expect(PaymentQrInput.parse({ caption: "   " }).caption).toBeNull();
   });
+  it("takes back the null it gives for a blank caption, as the form sends its parsed output", () => {
+    expect(PaymentQrInput.parse(PaymentQrInput.parse({ caption: "" }))).toEqual({ caption: null });
+    expect(PaymentQrInput.safeParse({ caption: "a".repeat(121) }).success).toBe(false);
+  });
   it("names what's wrong with a receipt image", () => {
     expect(imageProblem(RECEIPT_RULES)).toBe("Attach a screenshot of your receipt");
     expect(imageProblem(RECEIPT_RULES, { type: "image/gif", size: 1 })).toBe("Choose a PNG, JPG or WebP image");

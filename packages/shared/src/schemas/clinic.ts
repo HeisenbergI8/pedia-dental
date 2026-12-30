@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BranchScoped, Centavos, ClinicScoped, Id, IsoDateTime, StaffRole, TEXT_COLUMN_MAX, nameText, tooLong } from "./common";
+import { BranchScoped, Centavos, CentavosAmount, ClinicScoped, Id, IsoDateTime, StaffRole, TEXT_COLUMN_MAX, nameText, tooLong } from "./common";
 
 const StaffEmail = z.string().trim().toLowerCase().email("Enter their email address, like name@example.com");
 
@@ -46,8 +46,20 @@ export type ResetStaffPasswordResult = z.infer<typeof ResetStaffPasswordResult>;
 export const Chair = BranchScoped.extend({
   id: Id,
   name: z.string().min(1),
+  // Out of the calendar and booking; its old bookings keep its name. Absent from an API older than this field, which
+  // is also how the web knows it can't edit chairs and fees yet (clinic-settings.tsx). The API always sends it.
+  archived: z.boolean().optional(),
 });
 export type Chair = z.infer<typeof Chair>;
+
+/** Short enough for a calendar column. */
+export const CHAIR_NAME_MAX = 40;
+const ChairName = nameText("Enter a chair name", CHAIR_NAME_MAX, "the chair name");
+/** POST /chairs and PUT /chairs/:id. Archiving is its own action, never a field. */
+export const AddChairInput = z.object({ branchId: Id, name: ChairName });
+export type AddChairInput = z.infer<typeof AddChairInput>;
+export const RenameChairInput = AddChairInput.pick({ name: true });
+export type RenameChairInput = z.infer<typeof RenameChairInput>;
 
 /**
  * One billable procedure. `code` is also the key that note templates and
@@ -61,3 +73,7 @@ export const Procedure = ClinicScoped.extend({
   perTooth: z.boolean(), // fee is charged per tooth treated
 });
 export type Procedure = z.infer<typeof Procedure>;
+
+/** PUT /procedures/:code/fee: new plan items start from it. Plan items, bills and receipts keep their own amounts. */
+export const UpdateProcedureFeeInput = z.object({ fee: CentavosAmount.nonnegative("The fee can't be below ₱0") });
+export type UpdateProcedureFeeInput = z.infer<typeof UpdateProcedureFeeInput>;

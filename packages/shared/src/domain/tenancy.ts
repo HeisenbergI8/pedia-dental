@@ -181,7 +181,7 @@ export function transferProblem(
 }
 
 /** Branch names match ignoring case and spaces: "Imus  Branch" is "imus branch". */
-const branchNameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+export const branchNameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
 
 /**
  * Why this name can't be used, in plain words; undefined when it can. Two open branches never share a name (ignoring

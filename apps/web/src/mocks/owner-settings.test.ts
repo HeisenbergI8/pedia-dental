@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
   CONFIDENTIALITY_NOTICE,
   AddStaffResult,
+  Appointment,
+  Chair,
+  Procedure,
+  PlanItem,
   Branch,
   ClinicAccount,
   ClinicContext,
@@ -384,5 +388,171 @@ describe("custom letterhead (D11, decisions 22, 24)", () => {
     const removed = await api("/clinic/letterhead/image", LetterheadSettings, { method: "DELETE" });
     expect([removed.mode, removed.imageUpdatedAt]).toEqual(["standard", null]);
     expect((await api("/clinic/usage", ClinicUsage)).storage.inUse).toBe(before);
+  });
+});
+
+/** The API's cases, with the same titles: apps/api/test/int/chairs-and-fees.int.test.ts. */
+describe("the Owner's chairs", () => {
+  const demo = () => platform.tenants.clinic_demo!;
+  const add = (name: string, branchId = "branch_imus") => api("/chairs", Chair, send("POST", { branchId, name }));
+  const rename = (id: string, name: string) => api(`/chairs/${id}`, Chair, send("PUT", { name }));
+  const archive = (id: string) => api(`/chairs/${id}/archive`, Chair, send("POST"));
+  const setFee = (code: string, fee: unknown) => api(`/procedures/${code}/fee`, Procedure, send("PUT", { fee }));
+  const chairs = () => api("/chairs", z.array(Chair));
+  const feeOf = async (code: string) => (await api("/procedures", z.array(Procedure))).find((p) => p.code === code)!.fee;
+  const slot = (chairId: string, startsAt: string, dentistId = "staff_reyes") => ({ patientId: "patient_sibling", chairId, startsAt, dentistId, durationMin: 30, reason: "Check-up" });
+  const book = (body: object) => api("/appointments", Appointment, send("POST", body));
+  const cancel = (id: string) => api(`/appointments/${id}/status`, Appointment, send("POST", { status: "cancelled", cancelReason: "Test" }));
+  const at = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+08:00`).toISOString();
+  const refused = (res: Promise<unknown>, status: number, message: string) => expect(res).rejects.toMatchObject({ status, message: expect.stringContaining(message) as string });
+  const audited = async (fn: () => Promise<unknown>) => {
+    const before = demo().auditEvents.length;
+    await fn();
+    return demo().auditEvents.slice(before).map((e) => `${e.actorId} ${e.action} ${e.record}`).filter((e) => / (Chair|Fee) \(/.test(e));
+  };
+  let imus = "";
+  let silang!: Branch;
+  let first!: Chair;
+  beforeAll(() => {
+    imus = demo().branches.find((b) => b.id === "branch_imus")!.name;
+    // Straight into the store: earlier cases left the account at its branch limit.
+    silang = { id: "branch_silang", clinicId: "clinic_demo", archived: false, ...branch("Silang") };
+    first = { id: "chair_silang", clinicId: "clinic_demo", branchId: silang.id, name: "Chair 1" };
+    demo().branches.push(silang);
+    demo().chairs.push(first);
+  });
+  beforeEach(() => signIn(DEMO_OWNER));
+
+  it("adds a chair at a branch, last in its list, and it can be booked at once", async () => {
+    let chair!: Chair;
+    expect(await audited(async () => { chair = await add(" Chair 9 "); })).toEqual([`staff_villanueva create Chair (Chair 9, ${imus})`]);
+    expect(chair).toMatchObject({ clinicId: "clinic_demo", branchId: "branch_imus", name: "Chair 9", archived: false });
+    expect((await chairs()).filter((c) => c.branchId === "branch_imus").at(-1)).toEqual(chair);
+    await book(slot(chair.id, at("2030-05-06", "09:00")));
+  });
+
+  it("renames a chair, keeping its bookings", async () => {
+    const chair = await add("Rename me");
+    const { id } = await book(slot(chair.id, at("2030-05-06", "10:00")));
+    expect(await audited(async () => {
+      expect(await rename(chair.id, "Surgery room")).toEqual({ ...chair, name: "Surgery room" });
+      await rename(chair.id, "Surgery room"); // the same name again writes nothing
+    })).toEqual([`staff_villanueva update Chair (renamed: Rename me to Surgery room, ${imus})`]);
+    expect(demo().appointments.find((a) => a.id === id)?.chairId).toBe(chair.id);
+  });
+
+  it("archives a chair with only past bookings, and still lists it, marked archived", async () => {
+    const chair = await add("Old chair");
+    const { id } = await book(slot(chair.id, at("2030-05-06", "11:00")));
+    demo().appointments.find((a) => a.id === id)!.startsAt = at("2020-05-06", "11:00");
+    expect(await audited(async () => {
+      expect(await archive(chair.id)).toEqual({ ...chair, archived: true });
+      await archive(chair.id); // again: as is, nothing written
+    })).toEqual([`staff_villanueva update Chair (archived: Old chair, ${imus})`]);
+    expect((await chairs()).find((c) => c.id === chair.id)).toEqual({ ...chair, archived: true });
+  });
+
+  it("won't archive a branch's last open chair", async () => {
+    expect(await audited(() => refused(archive(first.id), 409, "Chair 1 is the only open chair at Silang. Add another chair before archiving it."))).toEqual([]);
+    expect((await chairs()).find((c) => c.id === first.id)?.archived).toBe(false);
+  });
+
+  it("won't archive a chair with upcoming bookings, and will once they're cancelled", async () => {
+    const chair = await add("Busy chair");
+    const [a, b] = [await book(slot(chair.id, at("2030-05-07", "09:00"))), await book(slot(chair.id, at("2030-05-07", "10:00")))];
+    await refused(archive(chair.id), 409, "Busy chair has 2 upcoming appointments. Move or cancel them first.");
+    await cancel(a.id);
+    await refused(archive(chair.id), 409, "Busy chair has 1 upcoming appointment. Move or cancel it first.");
+    await cancel(b.id);
+    expect((await archive(chair.id)).archived).toBe(true);
+  });
+
+  it("refuses a blank, too long or already used chair name, and lets an archived one's be used again", async () => {
+    const [chair, other] = [await add("Twin"), await add("Other")];
+    expect(await audited(async () => {
+      await refused(add("  "), 400, "Enter a chair name");
+      await refused(rename(other.id, "a".repeat(41)), 400, "Keep the chair name to 40 characters or fewer");
+      await refused(add("tw in"), 409, `${imus} already has a chair called Twin. Choose another name.`);
+      await refused(rename(other.id, "TWIN"), 409, `${imus} already has a chair called Twin. Choose another name.`);
+    })).toEqual([]);
+    expect((await rename(chair.id, "TWIN")).name).toBe("TWIN");
+    await archive(chair.id);
+    expect((await add("Twin")).id).not.toBe(chair.id);
+  });
+
+  it("won't rename an archived chair, or change chairs at an archived branch", async () => {
+    const chair = await add("Closing");
+    await archive(chair.id);
+    await refused(rename(chair.id, "Reopened"), 409, "Closing is archived, so it can't be renamed.");
+    silang.archived = true;
+    for (const go of [() => add("Chair 2", silang.id), () => rename(first.id, "New"), () => archive(first.id)]) await refused(go(), 409, "Silang is archived. Reopen it first.");
+    silang.archived = false;
+  });
+
+  it("won't book or move into an archived chair", async () => {
+    const chair = await add("Gone");
+    await archive(chair.id);
+    await refused(book(slot(chair.id, at("2030-05-08", "09:00"))), 400, "Gone is archived. Choose another chair.");
+    const booked = await book(slot("chair_1", at("2030-05-08", "09:00")));
+    const { patientId: _, ...move } = slot(chair.id, at("2030-05-08", "10:00"));
+    await refused(api(`/appointments/${booked.id}`, Appointment, send("PUT", move)), 400, "Gone is archived. Choose another chair.");
+  });
+
+  it("books two dentists at the same time in different chairs", async () => {
+    const chair = await add("Second dentist");
+    await book(slot("chair_1", at("2030-05-09", "09:00"), "staff_reyes"));
+    await book(slot(chair.id, at("2030-05-09", "09:00"), "staff_santos"));
+  });
+
+  it("still refuses the same chair or the same dentist at one time", async () => {
+    const chair = await add("Clash");
+    await book(slot(chair.id, at("2030-05-10", "09:00"), "staff_reyes"));
+    await refused(book(slot(chair.id, at("2030-05-10", "09:00"), "staff_santos")), 409, "Clash is already booked at 9:00 AM");
+    await refused(book(slot("chair_2", at("2030-05-10", "09:00"), "staff_reyes")), 409, "Dr. Ana Reyes is already booked at 9:00 AM");
+  });
+
+  it("changes a fee, and the catalog serves it", async () => {
+    expect(await audited(async () => {
+      expect((await setFee("sealant", 123_450)).fee).toBe(123_450);
+      await setFee("sealant", 123_450); // the same fee again writes nothing
+    })).toEqual([expect.stringMatching(/^staff_villanueva update Fee \(.+: ₱[\d,.]+ to ₱1,234\.50\)$/)]);
+    signIn("demo.clinic_demo.staff_cruz");
+    expect(await feeOf("sealant")).toBe(123_450);
+  });
+
+  it("leaves existing plan items, bills and receipts at their old amounts", async () => {
+    const [old, before] = [await feeOf("fluoride"), structuredClone([demo().planItems, demo().invoices, demo().payments])];
+    await setFee("fluoride", old + 50_000);
+    expect([demo().planItems, demo().invoices, demo().payments]).toEqual(before);
+    const item = await api("/patients/patient_sibling/plan", PlanItem, send("POST", { procedureCode: "fluoride", fee: await feeOf("fluoride") }));
+    expect(item.fee).toBe(old + 50_000);
+  });
+
+  it("takes a fee from ₱0 to ₱10,000,000 and nothing outside", async () => {
+    for (const fee of [0, 1_000_000_000]) expect((await setFee("restoration", fee)).fee).toBe(fee);
+    await refused(setFee("restoration", -1), 400, "The fee can't be below ₱0");
+    await refused(setFee("restoration", 1_000_000_001), 400, "Amounts can be at most ₱10,000,000");
+    for (const bad of [10.5, "500", null]) await expect(setFee("restoration", bad)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("is the Owner's alone: admin, dentist, front desk and parent get 403 on all four", async () => {
+    const parent = demo().patients.find((p) => p.id === "patient_sibling")!.guardians[0]!.id;
+    for (const id of ["staff_delacruz", "staff_reyes", "staff_cruz", `guardian.${parent}`]) {
+      signIn(`demo.clinic_demo.${id}`);
+      for (const go of [() => add("X"), () => rename("chair_1", "X"), () => archive("chair_1"), () => setFee("restoration", 1)]) await expect(go(), id).rejects.toMatchObject({ status: 403 });
+    }
+  });
+
+  it("never reaches another clinic's chair, branch or fees", async () => {
+    const before = await chairs();
+    const fee = await feeOf("restoration");
+    signIn(NGITI_OWNER);
+    await refused(add("X"), 404, "Branch not found");
+    await refused(rename("chair_1", "X"), 404, "Chair not found");
+    await refused(archive("chair_1"), 404, "Chair not found");
+    await refused(setFee("no_such_code", 1), 404, "Procedure not found");
+    await setFee("restoration", (await feeOf("restoration")) + 100); // the same code in their own catalog
+    signIn(DEMO_OWNER);
+    expect([await chairs(), await feeOf("restoration")]).toEqual([before, fee]);
   });
 });

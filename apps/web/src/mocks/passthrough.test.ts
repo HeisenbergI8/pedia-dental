@@ -42,6 +42,7 @@ describe("which routes the API serves", () => {
       ["GET", "/clinic/usage"], ["POST", "/branches"], ["PUT", "/branches/b1"], ["POST", "/branches/b1/archive"], ["POST", "/branches/b1/reopen"],
       ["POST", "/staff"], ["POST", "/staff/s1/deactivate"], ["POST", "/staff/s1/reactivate"],
       ["POST", "/staff/s1/reset-password"], // the Owner's reset (feature-staff-password-reset)
+      ["POST", "/chairs"], ["PUT", "/chairs/c1"], ["POST", "/chairs/c1/archive"], ["PUT", "/procedures/restoration/fee"], // feature-chairs-and-fees
       ["GET", "/chairs"], ["GET", "/procedures"], ["GET", "/note-templates"], ["GET", "/message-templates"], ["PUT", "/message-templates/recall"],
     ] as const;
     for (const [method, path] of b3) expect(api(method, path), `${method} ${path}`).toBe(true);

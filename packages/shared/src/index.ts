@@ -48,6 +48,7 @@ export * from "./domain/permissions";
 export * from "./domain/pin";
 export * from "./domain/photos";
 export * from "./domain/tenancy";
+export * from "./domain/catalog";
 export * from "./domain/branding";
 export * from "./domain/signup";
 export * from "./domain/subscription";
