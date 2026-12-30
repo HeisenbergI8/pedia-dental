@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Peso } from "@/lib/peso-input";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import { useSetFee } from "../api";
 
 /** Typed in pesos, sent in centavos. */
@@ -16,6 +17,7 @@ export const FeeForm = z.object({ fee: Peso.transform(pesos).pipe(UpdateProcedur
 
 export function FeeDialog({ procedure, onClose }: { procedure: Procedure; onClose: () => void }) {
   const save = useSetFee();
+  const returnFocus = useReturnFocus();
   const form = useForm<z.input<typeof FeeForm>, unknown, z.output<typeof FeeForm>>({
     resolver: zodResolver(FeeForm),
     defaultValues: { fee: String(procedure.fee / 100) },
@@ -34,9 +36,9 @@ export function FeeDialog({ procedure, onClose }: { procedure: Procedure; onClos
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="confirm">
+      <DialogContent size="confirm" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
-          <DialogTitle>Edit fee for {procedure.name}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">Edit fee for {procedure.name}</DialogTitle>
           <DialogDescription>New treatment plan items start from this fee. Existing plan items, bills and receipts keep theirs.</DialogDescription>
         </DialogHeader>
         <FormProvider {...form}>

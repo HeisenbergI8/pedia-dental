@@ -36,3 +36,10 @@ Plan: `feature-chairs-and-fees-plan.md`, decisions D1 to D22, mockup approved by
 **Files changed:** `e2e/{chairs-and-fees,owner.mobile,api-owner-settings,api-operator}.spec.ts`, both `CONVENTIONS.md`
 **Deviations from plan:** E1 to E6 are in a new `chairs-and-fees.spec.ts`, not in `owner.spec.ts` and `dentist.spec.ts`. E9 runs on the real API only: the blank text bug was in the API's parse, and the mock has the same schema and a unit test. E6 also covers the admin.
 **Gate:** recorded in the regression report
+
+## Fixes after the Tester's first run — 2026-12-30
+
+**Fixed:** a long chair name with no spaces ran past the Rename and Archive dialogs (`wrap-anywhere`, and a button that may shrink); the keyboard's place was lost when a chair or fee dialog closed (`lib/use-return-focus.ts`, new).
+**Files changed:** `features/clinic/components/{chairs-panel,fee-dialog}.tsx`, `lib/use-return-focus.ts`, `e2e/chairs-and-fees.spec.ts`, `e2e/owner.mobile.spec.ts`
+**Left as is:** the older dialogs (Branches) lose the focus the same way; the scope says nothing else changes.
+**Gate:** both specs pass offline; the long-name check fails with the wrapping switched off

@@ -9,6 +9,7 @@ import { FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useReturnFocus } from "@/lib/use-return-focus";
 import { useArchiveChair, useSaveChair } from "../api";
 
 type Target = { branch: Branch; chair?: Chair };
@@ -60,6 +61,7 @@ export function ChairsPanel({ branches, chairs }: { branches: Branch[]; chairs: 
 
 function ChairDialog({ branch, chair, onClose }: Target & { onClose: () => void }) {
   const save = useSaveChair();
+  const returnFocus = useReturnFocus();
   const form = useForm<RenameChairInput>({ resolver: zodResolver(RenameChairInput), defaultValues: { name: chair?.name ?? "" } });
   const submit = form.handleSubmit(({ name }) =>
     save.mutate(
@@ -75,9 +77,9 @@ function ChairDialog({ branch, chair, onClose }: Target & { onClose: () => void 
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="confirm">
+      <DialogContent size="confirm" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
-          <DialogTitle>{chair ? `Rename ${chair.name}` : `Add a chair at ${branch.name}`}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{chair ? `Rename ${chair.name}` : `Add a chair at ${branch.name}`}</DialogTitle>
           <DialogDescription>{chair ? "The new name also shows on its past appointments." : "It can be booked as soon as you add it."}</DialogDescription>
         </DialogHeader>
         <FormProvider {...form}>
@@ -104,11 +106,12 @@ function ChairDialog({ branch, chair, onClose }: Target & { onClose: () => void 
 /** Archive, never delete. The server says why not when it can't (chairArchiveProblem). */
 function ArchiveChairDialog({ branch, chair, onClose }: Required<Target> & { onClose: () => void }) {
   const archive = useArchiveChair();
+  const returnFocus = useReturnFocus();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="confirm">
+      <DialogContent size="confirm" onCloseAutoFocus={returnFocus}>
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="wrap-anywhere">
             Archive {chair.name} at {branch.name}?
           </DialogTitle>
           <DialogDescription>It leaves the calendar and booking. Its past appointments keep the chair&apos;s name. An archived chair can&apos;t be reopened.</DialogDescription>
@@ -121,7 +124,7 @@ function ArchiveChairDialog({ branch, chair, onClose }: Required<Target> & { onC
           <Button
             type="button"
             variant="strong"
-            className="h-auto min-h-(--control-h) whitespace-normal wrap-anywhere"
+            className="h-auto min-h-(--control-h) max-w-full shrink whitespace-normal wrap-anywhere"
             disabled={archive.isPending}
             onClick={() => archive.mutate(chair.id, { onSuccess: () => (toast.success(`${chair.name} archived`), onClose()) })}
           >

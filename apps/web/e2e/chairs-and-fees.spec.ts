@@ -187,6 +187,20 @@ test("a new plan item starts from the new fee, and the old one keeps its own", a
   await expect(panel.getByText("₱950.50").first()).toBeVisible();
 });
 
+test("a dialog closed by keyboard gives the focus back to the button that opened it", async ({ page }) => {
+  await signInAs(page, USERS.owner);
+  await openReference(page);
+  for (const name of ["Add chair at Imus", "Rename Chair 1 at Imus", "Archive Chair 1 at Imus", "Edit fee for Restoration"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(button, name).toBeFocused();
+  }
+});
+
 for (const who of ["admin", "dentist", "frontdesk"] as const) {
   test(`${who} sees chairs and fees with no edit buttons`, async ({ page }) => {
     await signInAs(page, USERS[who]);
