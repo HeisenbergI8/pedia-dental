@@ -43,3 +43,11 @@ Plan: `feature-chairs-and-fees-plan.md`, decisions D1 to D22, mockup approved by
 **Files changed:** `features/clinic/components/{chairs-panel,fee-dialog}.tsx`, `lib/use-return-focus.ts`, `e2e/chairs-and-fees.spec.ts`, `e2e/owner.mobile.spec.ts`
 **Left as is:** the older dialogs (Branches) lose the focus the same way; the scope says nothing else changes.
 **Gate:** both specs pass offline; the long-name check fails with the wrapping switched off
+
+## Fixes after the Auditor's first run (95/100) — 2026-12-30
+
+- **G1, race test:** each side now starts first in half the rounds, by 0 to 40 ms, and a case asserts that the booking and the archive each win at least once.
+- **G2, branches fail to load:** the Owner now gets the error with "Try again" (and the loading state), instead of no Chairs section. This replaces the Phase 4 deviation about it. Other roles, as before, only lose the branch names. New case in `api-owner-settings.spec.ts`.
+- **G3, `CONVENTIONS.md`:** 13 sign-ins, and where the chairs and fees API cases are.
+- **G4, the gate on this code:** `pnpm check` exit 0: 1,672 unit tests (infra 53, shared 343, seed 32, API 679, web 565). `pnpm lint` exit 0: 0 errors, 13 warnings. All `test:int` on MySQL 8.4, in 5 shards: 802 of 802. Offline `chairs-and-fees` and `owner.mobile` 14 of 14; `api-owner-settings` on the real API 10 of 10. All other browser specs and the new-clinic journey are the regression step's.
+- **Keyboard after a successful archive:** goes to the branch's "Add chair" button, since the chair's own buttons are gone (`chairs-panel.tsx`). The focus test covers Escape, Cancel and a successful archive.
