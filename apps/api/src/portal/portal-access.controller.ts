@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
-import { PortalInviteInput, type PortalAccess, type PortalInvite, type PortalResetLink } from "@pedia/shared";
+import { Body, ConflictException, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
+import { INVITE_QR_ONLY, PortalInviteInput, type PortalAccess, type PortalInvite, type PortalResetLink } from "@pedia/shared";
 import type { Request } from "express";
 import { identityOf } from "../auth/access.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -24,7 +24,9 @@ export class PortalAccessController {
     @Param("guardianId") guardianId: string,
     @Body(new ZodValidationPipe(PortalInviteInput)) input: PortalInviteInput,
   ): Promise<PortalInvite> {
-    return this.portal.invite(viewerOf(identityOf(req)!), id, guardianId, input.delivery);
+    // Before any read or write: the older link keeps working, no daily limit is used, nothing is audited.
+    if (input.delivery !== "qr") throw new ConflictException(INVITE_QR_ONLY);
+    return this.portal.invite(viewerOf(identityOf(req)!), id, guardianId);
   }
 
   @Post("guardians/:guardianId/portal-off")

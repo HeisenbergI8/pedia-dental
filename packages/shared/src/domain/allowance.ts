@@ -39,7 +39,7 @@ export const manilaMonth = (day: string) => day.slice(0, 7);
 
 /**
  * B12 decisions 3, 19: a clinic's text that would pass `month`'s parts is logged as not sent. Since the text-abuse
- * limits an invite counts too (staff send it); a password reset or a number-change warning always goes (uncountedKinds).
+ * limits an old invite text counts too (staff sent it); a password reset or a number-change warning always goes (uncountedKinds).
  */
 export function textPartsRefusal(kind: LoggedMessageKind, usedParts: number, addingParts: number, limit: number, month: string): string | undefined {
   if (uncountedKinds(month).includes(kind)) return undefined;
@@ -60,37 +60,25 @@ export const TEXT_PARTS_NEARLY_GONE = 5;
 export function textAllowanceNotice(texts: { inUse: number; limit: number | null }, month: string): { level: "warning" | "limit"; text: string } | undefined {
   const { inUse, limit } = texts;
   if (!limit) return undefined;
-  // Text-abuse limits: invites stop with reminders only once they count (INVITES_COUNT_FROM); before that they still go.
-  const invitesCount = !uncountedKinds(month).includes("portal_invite");
   if (limit - inUse < TEXT_PARTS_NEARLY_GONE) {
     const forMonth = `for ${monthName(month)} ${month.slice(0, 4)}`;
     const used = inUse >= limit ? `You've used all ${limit} texts ${forMonth}` : `You've used ${inUse} of your ${limit} texts ${forMonth}, too few for another reminder`;
     return {
       level: "limit",
-      text: invitesCount
-        ? `${used}. Automatic reminders and portal invites are not sent until 1 ${nextMonthName(month)} or until you buy more; password resets still go. Buy more texts, or contact Primolar to upgrade.`
-        : `${used}. Automatic reminders are not sent until 1 ${nextMonthName(month)} or until you buy more; portal invites and password resets still go. Buy more texts, or contact Primolar to upgrade.`,
+      text: `${used}. Automatic reminders are not sent until 1 ${nextMonthName(month)} or until you buy more; portal invites and password resets still go. Buy more texts, or contact Primolar to upgrade.`,
     };
   }
   if (inUse >= limit * 0.8) {
     return {
       level: "warning",
-      text: `You've used ${inUse} of your ${limit} texts this month. At ${limit}, automatic reminders${invitesCount ? " and portal invites" : ""} stop until 1 ${nextMonthName(month)}. Buy more texts, or contact Primolar to upgrade.`,
+      text: `You've used ${inUse} of your ${limit} texts this month. At ${limit}, automatic reminders stop until 1 ${nextMonthName(month)}. Buy more texts, or contact Primolar to upgrade.`,
     };
   }
   return undefined;
 }
 
-/** Free trial (decisions 5, 18): no texts to parents until the clinic pays; the QR code invite still works. */
+/** Free trial (decisions 5, 18): no texts to parents until the clinic pays; portal invites (a QR code) still work. */
 export const TRIAL_TEXTS_START = "Texting starts once you pay.";
-export const TRIAL_INVITE_NO_TEXT = `This clinic is on a free trial, so the invite can't be texted. ${TRIAL_TEXTS_START} Choose Show QR code here instead, which uses no texts.`;
-
-/**
- * The invite refused before it is queued, when this month's texts can't carry it (staff send invites: they count).
- * Front desk sends most invites and has no Plan tab, so it names the Owner, who can buy more.
- */
-export const inviteTextsUsedUpMessage = (month: string) =>
-  `Your clinic has used this month's texts, so the invite can't be texted. Choose Show QR code here instead, which uses no texts. The clinic's Owner can also buy more under Settings → Plan, or text it on 1 ${nextMonthName(month)}.`;
 
 /**
  * The platform's daily ceiling on billed parts across every clinic (text-abuse limits, 2026-11-27): a safety net for a

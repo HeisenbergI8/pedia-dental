@@ -32,7 +32,7 @@ export const manilaMonthOf = (iso: string) => new Date(Date.parse(iso) + 8 * 3_6
 
 /**
  * Billed parts of the texts in `month` (decision 18). The mock never sends, so it counts what it queued or marked
- * sent; the API counts what it handed to the provider (B12 E9). Template texts and, from INVITES_COUNT_FROM, invites
+ * sent; the API counts what it handed to the provider (B12 E9). Template texts and, from INVITES_COUNT_FROM, old invite texts
  * (text-abuse limits): resets and number-change warnings are never refused, so they never count (audit #3).
  */
 export const textPartsUsed = (tenant: Db, month: string) =>

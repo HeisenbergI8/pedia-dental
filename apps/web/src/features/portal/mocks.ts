@@ -2,8 +2,7 @@ import { http, HttpResponse } from "msw";
 import {
   ACCOUNT_TEXT_LIMITS, DemoTexts, FORGOT_PASSWORD_PATH, PORTAL_LINK_LIFETIME_MS, PasswordLinkInput, PasswordResetInput, PortalInviteInput, RESET_CODE, RESET_CODE_LIMIT, RESET_CODE_TRIES_PER_HOUR,
   RESET_CODE_WRONG, RESET_TEXTS_PER_HOUR, ResetCodeInput, SetPasswordInput,
-  FAILURE, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, TRIAL_INVITE_NO_TEXT, accountText, inviteLimitMessage, inviteLimitReached, inviteTextsUsedUpMessage, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, rolesCan, smsNumber,
-  smsSegments, textAllowance, uncountedKinds,
+  FAILURE, RESET_LIMIT_MESSAGE, INVITE_QR_ONLY, inviteLimitMessage, inviteLimitReached, isAccountText, linkPath, maskedNumber, numberChangedText, resetHeld, resetNeedsActive, resetText, rolesCan, smsNumber,
   type Guardian, type PortalAccess, type PortalAccount, type PortalLinkRecord, type Session,
 } from "@pedia/shared";
 import { DEMO_CLINIC_ID, IPIN_ID, NGITI_ID } from "@pedia/seed";
@@ -12,11 +11,10 @@ import { userOf } from "@/features/auth/mocks";
 import { recordAudit, sessionOf } from "@/mocks/access";
 import { currentAccount, currentClinicId, db, persist, platform, selectTenant } from "@/mocks/db";
 import { accountsByLogin, allAccounts, emailTaken, portalAccountOf, tokenFor } from "@/mocks/demo-accounts";
-import { manilaMonthOf, onTrial, textPartsUsed, textsOn } from "@/mocks/allowances";
-import { topUpPartsIn } from "@/mocks/text-topups";
+import { textsOn } from "@/mocks/allowances";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
-/** Audit #23: the seeded demo clinics, the only ones whose texted links are listed. */
+/** Audit #23: the seeded demo clinics, the only ones whose links are listed. */
 const DEMO_CLINIC_IDS: readonly string[] = [DEMO_CLINIC_ID, NGITI_ID, IPIN_ID];
 const stamp = () => new Date().toISOString();
 
@@ -120,11 +118,10 @@ const withdrawTexts = (g: Guardian) => {
   for (const m of db.messages) if (isAccountText(m.kind) && m.to === g.phone && m.status === "queued") m.status = "cancelled";
 };
 
-/** E4: the log's row for an account text: this guardian's own number, now, whatever the consents, the link as [link], the code as [code]. */
-function logAccountText(kind: "portal_invite" | "password_reset", g: Guardian, patientId: string, childName?: string) {
+/** E4: the log's row for a reset text: this guardian's own number, now, whatever the consents, the code as [code]. */
+function logResetText(g: Guardian, patientId: string) {
   const at = stamp();
-  const body = accountText(kind === "portal_invite" ? "invite" : "reset", { clinicName: currentAccount().name, childName });
-  db.messages.push({ id: crypto.randomUUID(), clinicId: currentClinicId(), patientId, kind, channel: "sms", to: g.phone, recipientName: g.fullName, body, status: "queued", sendAt: at, createdAt: at });
+  db.messages.push({ id: crypto.randomUUID(), clinicId: currentClinicId(), patientId, kind: "password_reset", channel: "sms", to: g.phone, recipientName: g.fullName, body: resetText(currentAccount().name), status: "queued", sendAt: at, createdAt: at });
 }
 
 /** The child and the guardian a staff route names: 404s as the API words them. */
@@ -177,9 +174,9 @@ export const portalHandlers = [
   }),
 
   // Invite or resend (decisions 1, 2, 5, 14, 20): any guardian of this child with a mobile no other parent uses.
-  // `qr` (2026-12-02): no text, so the month isn't checked; the link comes back once, for staff to show.
+  // No text (2026-12-30): the link comes back once, for staff to show as a QR code or copy.
   http.post(url("/patients/:id/guardians/:guardianId/portal-invite"), async ({ params, request }) => {
-    // As the API: no body is a text; malformed JSON, `null` or an unknown delivery is a 400 that changes nothing.
+    // As the API: no body reads as `text`; malformed JSON, `null` or an unknown delivery is a 400 that changes nothing.
     const raw = await request.text();
     let body: unknown;
     try {
@@ -189,10 +186,11 @@ export const portalHandlers = [
     }
     const input = PortalInviteInput.safeParse(body);
     if (!input.success) return HttpResponse.json(input.error.issues, { status: 400 });
-    const { delivery } = input.data;
+    // As the API: an old page still asking for a text is refused, and nothing changes.
+    if (input.data.delivery !== "qr") return new HttpResponse(INVITE_QR_ONLY, { status: 409 });
     const found = familyOf(params);
     if (found instanceof Response) return found;
-    const { patient, guardian: g } = found;
+    const { guardian: g } = found;
     let a = portalAccountOf(db, g.id);
     if (a?.state === "active") return new HttpResponse(`${g.fullName} already uses the portal`, { status: 409 });
     const blocked = blockedReason(g);
@@ -200,25 +198,12 @@ export const portalHandlers = [
     // Audit #4: invites per guardian and per clinic in the last day.
     const over = inviteLimitReached(linksSince("invite", g.id), linksSince("invite"));
     if (over) return new HttpResponse(inviteLimitMessage(over, g.fullName), { status: 429 });
-    // Text-abuse limits: an invite counts toward the clinic's month (staff send it), as the API refuses it. The link
-    // is a deployed one's length, so the parts match what the API would bill.
-    // Texts off (2026-12-21), as the API: no texted invites; the QR code works.
-    if (delivery === "text" && !textsOn()) return new HttpResponse(TEXTS_OFF_INVITE, { status: 409 });
-    // Free trial (decision 18), as the API: no texted invites until the clinic pays; the QR code works.
-    if (delivery === "text" && onTrial(currentClinicId())) return new HttpResponse(TRIAL_INVITE_NO_TEXT, { status: 409 });
-    const month = manilaMonthOf(stamp());
-    const parts = smsSegments(accountText("invite", { clinicName: currentAccount().name, childName: patient.firstName }, `https://app.primolar.ph${linkPath(newToken())}`));
-    const counted = !uncountedKinds(month).includes("portal_invite");
-    if (delivery === "text" && counted && textPartsUsed(db, month) + parts > textAllowance(currentAccount().tier, topUpPartsIn(currentClinicId(), month))) {
-      return new HttpResponse(inviteTextsUsedUpMessage(month), { status: 409 });
-    }
     if (!a) db.portalAccounts.push((a = { clinicId: currentClinicId(), guardianId: g.id, state: "invited", links: [] }));
     Object.assign(a, { state: "invited", invitedAt: stamp(), invitedBy: sessionOf(request)!.name, turnedOffAt: undefined });
     withdrawTexts(g);
     const link = newLink(a, "invite");
-    if (delivery === "text") logAccountText("portal_invite", g, patient.id, patient.firstName);
     persist();
-    return HttpResponse.json({ ...portalAccessOf(g), ...(delivery === "qr" && { link: new URL(linkPath(link.token), request.url).href }) });
+    return HttpResponse.json({ ...portalAccessOf(g), link: new URL(linkPath(link.token), request.url).href });
   }),
 
   // Turn off (decision 18): no longer a login (allAccounts), links cancelled; they can be invited again.
@@ -308,7 +293,7 @@ export const portalHandlers = [
       if (a.links.some((l) => l.purpose === "reset" && liveLink(l) && Date.parse(l.createdAt) > Date.now() - RESET_CODE.resendMs)) continue;
       withdrawTexts(g); // only the newest reset text matters
       newLink(a, "reset", true);
-      logAccountText("password_reset", g, db.patients.find((p) => p.guardians.some((x) => x.id === g.id))!.id);
+      logResetText(g, db.patients.find((p) => p.guardians.some((x) => x.id === g.id))!.id);
       recordAudit(m.account, "create", "Password reset (requested)");
     }
     persist();
@@ -342,7 +327,7 @@ export const portalHandlers = [
     return new HttpResponse(RESET_CODE_WRONG, { status: 400 });
   }),
 
-  // Prototype and demo deployments only (E6): the live links and codes the demo would have texted, newest first, at most 5.
+  // Prototype and demo deployments only (E6): the live invite links, and the links and codes for new passwords, newest first, at most 5.
   // Audit #23: only to signed-in staff with portal.manage, and only for a seeded demo clinic (every MSW clinic is one).
   http.get(url("/auth/demo-texts"), ({ request }) => {
     const session = sessionOf(request);

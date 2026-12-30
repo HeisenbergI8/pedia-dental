@@ -5,7 +5,7 @@ import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, SEED_PRICES, seedPlatform } from "@pedia/seed";
 import {
   AccountOverview, BILLING_ONLY_MESSAGE, CONFIDENTIALITY_NOTICE, ClinicUsage, CreateAccountResult, DEFAULT_OPENING_HOURS, FAILURE, Session, SubscriptionView, TOPUP_TRIAL,
-  TRIAL_INVITE_NO_TEXT, downgradeProblem,
+  INVITE_QR_ONLY, downgradeProblem,
 } from "@pedia/shared";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -252,7 +252,7 @@ describe("free trial (decisions 5, 17, 18, 21)", () => {
     await inClinic(NGITI, () => prisma.portalAccount.updateMany({ where: { guardianId: g.id }, data: { state: "off" } }));
     const invite = (delivery: "text" | "qr") => http().post(`/api/patients/${kid.id}/guardians/${g.id}/portal-invite`).set("Cookie", owner).send({ delivery });
     const text = await invite("text");
-    expect([text.status, text.text]).toEqual([409, TRIAL_INVITE_NO_TEXT]);
+    expect([text.status, text.text]).toEqual([409, INVITE_QR_ONLY]);
     const qr = await invite("qr");
     expect([qr.status, qr.body.link]).toEqual([200, expect.stringMatching(/\/set-password#t=[\w-]{32}$/)]);
 

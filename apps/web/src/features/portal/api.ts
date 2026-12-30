@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, PortalResetLink, ResetCodeResult, Session, type InviteDelivery, type PasswordResetInput, type ResetCodeInput, type SetPasswordInput } from "@pedia/shared";
+import { DemoTexts, PasswordLink, PortalAccess, PortalInvite, PortalResetLink, ResetCodeResult, Session, type PasswordResetInput, type ResetCodeInput, type SetPasswordInput } from "@pedia/shared";
 import { ROLE_HOME } from "@/features/auth/access";
 import { messageKeys } from "@/features/messages/api";
 import { api } from "@/lib/api-client";
@@ -15,23 +15,32 @@ export function usePortalAccess(patientId: string, enabled: boolean) {
   return useQuery({ queryKey: portalKeys.access(patientId), queryFn: () => api(`/patients/${patientId}/portal-access`, z.array(PortalAccess)), enabled });
 }
 
-/**
- * Invite or resend (`invite`), texted or shown here as a QR code (`delivery`), or turn off (`off`). A texted invite joins
- * the child's message log; a `qr` invite comes back with its link, shown once.
- */
-export function usePortalAction(patientId: string) {
-  const qc = useQueryClient();
+/** Invite or resend: the link comes back once, for the QR code and Copy link. Any older link stops. */
+export function usePortalInvite(patientId: string) {
+  const refresh = useRefreshAccess(patientId);
   return useMutation({
-    mutationFn: ({ guardianId, action, delivery }: { guardianId: string; action: "invite" | "off"; delivery?: InviteDelivery }) =>
-      api(`/patients/${patientId}/guardians/${guardianId}/portal-${action}`, PortalInvite, {
-        method: "POST",
-        ...(action === "invite" && { body: JSON.stringify({ delivery: delivery ?? "text" }) }),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: portalKeys.access(patientId) });
-      void qc.invalidateQueries({ queryKey: messageKeys.all });
-    },
+    mutationFn: (guardianId: string) =>
+      api(`/patients/${patientId}/guardians/${guardianId}/portal-invite`, PortalInvite, { method: "POST", body: JSON.stringify({ delivery: "qr" }) }),
+    onSuccess: refresh,
   });
+}
+
+/** Turn a guardian's access off. */
+export function usePortalOff(patientId: string) {
+  const refresh = useRefreshAccess(patientId);
+  return useMutation({
+    mutationFn: (guardianId: string) => api(`/patients/${patientId}/guardians/${guardianId}/portal-off`, PortalAccess, { method: "POST" }),
+    onSuccess: refresh,
+  });
+}
+
+/** The access card, and the message log: both an invite and a turn-off withdraw a text still waiting. */
+function useRefreshAccess(patientId: string) {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: portalKeys.access(patientId) });
+    void qc.invalidateQueries({ queryKey: messageKeys.all });
+  };
 }
 
 /** A reset link shown once at the desk (texts off, 2026-12-21). Not cached: only its hash is kept. */
@@ -41,7 +50,7 @@ export function usePortalReset(patientId: string) {
   });
 }
 
-/** What a texted link is for. Undefined token: the page found none in its address. */
+/** What a link is for. Undefined token: the page found none in its address. */
 export function usePasswordLink(token: string | undefined) {
   return useQuery({
     queryKey: ["password-link", token],
@@ -82,7 +91,7 @@ export function useCheckCode() {
   });
 }
 
-/** Demo deployments only (B11 E6): the links and codes the demo would have texted. `enabled` once the backend is known to be a demo. */
+/** Demo deployments only (B11 E6): parents' invite links, and the links and codes for new passwords. `enabled` once the backend is known to be a demo. */
 export function useDemoTexts(enabled: boolean) {
   return useQuery({ queryKey: portalKeys.demoTexts, queryFn: () => api("/auth/demo-texts", DemoTexts), enabled });
 }

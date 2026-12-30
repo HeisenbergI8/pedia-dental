@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { seedPlatform } from "@pedia/seed";
-import { ClinicUsage, FAILURE, GB, TIER_LIMITS, accountText, choiceDeclined, inviteTextsUsedUpMessage, linkPath, manilaMonth, smsSegments, storageFullMessage } from "@pedia/shared";
+import { ClinicUsage, FAILURE, GB, TIER_LIMITS, choiceDeclined, manilaMonth, smsSegments, storageFullMessage } from "@pedia/shared";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Hasher } from "../../src/auth/hashing";
@@ -175,7 +175,7 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
     const DEC = "2026-12";
     const kid = ngiti.patients.find((p) => p.guardians.some((g) => /^09\d{9}$/.test(g.phone)))!;
     const g = kid.guardians.find((x) => /^09\d{9}$/.test(x.phone))!;
-    const invite = async () => http().post(`/api/patients/${kid.id}/guardians/${g.id}/portal-invite`).set("Cookie", await owner());
+    const invite = async () => http().post(`/api/patients/${kid.id}/guardians/${g.id}/portal-invite`).set("Cookie", await owner()).send({ delivery: "qr" });
     const usage = async () => ClinicUsage.parse((await http().get("/api/clinic/usage").set("Cookie", await owner())).body).texts.inUse;
     beforeEach(async () => {
       clock.set(new Date(`${DEC}-10T10:00:00+08:00`));
@@ -184,35 +184,13 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
     });
     afterEach(() => clock.set(new Date(`${day}T10:00:00+08:00`)));
 
-    it("refuses an invite at once when the month's texts are used, until a top-up makes room", async () => {
+    it("invites with the month's texts used up, and counts nothing", async () => {
       await dispatched(TIER_LIMITS.small.textParts, new Date(`${DEC}-01T09:00:00+08:00`)); // the month's parts all used
-      const before = await inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }));
+      const texts = () => inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }));
+      const before = [await texts(), await usage()];
       const res = await invite();
-      expect([res.status, res.text]).toEqual([409, inviteTextsUsedUpMessage(DEC)]);
-      expect(await inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }))).toBe(before);
-      // A QR invite sends no text, so it still works with the month used up, and counts nothing (2026-12-02).
-      const qr = await http().post(`/api/patients/${kid.id}/guardians/${g.id}/portal-invite`).set("Cookie", await owner()).send({ delivery: "qr" });
-      expect(qr.status).toBe(200);
-      expect(qr.body.link).toMatch(/\/set-password#t=[\w-]{32}$/);
-      expect(await inClinic(NGITI, () => prisma.message.count({ where: { kind: "portal_invite" } }))).toBe(before);
-      await prisma.textTopUp.create({
-        data: { clinicId: NGITI, month: DEC, packs: 1, parts: 100, invoiceNo: "PRM-INV-09996", method: "gcash", paidOn: new Date(`${DEC}-01T00:00:00Z`), amount: 15_000, recordedAt: clock.now() },
-      });
-      expect((await invite()).status).toBe(200); // a top-up makes room
-    });
-
-    it("counts an invite still waiting to be sent, so two back to back can't both pass", async () => {
-      const other = ngiti.patients.find((p) => p.id !== kid.id && p.guardians.some((x) => /^09\d{9}$/.test(x.phone) && x.phone !== g.phone))!;
-      const g2 = other.guardians.find((x) => /^09\d{9}$/.test(x.phone) && x.phone !== g.phone)!;
-      await inClinic(NGITI, () => prisma.portalAccount.updateMany({ where: { guardianId: g2.id }, data: { state: "off" } }));
-      // Room for one invite, not two, however many parts the wording takes.
-      const { name: clinicName } = await prisma.clinicAccount.findUniqueOrThrow({ where: { id: NGITI }, select: { name: true } });
-      const parts = smsSegments(accountText("invite", { clinicName, childName: other.firstName }, `http://localhost:3000${linkPath("x".repeat(32))}`));
-      await dispatched(TIER_LIMITS.small.textParts - (2 * parts - 1), new Date(`${DEC}-01T09:00:00+08:00`));
-      expect((await invite()).status).toBe(200);
-      const second = await http().post(`/api/patients/${other.id}/guardians/${g2.id}/portal-invite`).set("Cookie", await owner());
-      expect([second.status, second.text]).toEqual([409, inviteTextsUsedUpMessage(DEC)]);
-      expect((await invite()).status).toBe(200); // a resend to the first parent replaces its own waiting invite
+      expect([res.status, res.body.link]).toEqual([200, expect.stringMatching(/\/set-password#t=[\w-]{32}$/)]);
+      expect([await texts(), await usage()]).toEqual(before);
     });
 
     it("counts invites toward the month on the Plan, never resets (audit #3)", async () => {

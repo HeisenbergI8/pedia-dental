@@ -41,7 +41,7 @@ TanStack Query · React Hook Form + Zod 4 · Zustand (UI state, plus the demo se
 | Messages against the API | Fresh database with B9's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-messages.spec.ts --project=desktop` (7 sign-ins a run; re-runnable on one database; texts outside 8 AM–8 PM Manila stay Queued). Start-up commands: the spec's header, or the B9 plan, Step 9.3. Running it with the B7 and B8 specs in one go can trip the sign-in limit: clear `RateLimitCounter` between them |
 | Operator console, sign-ups and receipts against the API | Fresh database with B12's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-operator.spec.ts --project=desktop` (one sign-up a run, so it re-runs on one database; clear `RateLimitCounter` between specs). The API needs `DEMO_LOGINS=true`, `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
 | Owner password reset and Change PIN against the API | As the operator console: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-password-pin-reset.spec.ts --project=desktop` (opens its own clinic each run) |
-| Parent portal accounts against the API | Fresh database: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-portal.spec.ts --project=desktop` (6 sign-ins and 2 link sign-ins a run; re-runnable on one database). The API needs `DEMO_LOGINS=true` (the texted invite links and reset codes come from `/auth/demo-texts`) and `WEB_URL`: the spec's header |
+| Parent portal accounts against the API | Fresh database: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-portal.spec.ts --project=desktop` (6 sign-ins and 2 link sign-ins a run; re-runnable on one database). The API needs `DEMO_LOGINS=true` (the reset codes come from `/auth/demo-texts`) and `WEB_URL`: the spec's header |
 | Photos and documents against the API | Fresh database with B10's rows and files: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-photos-documents.spec.ts --project=desktop` (6 sign-ins a run; re-runnable on one database). Start-up commands, with `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
 | Reset demo data | account menu → Reset demo data (keeps you signed in). `localStorage.clear()` then reload also works, but signs you out |
 
@@ -164,8 +164,8 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   the `trial` cause (billing-only, as `overdue`: `BILLING_ONLY_PAUSES`) and gives the slot back once (`returnSlot`). No
   invoice until it pays; the first payment (by hand or a confirmed receipt) converts it: anchor = that day, one paid
   month, the upfront lines at that day's prices, setup FREE only if a slot is left then (`trialQuote`). During a trial:
-  no texts (limit 0; security texts still go), a texted portal invite and a text top-up are refused (`TRIAL_INVITE_NO_TEXT`,
-  `TOPUP_TRIAL`), Cancel and Reactivate are refused, and a plan change applies at once. Ops can Add 3 more days (also
+  no texts (limit 0; security texts still go), a text top-up is refused
+  (`TOPUP_TRIAL`; portal invites work, they are a QR code), Cancel and Reactivate are refused, and a plan change applies at once. Ops can Add 3 more days (also
   reopens a locked one) or End trial now (`POST /operator/accounts/:id/trial/extend|end`).
 - Subscriptions (billing #25–#30): one per clinic in `Platform.subscriptions`. Due dates come only from
   `subscriptionDueOn(anchor, paidMonths)` and every state from `subscriptionStatus` (`domain/subscription.ts`); a payment
@@ -184,9 +184,8 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   Owner's and the operator's only. The Owner of a clinic paused for non-payment signs in to a billing-only session
   (`SessionUser.billingOnly`, `BILLING_ONLY_ROUTES`). Plans carry storage and text allowances (`TIER_LIMITS`):
   storage is refused at upload (the API checks at its ledger), and a template text past the month's parts fails and is
-  never sent later (the mock checks when it queues, the API when it sends). Text-abuse limits (2026-11-27): from
-  `INVITES_COUNT_FROM` (December 2026) an invite counts and is refused like a template text (staff send it; refused at
-  once, 409, when the month can't carry it, waiting invites included), while password resets and number-change warnings
+  never sent later (the mock checks when it queues, the API when it sends). Text-abuse limits (2026-11-27): invite texts
+  in the log (old rows only, below) count from `INVITES_COUNT_FROM` (December 2026), while password resets and number-change warnings
   (`FREE_TEXT_KINDS`) always go and never count. A texted reset carries a 6-digit code, never a link
   (Smart drops links; 2026-12-28): `RESET_CODE` (10 minutes, dead at the 5th wrong try, a new one after a minute, which
   replaces it), at most 3 an hour per sign-in value and per parent. The parent types it on the forgot-password page;
@@ -237,9 +236,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - Parents sign in only once invited (B11): `Db.portalAccounts` holds each guardian's portal access (`invited`, `active`,
   `off`; none = not invited) and `allAccounts` lists a parent only while `active`. One mobile number (or email) is one
   sign-in per clinic; the mobile is read from the guardian, so it follows a number change. The sign-in box takes a
-  mobile or an email (`LoginId`, still the `email` field on the wire). Invites and resets are account texts
-  (`portal_invite`, `password_reset`: `LoggedMessageKind`, never a template): sent at any hour, whatever the reminders
-  choice, the link logged as `[link]` and the code as `[code]`, and ignored by "no contact". Staff manage it with `portal.manage` (front desk,
+  mobile or an email (`LoginId`, still the `email` field on the wire). An invite is a QR
+  code and a link to copy, never a text (2026-12-30: Smart drops a text that holds a link, though it shows "Sent"). The
+  invite route answers 409 (`INVITE_QR_ONLY`) to anything but `qr`, which only an old page sends. A reset is an account
+  text (`password_reset`: `LoggedMessageKind`, never a template): sent at any hour, whatever the reminders choice, the code
+  logged as `[code]`, and ignored by "no contact". Old `portal_invite` rows stay in the log and in their month's count. Staff manage it with `portal.manage` (front desk,
   the Owner, admins).
 
 ---
@@ -247,7 +248,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 ## Traps
 
 - **Texts on or off (2026-12-21):** staff screens read `GET /clinic` `textsOn`. While off, due texts fail as "Not sent:
-  texts are off" (Send from clinic phone / Copy text on Messages), invites are QR only, parents' resets are a desk QR.
+  texts are off" (Send from clinic phone / Copy text on Messages), parents' resets are a desk QR.
   MSW: set localStorage `pedia-dental:demo-texts-off` to `1` and reload; tests call `setTextsOff` (`mocks/allowances.ts`).
 - MSW 3 renamed `onUnhandledRequest` to `onUnhandledFrame`. Older MSW docs and examples are wrong here.
 - `msw/browser` has no server build. `next.config.ts` aliases it to `false` on the server; keep that,
@@ -289,7 +290,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   through its outbox worker, with the log driver (ids and part counts logged, nothing sent) until `SEMAPHORE_API_KEY`
   is set.
   Since B11, parents' portal accounts are the API's: staff invite and turn off from the Overview, the signed-out
-  link routes set and reset passwords, and only a demo deployment (`DEMO_LOGINS`) lists the texted links.
+  link routes set and reset passwords, and only a demo deployment (`DEMO_LOGINS`) lists the links and codes.
   Since B12, the operator console, sign-ups, prices, the payment QR, subscriptions and receipts are the API's: a clinic
   approved in `hybrid` exists only on the API (its MSW screens answer as for a login added there).
   Resetting one store doesn't reset the other. MSW passes a request through by fetching it from its worker, so in
@@ -369,7 +370,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 ## Reporting rules
 
 - **A deferral is not a gap.** Deliberately deferred for the prototype: real authentication in the MSW demo (the demo
-  login is a demo control: anyone can sign in as any account with the shown password; the token is the account id; staff PINs, Owner-added passwords and parents' own passwords are stored as typed, and the demo keeps invite links and reset codes as typed and lists them on the sign-in page ("Demo texts"); a number change can't sign a demo parent out (B11) and PINs are listed in the Switch user dialog's "Demo PINs" hint; the operator's demo sign-in, operator@primolar.demo with the demo password), real SMS sending (the API has it since B9, but logs instead of sending until `SEMAPHORE_API_KEY` is set), email sending (staff and parent invites; parents are invited by SMS since B11), real file storage in the demo (MSW keeps files in the browser; the API stores files in S3 or on its disk since B10, and sanitises uploaded SVG logos since B3), BIR
+  login is a demo control: anyone can sign in as any account with the shown password; the token is the account id; staff PINs, Owner-added passwords and parents' own passwords are stored as typed, and the demo keeps invite links and reset codes as typed and lists them on the sign-in page ("Demo texts"); a number change can't sign a demo parent out (B11) and PINs are listed in the Switch user dialog's "Demo PINs" hint; the operator's demo sign-in, operator@primolar.demo with the demo password), real SMS sending (the API has it since B9, but logs instead of sending until `SEMAPHORE_API_KEY` is set), email sending (staff and parent invites; parents are invited by QR code or a copied link), real file storage in the demo (MSW keeps files in the browser; the API stores files in S3 or on its disk since B10, and sanitises uploaded SVG logos since B3), BIR
   official receipts, and every screen that currently renders `ComingSoon`. Their absence is intentional.
 - **A claim that ages carries the date it was measured.** Any count or "every / all / none" statement
   written into something durable says when it was measured.

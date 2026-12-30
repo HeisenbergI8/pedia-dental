@@ -1,6 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_CLINIC_ID, seedPlatform } from "@pedia/seed";
-import { LEGAL_DOCUMENTS, Patient, PatientView, type RegisterPatientInput } from "@pedia/shared";
+import { LEGAL_DOCUMENTS, PasswordLink, Patient, PatientView, PortalInvite, type RegisterPatientInput } from "@pedia/shared";
 import request from "supertest";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -185,7 +185,7 @@ describe("edit (PUT, PATCH) and consents", () => {
     const consent = { ...newPatient.privacyConsent, guardianId: ana.id };
     const ben = await register(cookie, { ...newPatient, firstName: "Ben", guardians: [ana], privacyConsent: consent });
     const bea = await register(cookie, { ...newPatient, firstName: "Bea", guardians: [ana], privacyConsent: consent });
-    const invite = (patientId: string, guardianId: string) => call("post", `/patients/${patientId}/guardians/${guardianId}/portal-invite`, cookie);
+    const invite = (patientId: string, guardianId: string) => call("post", `/patients/${patientId}/guardians/${guardianId}/portal-invite`, cookie, { delivery: "qr" });
     expect((await invite(bea.id, ana.id)).status).toBe(200);
 
     const moved = { ...ana, phone: "09171110611", email: "ana.new@example.com" };
@@ -194,12 +194,12 @@ describe("edit (PUT, PATCH) and consents", () => {
     const found = async (q: string) => (await ok(call("get", `/patients?q=${q}`, cookie), z.array(PatientView))).map((p) => p.id);
     expect(await found("1110611")).toEqual(expect.arrayContaining([ben.id, bea.id]));
     expect(await found("1110601")).toEqual([]);
-    // The invite texted to the old number stops working; one resent from the sibling's page goes to the new number.
+    // The invite made for the old number stops working; one resent from the sibling's page signs in with the new number.
     const links = await inClinic(DEMO_CLINIC_ID, () => prisma.portalLink.findMany({ where: { guardianId: ana.id }, select: { cancelledAt: true } }));
     expect(links.every((l) => l.cancelledAt)).toBe(true);
-    expect((await invite(bea.id, ana.id)).status).toBe(200);
-    const sent = await inClinic(DEMO_CLINIC_ID, () => prisma.message.findFirst({ where: { patientId: bea.id, kind: "portal_invite", status: "queued" }, select: { to: true } }));
-    expect(sent?.to.replace(/\D/g, "")).toMatch(/1110611$/);
+    const { link } = await ok(invite(bea.id, ana.id), PortalInvite);
+    const checked = await call("post", "/auth/password-link", cookie, { token: link.split("#t=")[1] });
+    expect(PasswordLink.parse(checked.body).login).toMatch(/0611$/);
     // The number clash check reads the new number on every child: another invited parent can't take it.
     const carl = { ...ana, id: "g_put_carl", fullName: "Carl Other", phone: "09171110699", email: undefined };
     const cara = await register(cookie, { ...newPatient, firstName: "Cara", guardians: [carl], privacyConsent: { ...consent, guardianId: carl.id } });

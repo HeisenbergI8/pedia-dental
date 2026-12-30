@@ -36,7 +36,7 @@ patient list's "no contact" and Today's greeting ticks, served in `hybrid`. B10:
 documents (uploads streamed through the API, checked, then stored; reads are a 302 to a 5-minute private link), the
 issued-documents log with the mock's checks, S3 storage (local disk without `S3_BUCKET`), the patient photo off
 multer, and each clinic's stored bytes, served in `hybrid`. B11: parents' portal accounts (staff invite a guardian by
-SMS, the parent sets a password from the texted link, signs in with their mobile or email, resets it with a texted code, and staff
+QR code or a copied link, the parent sets a password from it, signs in with their mobile or email, resets it with a texted code, and staff
 can turn it off), sign-in by mobile, parents' own password change, a number change moving the sign-in, and every route a
 parent can pass proven owner-checked, served in `hybrid`. B12: Primolar's console (accounts, plans, Owners, pauses,
 the delivered look), public sign-ups and approve → a working clinic in one transaction, prices and the payment QR,
@@ -470,10 +470,10 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   as `&#039;` and the text never arrives, though it shows "Sent" (tried 2026-12-27). Write wording without them.
 - **Every text starts with the sender name** (`outgoingText`, added at send time): Smart silently drops a text that
   doesn't start with PRIMOLAR, or that holds a link (Semaphore support, 2026-12-27), and it still shows "Sent". So
-  a texted invite doesn't reach a Smart number (its QR code does the job), and a texted reset carries a 6-digit code.
+  invites are never texted (below), and a texted reset carries a 6-digit code.
 - **Texts on or off is `textsOn(env)` in `config/env.ts`, the only answer** (2026-12-21). Production needs both
   `SEMAPHORE_API_KEY` and `SMS_SENDER_NAME`; local and demo stay on with the log driver; `TEXTS_OFF=true` forces off.
-  While off, the send handler fails each due text as `FAILURE.textsOff` before any counting, texted invites get 409,
+  While off, the send handler fails each due text as `FAILURE.textsOff` before any counting,
   and reset requests queue nothing. Going live needs no code change.
 - **A database seeded before B9 has no messages:** use a fresh one.
 - **Every money write locks in one order: the Idempotency-Key claim → the patient → the bill → the receipt counter**
@@ -492,7 +492,10 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   patient-lock` made the provider undefined at decoration time. Keep shared constants in the leaf file.
 - **A batch's chart entries share `recordedAt`**; `GET /patients/:id/chart` breaks the tie by id, not insertion order.
 - `test/app.test.ts` logs a stack trace on purpose (the "unexpected error" case). It isn't a failure.
-- **An invite's link or a reset's code is made when its text is sent, never stored readable** (B11 E5). The log's body
+- **Invites are never texted** (2026-12-30): `portal-invite` hands the link back once and answers 409 (`INVITE_QR_ONLY`)
+  to anything but `qr`, before any read or write. Old `portal_invite` rows still show and count toward their month, and
+  one still waiting is sent, so the sender keeps its link path.
+- **A reset's code (or an old invite text's link) is made when its text is sent, never stored readable** (B11 E5). The log's body
   holds `[link]` or `[code]`; `MessageSendHandler` asks `AccountLinks` (the portal registers the one minter) inside its claim, stores only
   the token's SHA-256 (the code's HMAC), and puts it in the body it hands the provider. A retry after a definite failure
   mints a new one, so only the last text's works, and restarts a code's 10 minutes; once the code was used, the retry
@@ -505,7 +508,7 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   returns, never throws: a throw would undo the count. The right code turns the row into an ordinary 30-minute reset link.
 - **`PortalLink.demoToken` is filled only on a demo deployment (`DEMO_LOGINS`)**, for `GET /auth/demo-texts`. Elsewhere
   the route is a 404 and no usable link or code is in the database.
-- **Set `WEB_URL` in production**: the texted invite links and the desk's QR codes open the web app there (the default is dev's
+- **Set `WEB_URL` in production**: invite links and the desk's QR codes open the web app there (the default is dev's
   `http://localhost:3000`).
 - **A patient edit takes the clinic's lock first since B11** (`update`, `quickUpdate`): a guardian's new number is
   checked against other parents' numbers under the same lock as an invite.
@@ -519,7 +522,7 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   platform row first (`settle`'s `holdsSlot`, `onTrial`); without that lock a settle leaves the slot for the next one.
 - **The send claim locks the clinic's account row first** (B12 E9), so one clinic's claims run one at a time and the
   month's billed parts (`segments` by `dispatchedAt`) are exact. A text past the plan's parts fails at once and is
-  never sent later; account texts (invites, resets) always go. A released claim clears `segments`.
+  never sent later; account texts that are free (resets, number changes) always go. A released claim clears `segments`.
 - **The ledger row now comes before the file** (B12 E8): `StorageService.store` checks the plan's storage under the
   account lock and inserts the `StoredFile` row, then stores the file and removes the row if that fails. A crash between
   leaves an over-count, never an uncounted file.
@@ -663,11 +666,11 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   - A payment's reference number is capped at 100 characters and a refund's or void's reason at 500 (E13).
 - **Parent portal accounts** (B11, decisions in the B11 plan's `decisions.md`, settled with the user before planning):
   - Any guardian with a mobile number can be invited, by staff with `portal.manage` (front desk, the Owner, admins)
-    from the child's Overview; registering sends nothing (1, 2, 16). The invite is an SMS through the B9 queue with
-    sender PRIMOLAR; no email in B11 (3). Status per guardian: not invited, invited (with expiry), active, off (17).
+    from the child's Overview; registering sends nothing (1, 2, 16). The invite is a QR code or a copied link
+    (2026-12-30, replacing its SMS); no email in B11 (3). Status per guardian: not invited, invited (with expiry), active, off (17).
   - Links: an invite works once for 72 hours, a desk reset QR once for 30 minutes; a resend cancels the older link (5, 6).
     A texted reset is a 6-digit code for 10 minutes, dead at the fifth wrong try (2026-12-28, replacing its link).
-    Invite and reset texts go at any hour and even when the family declined reminders (12, 20), and count in SMS usage (21).
+    Reset texts go at any hour and even when the family declined reminders (12, 20).
   - Sign-in by mobile or email in one box (4); one mobile (or email) is one sign-in per clinic, a second guardian on a
     taken number is refused, a shared email leaves that parent on their number (14); one account per clinic, with the
     chooser (9). The staff password rule for everyone (8); parents change theirs in the portal (7).
@@ -675,7 +678,7 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
     a hash of what was typed (19; `RateLimitService.hitRolling`), and 3 resets an hour per parent, desk QRs included.
     Wrong, expired, dead and unknown codes get one answer, never sooner than `RESET_ANSWER_MS`.
   - A guardian removed from their last child stops being a login at once (10); a number changed by staff moves the
-    sign-in, ends the parent's sessions and cancels links already texted to the old number (15); staff can turn one guardian off, which signs them out (18). A suspended
+    sign-in, ends the parent's sessions and cancels links made for the old number (15); staff can turn one guardian off, which signs them out (18). A suspended
     clinic's parents still sign in, read-only (11). After setting a password, the privacy notice, then the portal (22).
   - The seeded parents are active on the demo password, in development and tests only (13).
 - **Photos and documents** (B10, decisions in the B10 plan's `decisions.md`, settled with the user before planning):

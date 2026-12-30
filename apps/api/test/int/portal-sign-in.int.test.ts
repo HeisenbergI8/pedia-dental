@@ -58,7 +58,7 @@ describe("parents sign in with their mobile or their email (B11 decision 4)", ()
       emergencyContact: { name: "", phone: "" }, allergies: [], medicalConditions: [], medications: [], alerts: [],
       dentalHistory: { previousClinic: "", notes: "" }, privacyConsent: { guardianId: "g_nodemo", photos: true, reminders: true, confirmed: true },
     })).body as { id: string };
-    expect((await http().post(`/api/patients/${child.id}/guardians/g_nodemo/portal-invite`).set("Cookie", desk)).status).toBe(200);
+    expect((await http().post(`/api/patients/${child.id}/guardians/g_nodemo/portal-invite`).set("Cookie", desk).send({ delivery: "qr" })).status).toBe(200);
     while ((await app.get(OutboxWorker).drain()) > 0);
     const link = await prisma.portalLink.findFirstOrThrow({ where: { guardianId: "g_nodemo" } });
     expect([link.tokenHash?.length, link.demoToken]).toEqual([64, null]);

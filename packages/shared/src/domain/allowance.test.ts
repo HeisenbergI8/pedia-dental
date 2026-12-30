@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DAILY_TEXT_PARTS_FLOOR, GB, dailyTextCap, formatStorage, inviteTextsUsedUpMessage, manilaMonth, storageFullMessage, storageRefusal, textAllowance, textAllowanceNotice, textPartsRefusal } from "./allowance";
+import { DAILY_TEXT_PARTS_FLOOR, GB, dailyTextCap, formatStorage, manilaMonth, storageFullMessage, storageRefusal, textAllowance, textAllowanceNotice, textPartsRefusal } from "./allowance";
 import { FAILURE } from "./sending";
 import { TIER_LIMITS } from "./tenancy";
 
@@ -51,9 +51,11 @@ describe("text allowance (B12 decisions 3, 18, 19)", () => {
     expect(nearly).toMatchObject({ level: "limit", text: expect.stringContaining("1499 of your 1500 texts for November 2026, too few for another reminder.") });
     expect(nearly?.text).toContain("Automatic reminders are not sent until 1 December or until you buy more; portal invites and password resets still go.");
   });
-  it("says invites stop with reminders only from December 2026, when they start counting (text-abuse limits)", () => {
-    expect(textAllowanceNotice({ inUse: 300, limit: 300 }, "2026-12")?.text).toContain("Automatic reminders and portal invites are not sent until 1 January");
-    expect(textAllowanceNotice({ inUse: 240, limit: 300 }, "2026-12")?.text).toContain("automatic reminders and portal invites stop until 1 January");
+  it("never says invites stop, in any month: they use no texts (2026-12-30)", () => {
+    for (const month of ["2026-11", "2026-12", "2027-03"]) {
+      expect(textAllowanceNotice({ inUse: 300, limit: 300 }, month)?.text).toContain("portal invites and password resets still go");
+      expect(textAllowanceNotice({ inUse: 240, limit: 300 }, month)?.text).not.toContain("invite");
+    }
     expect(textAllowanceNotice({ inUse: 240, limit: 300 }, "2026-11")?.text).toContain("At 300, automatic reminders stop until 1 December");
   });
   it("adds the month's confirmed top-ups to the plan's texts (D1)", () => {
@@ -65,9 +67,6 @@ describe("text allowance (B12 decisions 3, 18, 19)", () => {
 });
 
 describe("text-abuse limits (2026-11-27)", () => {
-  it("names the next month when an invite can't be sent", () => {
-    expect(inviteTextsUsedUpMessage("2026-12")).toContain("on 1 January");
-  });
   it("caps a day at three times the clinics' months spread over 30 days, never below the floor", () => {
     expect(dailyTextCap([])).toBe(DAILY_TEXT_PARTS_FLOOR);
     expect(dailyTextCap(Array(10).fill(500))).toBe(DAILY_TEXT_PARTS_FLOOR); // 10 Starter clinics: 500

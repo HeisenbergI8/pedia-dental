@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_CLINIC_ID, DEMO_PASSWORD, seedPlatform } from "@pedia/seed";
 import {
-  ACCOUNT_TEXT_LIMITS, ClinicContext, FAILURE, PORTAL_LINK_LIFETIME_MS, Patient, PortalInvite, PortalResetLink, RESET_CODE_WRONG, RESET_LIMIT_MESSAGE, TEXTS_OFF_INVITE, resetNeedsActive,
+  ACCOUNT_TEXT_LIMITS, ClinicContext, FAILURE, PORTAL_LINK_LIFETIME_MS, Patient, PortalInvite, PortalResetLink, RESET_CODE_WRONG, RESET_LIMIT_MESSAGE, INVITE_QR_ONLY, resetNeedsActive,
   type RegisterPatientInput,
 } from "@pedia/shared";
 import request from "supertest";
@@ -92,7 +92,7 @@ const resetQr = (id: string, g: string, cookie = desk) => http(off).post(`/api/p
 async function activeParent(name: string, phone: string) {
   const kid = await family(name, phone);
   const { link } = PortalInvite.parse((await invite(kid.id, `g_m_${name}`).send({ delivery: "qr" })).body);
-  expect((await http(off).post("/api/auth/password-link/accept").send({ token: tokenIn(link!), password: pw(1) })).status).toBe(200);
+  expect((await http(off).post("/api/auth/password-link/accept").send({ token: tokenIn(link), password: pw(1) })).status).toBe(200);
   return kid;
 }
 
@@ -127,7 +127,7 @@ describe("texts off (2026-12-21)", () => {
   it("refuses a texted invite with 409 while texts are off; a QR invite works (texts off)", async () => {
     const kid = await family("Oy", "09170000051");
     const texted = await invite(kid.id, "g_m_Oy");
-    expect([texted.status, texted.text]).toEqual([409, TEXTS_OFF_INVITE]);
+    expect([texted.status, texted.text]).toEqual([409, INVITE_QR_ONLY]);
     const qr = await invite(kid.id, "g_m_Oy").send({ delivery: "qr" });
     expect(qr.status).toBe(200);
     expect(PortalInvite.parse(qr.body).link).toMatch(new RegExp(`^${WEB}/set-password#t=[\\w-]{32}$`));

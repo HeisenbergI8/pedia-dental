@@ -188,7 +188,7 @@ const PatientInputBase = Patient.omit({
   photoUpdatedAt: true, // set by the photo endpoints
   restrictedAt: true, // set only by closing an erasure request (B13c2b)
 }).extend({
-  // Audit #4: names typed now go into invite texts, so they are capped; stored names are read as they are.
+  // Audit #4: names typed now go into texts, so they are capped; stored names are read as they are.
   // Issue 26: invisible characters removed and lookalikes folded.
   firstName: nameText("Enter the child's first name", PATIENT_NAME_MAX, "the first name"),
   lastName: nameText("Enter the child's last name", PATIENT_NAME_MAX, "the last name"),

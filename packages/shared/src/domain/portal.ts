@@ -6,7 +6,7 @@ export const PORTAL_LINK_LIFETIME_MS = { invite: 72 * 60 * 60_000, reset: 30 * 6
 export type PortalLinkPurpose = keyof typeof PORTAL_LINK_LIFETIME_MS;
 /** Decision 19: reset texts per number (or email) per hour. */
 export const RESET_TEXTS_PER_HOUR = 3;
-/** Where the link sits in a logged account text. The real link is put in only by the sender (B11 E5). */
+/** Where the link sat in a logged invite text (none is made since 2026-12-30). A waiting one still gets its real link only from the sender (B11 E5). */
 export const LINK_MARK = "[link]";
 /** Where a texted reset's code sits in the logged text. The real code is put in only by the sender. */
 export const CODE_MARK = "[code]";
@@ -40,34 +40,31 @@ export function maskedNumber(phone: string | undefined): string {
 }
 
 /**
- * Account texts aren't clinic templates (E4): fixed words, what the text is for first. An invite's link goes last so a
- * split text keeps it whole. A reset carries a 6-digit code, never a link: Smart drops a text that holds one.
+ * A texted reset (E4): not a clinic template but fixed words, what the text is for first. It carries a 6-digit code,
+ * never a link: Smart drops a text that holds one. (Invites are handed over as a QR code or a copied link, never texted.)
  */
-export function accountText(purpose: PortalLinkPurpose, v: { clinicName: string; childName?: string }, secret = purpose === "invite" ? LINK_MARK : CODE_MARK): string {
-  return purpose === "invite"
-    ? `Parent portal invite from ${v.clinicName}${v.childName ? ` for ${v.childName}` : ""}. Set your password within 72 hours: ${secret}`
-    : `Password reset from ${v.clinicName}. Your code is ${secret}. It works for 10 minutes. If you did not ask, ignore this text.`;
-}
+export const resetText = (clinicName: string, code = CODE_MARK) =>
+  `Password reset from ${clinicName}. Your code is ${code}. It works for 10 minutes. If you did not ask, ignore this text.`;
 
 /** Audit #21: to the old number when a parent's sign-in number changes. No link, so nothing to take over. */
 export const numberChangedText = (clinicName: string) =>
   `Sign-in number changed: your Primolar number for ${clinicName} was changed. If this was not you, call the clinic.`;
 
-/** Fixed-word texts about a parent's portal account: sent at any hour, and never deciding a child's "no contact". */
+/** Fixed-word texts about a parent's portal account: sent at any hour, and never deciding a child's "no contact". `portal_invite`: old rows only. */
 export const ACCOUNT_TEXT_KINDS = ["portal_invite", "password_reset", "sign_in_changed"] as const;
 export const isAccountText = (kind: string | undefined) => (ACCOUNT_TEXT_KINDS as readonly string[]).includes(kind ?? "");
 
 /**
  * Text-abuse limits (2026-11-27): the account texts a clinic never pays for, because a parent or a stranger asks for
  * them (audit #3: a stranger asking for resets must not use up the clinic's month). They never count toward the month's
- * texts, are never refused for it, and pass the platform's daily cap. An invite is sent by the clinic's staff, so it
- * counts and is refused like a template text.
+ * texts, are never refused for it, and pass the platform's daily cap. An invite text was sent by the clinic's staff, so
+ * those in the log (none is made since 2026-12-30) count like a template text.
  */
 export const FREE_TEXT_KINDS = ["password_reset", "sign_in_changed"] as const;
 export const isFreeText = (kind: string | undefined) => (FREE_TEXT_KINDS as readonly string[]).includes(kind ?? "");
 
 /**
- * Text-abuse limits, rollout: invites count toward a clinic's month from this Manila month on, so invites clinics sent
+ * Text-abuse limits, rollout: invite texts (old rows only since 2026-12-30) count toward a clinic's month from this Manila month on, so invites clinics sent
  * while onboarding before the change never use up the month they were sent in.
  */
 export const INVITES_COUNT_FROM = "2026-12";
@@ -79,7 +76,7 @@ const DAY_MS = 24 * 60 * 60_000;
 /**
  * Audit #3, #4, #21: what keeps account texts (never refused, never counted) from being a free bulk-SMS service. Rolling
  * 24 hours. Data, not `if` statements.
- * - `invitesPerGuardian`, `invitesPerClinic`: staff sends; past them the invite is refused (429, `inviteLimitMessage`).
+ * - `invitesPerGuardian`, `invitesPerClinic`: invite links made by staff; past them the invite is refused (429, `inviteLimitMessage`).
  * - `resetsPerClinic`: reset texts a clinic's parents may be sent; past it a request still answers 202 and sends nothing.
  * - `resetHoldAfterNumberChangeMs`: no reset text for a login whose number changed this recently (202, nothing sent).
  */
@@ -94,8 +91,8 @@ export const ACCOUNT_TEXT_LIMITS = {
 /** The 429 staff see past an invite limit, in plain words. */
 export const inviteLimitMessage = (scope: "guardian" | "clinic", guardianName?: string) =>
   scope === "guardian"
-    ? `${guardianName ?? "This parent"} has had ${ACCOUNT_TEXT_LIMITS.invitesPerGuardian} portal invites (texted or QR) in the last day. Try again tomorrow.`
-    : `Your clinic has made ${ACCOUNT_TEXT_LIMITS.invitesPerClinic} portal invites (texted or QR) in the last day. Try again tomorrow.`;
+    ? `${guardianName ?? "This parent"} has had ${ACCOUNT_TEXT_LIMITS.invitesPerGuardian} portal invites in the last day. Try again tomorrow.`
+    : `Your clinic has made ${ACCOUNT_TEXT_LIMITS.invitesPerClinic} portal invites in the last day. Try again tomorrow.`;
 
 /** Which invite limit one more invite would pass, given the last day's counts; undefined when it may go. */
 export function inviteLimitReached(sentToGuardian: number, sentByClinic: number): "guardian" | "clinic" | undefined {
@@ -111,8 +108,11 @@ export function resetHeld(resetsByClinic: number, numberChangedAt: Date | undefi
   return undefined;
 }
 
-/** Texts off (2026-12-21): the 409 staff see for a texted invite; the QR code still works. */
-export const TEXTS_OFF_INVITE = "Texts are off for now, so the invite can't be texted. Choose Show QR code here instead.";
+/**
+ * The 409 for an invite asked for by text (2026-12-30): Smart drops a text that holds a link, so staff show a QR code or
+ * copy the link. Only a page opened before the change still asks; it shows these words.
+ */
+export const INVITE_QR_ONLY = "Invites aren't sent by text anymore. Refresh this page, then show the parent the QR code or copy the link.";
 /** POST …/portal-reset: a reset QR is only for a parent who already uses the portal. */
 export const resetNeedsActive = (name: string) => `${name} doesn't use the portal yet. Invite them instead.`;
 /** POST …/portal-reset past the clinic's daily reset ceiling (shared with texted resets). */

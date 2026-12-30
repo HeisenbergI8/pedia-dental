@@ -68,13 +68,13 @@ export class MessageQueueService {
   }
 
   /**
-   * An invite or reset text (B11 E4): to this guardian's own number, now, whatever the hour (decision 12) and the
-   * family's reminders choice (decision 20). The body holds [link]; the sender puts the real link in (E5).
+   * A reset or number-change text (B11 E4): to this guardian's own number, now, whatever the hour (decision 12) and the
+   * family's reminders choice (decision 20). A reset's body holds [code]; the sender puts the real code in (E5).
    */
   async queueAccountText(
     tx: Tx,
     // Audit #21: `sign_in_changed` carries no link.
-    t: { kind: "portal_invite" | "password_reset" | "sign_in_changed"; patientId: string; guardian: Pick<Guardian, "fullName" | "phone">; linkId?: string; body: string },
+    t: { kind: "password_reset" | "sign_in_changed"; patientId: string; guardian: Pick<Guardian, "fullName" | "phone">; linkId?: string; body: string },
   ): Promise<Message> {
     const now = this.clock.now();
     const row = await tx.message.create({

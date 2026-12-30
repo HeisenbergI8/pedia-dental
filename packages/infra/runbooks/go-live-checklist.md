@@ -20,7 +20,7 @@ Tick every line before real clinics' data goes in. Each line says how to check i
 - [ ] `app_env = "production"` and `demo_logins = false`. Terraform refuses `demo_logins` with production; the API
   refuses it too.
 - [ ] If the database ever held demo data (B13c's client demo), it is a fresh database now, not the demo one.
-- [ ] `web_origins` and `web_url` are the real web addresses (https). `WEB_URL` drives texted invite links and the desk's QR codes
+- [ ] `web_origins` and `web_url` are the real web addresses (https). `WEB_URL` drives invite links and the desk's QR codes
   (B11).
 - [ ] `api_database_user = "app"` (setup section 8): the service signs in as `primolar_app` (SELECT, INSERT, UPDATE,
   DELETE only).
