@@ -243,15 +243,27 @@ describe("who may change chairs and fees", () => {
 });
 
 describe("under parallel requests (E1)", () => {
+  const winners: string[] = [];
   it.each([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])("lets only one of a booking and an archive win (round %i)", async (round) => {
     const chair = await added(`Race ${round}`);
     const id = await t.register();
     const body = slot(id, chair.id, at("2030-06-03", `${String(8 + round).padStart(2, "0")}:00`));
-    const [archived, bookedRes] = await Promise.all(round % 2 ? [archive(chair.id), book(body)] : [book(body), archive(chair.id)].reverse());
-    if (bookedRes!.status === 201) expect([archived!.status, archived!.text]).toEqual([409, `Race ${round} has 1 upcoming appointment. Move or cancel it first.`]);
-    else expect([archived!.status, bookedRes!.status, bookedRes!.text]).toEqual([200, 400, `Race ${round} is archived. Choose another chair.`]);
+    // Each side goes first in half the rounds, by 0 to 40 ms, so the lock is reached in both orders.
+    const send = async (go: () => PromiseLike<request.Response>, first: boolean) => {
+      if (!first) await new Promise((r) => setTimeout(r, Math.floor(round / 2) * 10));
+      return go();
+    };
+    const archiveFirst = round % 2 === 1;
+    const [archived, bookedRes] = await Promise.all([send(() => archive(chair.id), archiveFirst), send(() => book(body), !archiveFirst)]);
+    winners.push(bookedRes.status === 201 ? "booking" : "archive");
+    if (bookedRes.status === 201) expect([archived.status, archived.text]).toEqual([409, `Race ${round} has 1 upcoming appointment. Move or cancel it first.`]);
+    else expect([archived.status, bookedRes.status, bookedRes.text]).toEqual([200, 400, `Race ${round} is archived. Choose another chair.`]);
     const live = await inClinic(DEMO_CLINIC_ID, () => t.prisma.appointment.count({ where: { chairId: chair.id, status: "booked" } }));
-    expect(live).toBe(bookedRes!.status === 201 ? 1 : 0);
+    expect(live).toBe(bookedRes.status === 201 ? 1 : 0);
+  });
+
+  it("was won by each side at least once", () => {
+    expect([...new Set(winners)].sort()).toEqual(["archive", "booking"]);
   });
 
   it("never archives both of a branch's last two chairs", async () => {

@@ -42,21 +42,22 @@ export function ClinicSettings({ embedded = false }: { embedded?: boolean }) {
   // An API older than chair archiving doesn't send `archived` and has no edit routes: show the read-only view.
   const canEdit = useCan()("clinic.manage") && !!chairs.data?.some((c) => c.archived !== undefined);
 
-  if (procedures.isLoading || staff.isLoading || chairs.isLoading) {
+  if (procedures.isLoading || staff.isLoading || chairs.isLoading || (canEdit && branches.isLoading)) {
     return <Loading label="Loading settings" />;
   }
-  if (procedures.error || staff.error || chairs.error) {
-    return <ErrorState what="the settings" onRetry={() => [procedures, staff, chairs].forEach((q) => q.refetch())} />;
+  // The Owner's chairs are listed by branch, so without the branches there is nothing to manage. Other roles only lose the names.
+  if (procedures.error || staff.error || chairs.error || (canEdit && !branches.data)) {
+    return <ErrorState what="the settings" onRetry={() => [procedures, staff, chairs, branches].forEach((q) => q.refetch())} />;
   }
 
   return (
     <div className="space-y-6">
       {!embedded && <PageHeader title="Settings" description="The clinic's procedures, staff and chairs. Only the Owner can change these." />}
 
-      {canEdit && branches.data && (
+      {canEdit && (
         <Section title="Chairs">
           <p className="text-sm text-ink-muted">Each chair is a column in the calendar. Two dentists can work at the same time in different chairs.</p>
-          <ChairsPanel branches={branches.data} chairs={chairs.data ?? []} />
+          <ChairsPanel branches={branches.data ?? []} chairs={chairs.data ?? []} />
         </Section>
       )}
 

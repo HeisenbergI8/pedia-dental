@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PlusIcon } from "lucide-react";
@@ -11,6 +11,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { useArchiveChair, useSaveChair } from "../api";
+
+/** A branch's "Add chair" button: where the keyboard goes once an archived chair's own buttons are gone. */
+const addChairId = (branchId: string) => `add-chair-${branchId}`;
 
 type Target = { branch: Branch; chair?: Chair };
 
@@ -29,7 +32,7 @@ export function ChairsPanel({ branches, chairs }: { branches: Branch[]; chairs: 
             <div key={branch.id} className="min-w-0 rounded-xl border border-line bg-surface px-4 py-3">
               <div className="flex items-center justify-between gap-3 pb-2">
                 <h3 className="min-w-0 text-sm font-semibold wrap-anywhere">{branch.name}</h3>
-                <Button size="sm" variant="outline" className="max-md:min-h-11" aria-label={`Add chair at ${branch.name}`} onClick={() => setEditing({ branch })}>
+                <Button id={addChairId(branch.id)} size="sm" variant="outline" className="max-md:min-h-11" aria-label={`Add chair at ${branch.name}`} onClick={() => setEditing({ branch })}>
                   <PlusIcon aria-hidden /> Add chair
                 </Button>
               </div>
@@ -107,9 +110,19 @@ function ChairDialog({ branch, chair, onClose }: Target & { onClose: () => void 
 function ArchiveChairDialog({ branch, chair, onClose }: Required<Target> & { onClose: () => void }) {
   const archive = useArchiveChair();
   const returnFocus = useReturnFocus();
+  const archived = useRef(false);
+  const onCloseAutoFocus = (e: Event) => {
+    returnFocus(e);
+    if (archived.current) document.getElementById(addChairId(branch.id))?.focus();
+  };
+  const onSuccess = () => {
+    archived.current = true;
+    toast.success(`${chair.name} archived`);
+    onClose();
+  };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="confirm" onCloseAutoFocus={returnFocus}>
+      <DialogContent size="confirm" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
             Archive {chair.name} at {branch.name}?
@@ -126,7 +139,7 @@ function ArchiveChairDialog({ branch, chair, onClose }: Required<Target> & { onC
             variant="strong"
             className="h-auto min-h-(--control-h) max-w-full shrink whitespace-normal wrap-anywhere"
             disabled={archive.isPending}
-            onClick={() => archive.mutate(chair.id, { onSuccess: () => (toast.success(`${chair.name} archived`), onClose()) })}
+            onClick={() => archive.mutate(chair.id, { onSuccess })}
           >
             Archive {chair.name}
           </Button>

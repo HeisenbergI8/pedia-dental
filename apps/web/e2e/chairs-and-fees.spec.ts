@@ -78,6 +78,8 @@ test("owner adds, renames and archives a chair at Imus", async ({ page }) => {
 
   await expect(await openArchive(page, "Surgery room")).toBeHidden();
   await expect(toast(page, "Surgery room archived")).toBeVisible();
+  // Its own buttons are gone, so the keyboard goes to the branch's.
+  await expect(page.getByRole("button", { name: "Add chair at Imus" })).toBeFocused();
   await page.reload();
   await expect(page.getByText("Archived: Surgery room")).toBeVisible();
   await expect(chairsAt(page, "Imus").getByText("Surgery room")).toHaveCount(0);
@@ -192,12 +194,15 @@ test("a dialog closed by keyboard gives the focus back to the button that opened
   await openReference(page);
   for (const name of ["Add chair at Imus", "Rename Chair 1 at Imus", "Archive Chair 1 at Imus", "Edit fee for Restoration"]) {
     const button = page.getByRole("button", { name, exact: true });
-    await button.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toBeHidden();
-    await expect(button, name).toBeFocused();
+    const dialog = page.getByRole("dialog");
+    for (const close of [() => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Cancel" }).press("Enter")]) {
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeVisible();
+      await close();
+      await expect(dialog).toBeHidden();
+      await expect(button, name).toBeFocused();
+    }
   }
 });
 

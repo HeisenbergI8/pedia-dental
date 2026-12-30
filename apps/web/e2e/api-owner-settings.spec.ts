@@ -223,3 +223,15 @@ test("on an API without chair archiving, the Owner sees chairs and fees read-onl
   await expect(page.getByRole("table", { name: "Procedure catalog" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Add chair|Rename|Archive|Edit fee/ })).toHaveCount(0);
 });
+
+test("when the branches don't load, the Owner is told and can try again", async ({ page }) => {
+  let down = true;
+  await page.route("**/api/branches", (route) => (down ? route.fulfill({ status: 500, json: "Down" }) : route.continue()));
+  await signInAs(page, USERS.owner);
+  await openTab(page, "reference", "/chairs");
+  const retry = page.getByRole("tabpanel").getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  down = false;
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Add chair at Imus" })).toBeVisible();
+});
