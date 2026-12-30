@@ -133,8 +133,10 @@ test("the forgot-password page tells clinic Owners to contact Primolar, the same
   await page.goto("/forgot-password");
   const line = page.getByText("Clinic Owners: contact Primolar. We'll call you back on the number we have on file.");
   await expect(line).toBeVisible();
-  await page.getByRole("textbox").first().fill(USERS.owner);
-  await expect(line).toBeVisible();
+  for (const typed of [USERS.owner, "nobody@nowhere.test", "0917 000 0000"]) {
+    await page.getByRole("textbox").first().fill(typed);
+    await expect(line).toBeVisible();
+  }
 });
 
 test("a parent's account menu has no Change PIN", async ({ page }) => {

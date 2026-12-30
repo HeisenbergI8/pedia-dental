@@ -298,7 +298,7 @@ export class StaffService {
       owner: {
         staffId: staff.id,
         name: staff.fullName,
-        email: staff.email ?? "",
+        email: staff.email,
       },
       temporaryPassword,
     };

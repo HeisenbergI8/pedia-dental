@@ -43,6 +43,8 @@ let app: INestApplication;
 let demoApp: INestApplication;
 let prisma: PrismaService;
 let op = "";
+let op2 = ""; // a second operator
+const SECOND = { id: "operator_second", name: "Second Operator", email: "second@primolar.demo" };
 
 beforeAll(async () => {
   const STORAGE_DIR = mkdtempSync(join(tmpdir(), "password-pin-"));
@@ -52,13 +54,15 @@ beforeAll(async () => {
   prisma = app.get(PrismaService);
   await resetDatabase(prisma);
   await seedDatabase(prisma, hasher, { DEMO_LOGINS: true }, platform);
+  await prisma.operatorUser.create({ data: { ...SECOND, passwordHash: "not a password" } });
   CALLED[NGITI] = platform.tenants[NGITI]!.branches[0]!.phone;
 }, 60_000);
-afterAll(async () => { await app.close(); await demoApp.close(); });
+afterAll(async () => { await prisma.operatorUser.deleteMany({ where: { id: SECOND.id } }); await app.close(); await demoApp.close(); });
 beforeEach(async () => {
   wait(3600);
   await prisma.rateLimitCounter.deleteMany({});
   op = await asOperator(app);
+  op2 = await asOperator(app, SECOND.id);
 });
 
 const call = (method: "get" | "post", path: string, cookie = "", body?: unknown, on = app) =>
@@ -82,8 +86,8 @@ const logged = async (clinicId: string, fn: () => Promise<unknown>) => {
 };
 const operatorTrail = () => prisma.operatorAuditEvent.findMany({ where: { detail: "Owner's password reset" }, orderBy: [{ at: "asc" }, { id: "asc" }], select: { id: true, targetId: true, values: true } });
 
-const ask = ([clinicId, ownerId]: Login, extra: object = {}, on = app) =>
-  call("post", `/operator/accounts/${clinicId}/owner-reset`, op, { ownerId, phone: CALLED[clinicId], spokeToOwner: true, ...extra }, on);
+const ask = ([clinicId, ownerId]: Login, extra: object = {}, on = app, by = op) =>
+  call("post", `/operator/accounts/${clinicId}/owner-reset`, by, { ownerId, phone: CALLED[clinicId], spokeToOwner: true, ...extra }, on);
 const reset = async (who: Login) => {
   const res = await ask(who);
   expect(res.status, res.text).toBe(200);
@@ -239,6 +243,7 @@ describe("Primolar resets a clinic Owner's password", () => {
     const before = await everyLogin();
     expect(await words(ask(OWNER))).toEqual([429, STAFF_RESET_LIMIT_MESSAGE]);
     expect(await everyLogin()).toEqual(before);
+    expect((await ask(OWNER, {}, app, op2)).status).toBe(200); // another operator has their own count
   });
 
   it("lifts the locks that wrong passwords left on the Owner's login", async () => {
@@ -281,7 +286,7 @@ describe("Primolar resets a clinic Owner's password", () => {
   });
 
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("lets one of two resets at the same moment win, and its password works (round %i)", async () => {
-    const both = await Promise.all([ask(OWNER), ask(OWNER)]);
+    const both = await Promise.all([ask(OWNER), ask(OWNER, {}, app, op2)]); // two operators
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(both.find((r) => r.status === 409)!.text).toMatch(/was reset less than a minute ago/);
     const { temporaryPassword } = ResetOwnerPasswordResult.parse(both.find((r) => r.status === 200)!.body);

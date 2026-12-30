@@ -38,3 +38,10 @@
 
 - **A password change could undo a reset sent at the same moment** (also live today for staff resets). `IdentityService.changePassword` now locks the login's row before it reads the password, as `changePin` does. New test, 10 timings: 4 failed without the lock, all pass with it.
 - **The reset dialog was wider than a phone with a long branch name, and a very long Owner name pushed its buttons out.** The branch list shrinks, and names wrap in the dialog, the Owner card and the agreement card. New phone test at 375 px.
+
+## The audit's four gaps, 97 / 100 on 3c89772 (2026-12-30)
+
+- G1: T10 and T13 now use a second operator: two operators at once, and a second operator's own hourly count.
+- G2: E7 types a known email, an unknown one and a mobile number.
+- G3, not logged before: the audit coverage test's title no longer names a number (it said 18 while counting 21, now 22). `staff.email ?? ""` is gone (the column can't be null). The comment on `staffReset` names the operator's count too.
+- G4, the gate on this commit's code: `pnpm check` 1,700 passed (686 API, 581 web, 348 shared, 53 infra, 32 seed); `pnpm lint` 0 errors; `test:int` 854 of 854; browser 20 of 20 offline and 4 of 4 on the real API.

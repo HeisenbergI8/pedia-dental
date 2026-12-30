@@ -30,7 +30,7 @@ describe("every operator route that changes something is audited (B13a Step 5.3)
   });
   afterAll(() => app.close());
 
-  it("has the decorator on every operator mutations, and on no read", () => {
+  it("has the decorator on every operator mutation, and on no read", () => {
     const mutations = routes.filter((r) => !r.route.startsWith("GET ") && / \/operator\//.test(r.route) && !r.route.includes("/operator/auth/"));
     expect(mutations.filter((r) => !r.audited).map((r) => r.route)).toEqual([]);
     expect(mutations).toHaveLength(22); // measured 2026-12-30 (an Owner's password reset): update deliberately when a route is added
