@@ -8,8 +8,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useSession } from "../access";
 import { useAcknowledge, useAcknowledgementPrompt, useSignOut } from "../api";
+import { ConfidentialityNotice } from "./confidentiality-notice";
 
-const ACTION = { terms: "Accept and continue", confidentiality: "I understand", notice: "I've read this" } as const;
+const ACTION = { terms: "Accept and continue", notice: "I've read this" } as const;
 const yesNo = (v: boolean | undefined) => (v === undefined ? "not recorded" : v ? "yes" : "no");
 const docLink = "font-semibold text-brand underline underline-offset-2";
 
@@ -34,6 +35,10 @@ export function AcknowledgeScreen() {
     );
   }
   const p = prompt.data;
+  const accept = () => acknowledge.mutate({ kind: p.kind, version: p.version });
+  if (p.kind === "confidentiality") {
+    return <ConfidentialityNotice prompt={p} pending={acknowledge.isPending} error={acknowledge.error?.message} onAcknowledge={accept} onSignOut={signOut} />;
+  }
   const blocked = p.kind === "terms" && !authorised;
 
   return (
@@ -89,7 +94,7 @@ export function AcknowledgeScreen() {
         )}
         {acknowledge.error && <p role="alert" className="text-sm text-danger">{acknowledge.error.message}</p>}
         <div className="flex flex-wrap items-center gap-4">
-          <Button disabled={acknowledge.isPending || blocked} onClick={() => acknowledge.mutate({ kind: p.kind, version: p.version })}>
+          <Button disabled={acknowledge.isPending || blocked} onClick={accept}>
             {acknowledge.isPending ? "Saving" : ACTION[p.kind]}
           </Button>
           <Button variant="link" className="h-auto px-0" onClick={signOut}>
