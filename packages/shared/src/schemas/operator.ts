@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id, Role, isoDate, pastIsoDate } from "./common";
+import { Id, Role, TEXT_COLUMN_MAX, isoDate, pastIsoDate } from "./common";
 import { AgreementRecord } from "./legal";
 import { DesignStatus, RecordUpfrontPaymentInput, SignupInput } from "./signup";
 import { Allowance, ClinicAccount, HeadingFont, HexColor, Tier } from "./tenancy";
@@ -97,3 +97,22 @@ export type OwnerCandidate = z.infer<typeof OwnerCandidate>;
 /** POST /operator/accounts/:id/owner. */
 export const TransferOwnershipInput = z.object({ staffId: Id });
 export type TransferOwnershipInput = z.infer<typeof TransferOwnershipInput>;
+
+/** GET /operator/accounts/:id/owner-reset: the open branches' numbers. Its own route: AccountOverview is strict. */
+export const OwnerResetView = z.strictObject({ phones: z.array(z.strictObject({ branch: z.string(), phone: z.string() })) });
+export type OwnerResetView = z.infer<typeof OwnerResetView>;
+
+/** POST /operator/accounts/:id/owner-reset. The operator states the call; the API checks the number is on file now. */
+export const ResetOwnerPasswordInput = z.object({
+  ownerId: Id, // the Owner the operator saw: a transfer meanwhile refuses the reset
+  phone: z.string().min(1).max(TEXT_COLUMN_MAX),
+  spokeToOwner: z.literal(true, { error: "Call the clinic and speak to the Owner first, then tick the box" }),
+});
+export type ResetOwnerPasswordInput = z.infer<typeof ResetOwnerPasswordInput>;
+
+/** The only time the new temporary password is sent. The PIN is untouched, so never sent. */
+export const ResetOwnerPasswordResult = z.strictObject({
+  owner: z.strictObject({ staffId: Id, name: z.string(), email: z.string() }),
+  temporaryPassword: z.string().min(8),
+});
+export type ResetOwnerPasswordResult = z.infer<typeof ResetOwnerPasswordResult>;

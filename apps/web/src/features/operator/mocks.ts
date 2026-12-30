@@ -4,14 +4,21 @@ import {
   paidOnProblem,
   ChangeTierInput,
   CreateAccountInput,
+  OWNER_RESET_GAP_SECONDS,
   OperatorLoginInput,
+  PRIMOLAR_ACTOR,
   RecordUpfrontPaymentInput,
+  ResetOwnerPasswordInput,
+  STAFF_RESET_LIMIT_MESSAGE,
   SetBrandingInput,
   SupportContactInput,
   TransferOwnershipInput,
   accountUsage,
   brandColorProblem,
   isActiveStaff,
+  ownerResetProblem,
+  ownerResetRecord,
+  phonesOnFile,
   rolesOf,
   termsOutdated,
   transferProblem,
@@ -22,11 +29,13 @@ import {
   type CreateAccountResult,
   type OperatorSession,
   type OwnerCandidate,
+  type OwnerResetView,
+  type ResetOwnerPasswordResult,
 } from "@pedia/shared";
 import { env } from "@/lib/env";
 import { operatorOf } from "@/mocks/access";
-import { accountById, persist, platform } from "@/mocks/db";
-import { staffEmail } from "@/mocks/demo-accounts";
+import { accountById, credentialOf, persist, platform } from "@/mocks/db";
+import { DEMO_PASSWORD, resetAllowed, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
 import { forgetStored, recordStored, storageRefused, usageOf } from "@/mocks/allowances";
 import { today } from "@/mocks/clock";
 import { OPERATORS, operatorPasswordOpens, operatorToken } from "@/mocks/operator";
@@ -40,7 +49,7 @@ import {
 import { idempotencyKey, once } from "@/mocks/idempotency";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
-const refuse = (status: 400 | 401 | 404 | 409, message: string) => new HttpResponse(message, { status });
+const refuse = (status: 400 | 401 | 403 | 404 | 409 | 429, message: string) => new HttpResponse(message, { status });
 
 /**
  * One account's row for the console: counts only, never a record (decision #25). Reads the tenant straight from
@@ -254,6 +263,46 @@ export const operatorHandlers = [
     tenant.staff.find((s) => s.id === parsed.data.staffId)!.isOwner = true;
     persist();
     return HttpResponse.json(overviewOf(account.id));
+  }),
+
+  // The Owner's password, after calling the clinic (feature-password-pin-reset): the API's order of checks. The number on
+  // file is an open branch's, never the support contact's (that person is Primolar's).
+  http.get(url("/operator/accounts/:id/owner-reset"), ({ params }) => {
+    const found = findAccount(params.id);
+    if (!found) return notFound();
+    const view: OwnerResetView = { phones: phonesOnFile(found.tenant.branches) };
+    return HttpResponse.json(view);
+  }),
+  http.post(url("/operator/accounts/:id/owner-reset"), async ({ params, request }) => {
+    const parsed = ResetOwnerPasswordInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const found = findAccount(params.id);
+    if (!found) return notFound();
+    const { account, tenant } = found;
+    if (!resetAllowed(`operator:${operatorOf(request)!.id}`)) return refuse(429, STAFF_RESET_LIMIT_MESSAGE);
+    const owner = tenant.staff.find((s) => s.isOwner);
+    const record = owner && ownerResetRecord(owner.fullName);
+    const now = new Date();
+    const justReset = tenant.auditEvents.some(
+      (e) => e.actorId === PRIMOLAR_ACTOR.id && e.record === record && now.getTime() - Date.parse(e.at) < OWNER_RESET_GAP_SECONDS * 1000,
+    );
+    const problem = ownerResetProblem(
+      { owner: owner && { id: owner.id, fullName: owner.fullName, deactivated: !isActiveStaff(owner) }, phones: phonesOnFile(tenant.branches), justReset },
+      parsed.data,
+    );
+    if (problem) return refuse(409, problem);
+    // Seeded demo logins keep the password the sign-in page shows, as the Owner's own staff reset.
+    const own = credentialOf(tenant, owner!.id);
+    if (!own) return refuse(403, `Demo logins keep the demo password (${DEMO_PASSWORD})`);
+    const result: ResetOwnerPasswordResult = { owner: { staffId: owner!.id, name: owner!.fullName, email: staffEmail(owner!) }, temporaryPassword: temporaryPassword() };
+    Object.assign(own, { password: result.temporaryPassword, mustChange: true });
+    // Straight into this clinic's trail: recordAudit writes to a signed-in clinic's.
+    tenant.auditEvents.push({
+      id: crypto.randomUUID(), clinicId: account.id, at: now.toISOString(),
+      actorId: PRIMOLAR_ACTOR.id, actorName: PRIMOLAR_ACTOR.name, actorRole: PRIMOLAR_ACTOR.role, action: "update", record: record!,
+    });
+    persist();
+    return HttpResponse.json(result);
   }),
 
   // D12: a clinic's named Primolar contact, shown by "Contact support" on Pro. Kept on any plan, so an upgrade has it.

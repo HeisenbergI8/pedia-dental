@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { CLINIC, newClinic, openAccount, resetDialog, valueOf } from "./support/password-pin";
 import { signInOperator } from "./support/users";
 
 /* The operator console on a phone (Pixel 7). UI only. */
@@ -59,4 +60,34 @@ test.describe("edge cases", () => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
   });
+});
+
+test("operator on a phone resets an Owner's password, with nothing wider than the screen and full-size buttons", async ({ page }) => {
+  await newClinic(page);
+  await openAccount(page, CLINIC.name);
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const tall = async (target: Locator) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await tall(page.getByRole("button", { name: "Reset password" }));
+  // On a small phone the two buttons wrap inside the Owner card.
+  const phone = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const name of ["Reset password", "Transfer ownership"]) {
+    const box = (await page.getByRole("button", { name }).boundingBox())!;
+    expect(box.x + box.width, name).toBeLessThanOrEqual(375 - 16);
+  }
+  await fits();
+  await page.setViewportSize(phone);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  const dialog = resetDialog(page);
+  await tall(dialog.locator("label", { hasText: "I called the clinic on" }));
+  await dialog.locator("label", { hasText: "I called the clinic on" }).click();
+  await tall(dialog.getByRole("button", { name: "Reset password" }));
+  await fits();
+  await dialog.getByRole("button", { name: "Reset password" }).click();
+  const done = page.getByRole("dialog", { name: `${CLINIC.owner}'s password is reset` });
+  await expect(valueOf(done, "Temporary password")).toBeInViewport({ ratio: 1 });
+  await tall(done.getByRole("button", { name: "I've passed it on" }));
+  await fits();
+  await done.getByRole("button", { name: "I've passed it on" }).click();
+  await expect(done).toBeHidden();
 });

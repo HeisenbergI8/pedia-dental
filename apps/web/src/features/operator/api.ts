@@ -7,9 +7,11 @@ import {
   FoundingPromo,
   OperatorSession,
   OwnerCandidate,
+  OwnerResetView,
   PaymentQrView,
   PriceList,
   ReceiptToCheck,
+  ResetOwnerPasswordResult,
   Signup,
   SubscriptionView,
   SupportContact,
@@ -20,6 +22,7 @@ import {
   type OperatorLoginInput,
   type PaymentQrInput,
   type RecordUpfrontPaymentInput,
+  type ResetOwnerPasswordInput,
   type SetBrandingInput,
   type SignupInput,
   type Tier,
@@ -35,6 +38,7 @@ export const operatorKeys = {
   all: ["operator"] as const,
   accounts: () => [...operatorKeys.all, "accounts"] as const,
   candidates: (id: string) => [...operatorKeys.all, "accounts", id, "staff"] as const,
+  ownerReset: (id: string) => [...operatorKeys.all, "accounts", id, "owner-reset"] as const,
   subscription: (id: string) => [...operatorKeys.all, "accounts", id, "subscription"] as const,
   signups: () => [...operatorKeys.all, "signups"] as const,
   prices: () => [...operatorKeys.all, "prices"] as const,
@@ -83,6 +87,18 @@ export const useSetSuspended = (id: string) =>
   useAccountAction((suspend: boolean) => api(`/operator/accounts/${id}/${suspend ? "suspend" : "reactivate"}`, AccountOverview, post()));
 export const useTransferOwnership = (id: string) =>
   useAccountAction((staffId: string) => api(`/operator/accounts/${id}/owner`, AccountOverview, post({ staffId })));
+
+/** The clinic's numbers on file. An API older than the route answers 403, and the button stays hidden. */
+export const useOwnerReset = (id: string) =>
+  useQuery({ queryKey: operatorKeys.ownerReset(id), queryFn: () => api(`/operator/accounts/${id}/owner-reset`, OwnerResetView) });
+/** Not useAccountAction: nothing listed changes, and refetching the page under the only showing of the password could lose it. */
+export function useResetOwnerPassword(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ResetOwnerPasswordInput) => api(`/operator/accounts/${id}/owner-reset`, ResetOwnerPasswordResult, post(input)),
+    onError: () => qc.invalidateQueries({ queryKey: operatorKeys.accounts() }), // a new Owner or number: the next try starts from it
+  });
+}
 
 export const useSignups = () => useQuery({ queryKey: operatorKeys.signups(), queryFn: () => api("/operator/signups", z.array(Signup)) });
 export const useOperatorPrices = () => useQuery({ queryKey: operatorKeys.prices(), queryFn: () => api("/operator/prices", PriceList) });

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { z } from "zod";
-import { AcknowledgementPrompt, DemoAccounts, LoginResult, Session, type AcknowledgeInput, type AcknowledgementKind, type ChangePasswordInput, type LoginInput, type LogoutInput, type SwitchUserInput } from "@pedia/shared";
+import { AcknowledgementPrompt, DemoAccounts, LoginResult, Session, type AcknowledgeInput, type AcknowledgementKind, type ChangePasswordInput, type ChangePinInput, type LoginInput, type LogoutInput, type SwitchUserInput } from "@pedia/shared";
 import { api } from "@/lib/api-client";
 import { useSessionStore } from "@/stores/session-store";
 import { ROLE_HOME } from "./access";
@@ -90,6 +90,10 @@ export function useChangePassword() {
     },
   });
 }
+
+/** POST /auth/pin: this login's own switch-user PIN. The session stays as it is. */
+export const useChangePin = () =>
+  useMutation({ mutationFn: (input: ChangePinInput) => api("/auth/pin", z.object({}), { method: "POST", body: JSON.stringify(input) }) });
 
 export function useSignOut() {
   const qc = useQueryClient();

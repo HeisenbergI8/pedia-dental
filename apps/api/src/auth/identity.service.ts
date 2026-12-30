@@ -66,6 +66,7 @@ export const toSessionUser = (who: ClinicIdentity): SessionUser => ({
   readOnly: who.readOnly || undefined,
   billingOnly: who.billingOnly || undefined,
   mustChangePassword: who.mustChangePassword || undefined,
+  canChangePin: rolesCan(who.user.roles, "session.switch") || undefined,
   mustAcknowledge: who.mustAcknowledge,
   staffId: who.staffId,
   guardianId: who.guardianId,
@@ -176,6 +177,19 @@ export class IdentityService {
       if (result.outcome !== "locked") await tx.credential.updateMany({ where: { id: row.id }, data: { pinFailedAt: result.failedAt } });
       return result;
     });
+  }
+
+  /**
+   * A staff login's own new PIN (POST /auth/pin). The row is locked as checkPin locks it, so a switch sees the old PIN or
+   * the new one, never both, and a password reset that commits first makes `current` wrong.
+   */
+  async changePin(clinicId: string, accountId: string, current: string, pin: string, pinHash: string, tx: Tx): Promise<"changed" | "wrong" | "same"> {
+    await tx.$queryRaw`SELECT id FROM Credential WHERE clinicId = ${clinicId} AND accountId = ${accountId} FOR UPDATE`;
+    const cred = await tx.credential.findUnique({ where: { clinicId_accountId: { clinicId, accountId } }, select: { id: true, passwordHash: true, pinHash: true } });
+    if (!cred || !(await this.hasher.matches(cred.passwordHash, current))) return "wrong";
+    if (cred.pinHash && (await this.hasher.matches(cred.pinHash, pin))) return "same";
+    await tx.credential.updateMany({ where: { id: cred.id }, data: { pinHash, pinFailedAt: [] } });
+    return "changed";
   }
 
   /**

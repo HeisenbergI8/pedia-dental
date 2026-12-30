@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
-  OwnerCandidate, SetBrandingInput, StaffRole, brandColorProblem, canOwn, isActiveStaff, rolesOf, transferProblem,
-  type AccountOverview, type AccountStatus,
+  OwnerCandidate, SetBrandingInput, StaffRole, brandColorProblem, canOwn, isActiveStaff, phonesOnFile, rolesOf, transferProblem,
+  type AccountOverview, type AccountStatus, type OwnerResetView, type ResetOwnerPasswordInput, type ResetOwnerPasswordResult,
 } from "@pedia/shared";
 import type { Request } from "express";
 import { z } from "zod";
 import { lockAccount } from "../clinic/account-lock";
 import { isDemoLogo } from "../clinic/logo";
+import { StaffService } from "../clinic/staff.service";
 import { requestContext } from "../common/request-context";
 import { OutboxService } from "../outbox/outbox.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -37,6 +38,7 @@ export class OperatorAccountsService {
     private readonly signups: SignupsService,
     private readonly storage: StorageService,
     private readonly outbox: OutboxService,
+    private readonly staff: StaffService,
   ) {}
 
   /** The account's id, matched against ClinicAccount only; 404 otherwise. */
@@ -74,6 +76,23 @@ export class OperatorAccountsService {
     });
     this.done(status === "active" ? "Account reactivated" : "Account paused", clinicId);
     return this.overview(clinicId);
+  }
+
+  /** The clinic's own numbers, to call before a reset. Never supportContact: that person is Primolar's. */
+  async ownerResetView(id: string): Promise<OwnerResetView> {
+    const clinicId = await this.exists(id);
+    const branches = await requestContext.within({ clinicId }, () =>
+      this.prisma.branch.findMany({ orderBy: [{ position: "asc" }, { id: "asc" }], select: { name: true, phone: true, archived: true } }),
+    );
+    return { phones: phonesOnFile(branches) };
+  }
+
+  /** The Owner's new temporary password, sent this once. The rules and both audit entries: StaffService, OperatorAudited. */
+  async resetOwnerPassword(id: string, input: ResetOwnerPasswordInput): Promise<ResetOwnerPasswordResult> {
+    const clinicId = await this.exists(id);
+    const result = await requestContext.within({ clinicId }, () => this.staff.resetOwnerPassword(input));
+    this.done("Owner's password reset", clinicId); // ids only
+    return result;
   }
 
   /** Decision #13: who ownership may go to: the account's active admin and dentist logins, the Owner left out, by name. */

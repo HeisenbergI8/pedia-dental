@@ -10,9 +10,16 @@ import {
 } from "@nestjs/common";
 import {
   AddStaffInput,
+  OWNER_RESET_GAP_SECONDS,
+  PRIMOLAR_ACTOR,
   STAFF_RESET_LIMIT_MESSAGE,
+  ownerResetProblem,
+  ownerResetRecord,
   passwordResetRecord,
+  phonesOnFile,
   type AddStaffResult,
+  type ResetOwnerPasswordInput,
+  type ResetOwnerPasswordResult,
   type ResetStaffPasswordResult,
   type StaffMember,
 } from "@pedia/shared";
@@ -26,6 +33,7 @@ import { Clock } from "../common/clock";
 import { ENV, type Env } from "../config/env";
 import { requireContext } from "../common/request-context";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { clinicData } from "../prisma/tenant-scope";
 import { type Tx, runInTransaction } from "../prisma/transaction";
@@ -46,6 +54,7 @@ const STAFF = {
   email: true,
   deactivatedAt: true,
 } as const;
+type StaffRow = Prisma.StaffGetPayload<{ select: typeof STAFF }>;
 
 /**
  * The Owner's staff logins (features/clinic/mocks.ts, decisions #21, #23, #27). Deactivated, never deleted: names stay
@@ -198,9 +207,116 @@ export class StaffService {
   async resetPassword(id: string): Promise<ResetStaffPasswordResult> {
     const { user } = requireContext();
     const clinicId = ownClinicId();
-    // Decision 9: counted before anything is read, every attempt (as SignupsService.submit), per Owner login.
+    const { staff, temporaryPassword } = await this.issueTemporaryPassword(
+      clinicId,
+      `${clinicId}:${user!.id}`,
+      async (tx) => {
+        const row = await this.find(tx, id);
+        if (row.id === user!.id)
+          throw new BadRequestException("You can't reset your own password.");
+        if (row.deactivatedAt)
+          throw new ConflictException(
+            `${row.fullName}'s login is deactivated. Reactivate it first.`,
+          );
+        return row;
+      },
+      (tx, row) =>
+        this.audit.record(
+          "update",
+          passwordResetRecord(row.fullName),
+          undefined,
+          tx,
+        ),
+    );
+    return { staff: toStaffMember(staff, user!.roles), temporaryPassword };
+  }
+
+  /**
+   * POST /operator/accounts/:id/owner-reset (feature-password-pin-reset): Primolar resets the Owner's password after
+   * calling the clinic. Runs in that clinic's context, with no clinic user. Takes the clinic's lock first, as a transfer
+   * of ownership does, so it can't reset someone who stopped being the Owner, and two operators can't both succeed.
+   */
+  async resetOwnerPassword(
+    asked: ResetOwnerPasswordInput,
+  ): Promise<ResetOwnerPasswordResult> {
+    const { operatorId } = requireContext();
+    const { staff, temporaryPassword } = await this.issueTemporaryPassword(
+      ownClinicId(),
+      `operator:${operatorId!}`,
+      async (tx) => {
+        await lockAccount(tx);
+        const owner = await tx.staff.findFirst({
+          where: { isOwner: true },
+          select: STAFF,
+        });
+        const phones = phonesOnFile(
+          await tx.branch.findMany({
+            orderBy: [{ position: "asc" }, { id: "asc" }],
+            select: { name: true, phone: true, archived: true },
+          }),
+        );
+        const since = new Date(
+          this.clock.now().getTime() - OWNER_RESET_GAP_SECONDS * 1000,
+        );
+        const recent =
+          owner &&
+          (await tx.auditEvent.findFirst({
+            where: {
+              actorId: PRIMOLAR_ACTOR.id,
+              record: ownerResetRecord(owner.fullName),
+              at: { gt: since },
+            },
+            select: { id: true },
+          }));
+        const problem = ownerResetProblem(
+          {
+            owner: owner
+              ? {
+                  id: owner.id,
+                  fullName: owner.fullName,
+                  deactivated: !!owner.deactivatedAt,
+                }
+              : undefined,
+            phones,
+            justReset: !!recent,
+          },
+          asked,
+        );
+        if (problem) throw new ConflictException(problem);
+        return owner!; // ownerResetProblem refused a missing Owner
+      },
+      (tx, row) =>
+        this.audit.recordFor(
+          tx,
+          PRIMOLAR_ACTOR,
+          "update",
+          ownerResetRecord(row.fullName),
+          this.clock.now(),
+        ),
+    );
+    return {
+      owner: {
+        staffId: staff.id,
+        name: staff.fullName,
+        email: staff.email ?? "",
+      },
+      temporaryPassword,
+    };
+  }
+
+  /**
+   * What both resets share. `choose` finds the login and refuses, in the transaction; `trail` writes the clinic's audit
+   * entry there. `who` is whose hourly limit it counts on.
+   */
+  private async issueTemporaryPassword(
+    clinicId: string,
+    who: string,
+    choose: (tx: Tx) => Promise<StaffRow>,
+    trail: (tx: Tx, staff: StaffRow) => Promise<void>,
+  ): Promise<{ staff: StaffRow; temporaryPassword: string }> {
+    // Decision 9: counted before anything is read, every attempt (as SignupsService.submit), per Owner or operator.
     const { allowed } = await this.limits.hitRolling(
-      bucketOf("staffReset", `${clinicId}:${user!.id}`),
+      bucketOf("staffReset", who),
       RATE_LIMITS.staffReset,
     );
     if (!allowed)
@@ -211,15 +327,7 @@ export class StaffService {
     // Hashed before the transaction: argon2 is slow on purpose.
     const secrets = await this.identity.newTemporaryPassword();
     const staff = await runInTransaction(this.prisma, async (tx) => {
-      const row = await this.find(tx, id);
-      if (row.id === user!.id)
-        throw new BadRequestException(
-          "You can't reset your own password.",
-        );
-      if (row.deactivatedAt)
-        throw new ConflictException(
-          `${row.fullName}'s login is deactivated. Reactivate it first.`,
-        );
+      const row = await choose(tx);
       if (
         this.env.DEMO_LOGINS &&
         (await this.identity.keepsDemoPassword(clinicId, row.id))
@@ -237,12 +345,7 @@ export class StaffService {
         ))
       )
         throw new NotFoundException("Staff member not found");
-      await this.audit.record(
-        "update",
-        passwordResetRecord(row.fullName),
-        undefined,
-        tx,
-      );
+      await trail(tx, row);
       return row;
     });
     // After commit, as deactivate. Decision 4: every device signed in as them ends now. Until then the guard already
@@ -254,10 +357,7 @@ export class StaffService {
     await this.limits.passwordRight(
       passwordBucket("account", `${clinicId}:${staff.id}`),
     );
-    return {
-      staff: toStaffMember(staff, user!.roles),
-      temporaryPassword: secrets.temporaryPassword,
-    };
+    return { staff, temporaryPassword: secrets.temporaryPassword };
   }
 
   /** This clinic's staff member, or 404 in the mock's words. Another clinic's id reads as missing. */

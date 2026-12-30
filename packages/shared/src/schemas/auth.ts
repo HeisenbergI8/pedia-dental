@@ -65,6 +65,8 @@ export const SessionUser = z.object({
   // A login the Owner just created (decision #21): until they choose their own password, every API route but /auth/*
   // answers 403 and the app shows only "Choose your password".
   mustChangePassword: z.boolean().optional(),
+  // Staff: POST /auth/pin is there. Absent for parents, and from an API older than the route, so the menu hides it.
+  canChangePin: z.boolean().optional(),
   // Privacy #9, #20, #21 (P10): what this login must read first. `terms` and `confidentiality` make every API route but
   // /auth/* answer 403; `notice` is the portal's own step. The app shows only the acknowledgement page meanwhile.
   mustAcknowledge: AcknowledgementKind.optional(),
@@ -168,6 +170,13 @@ export const ChangePasswordInput = z
   // Parents use it too since B11 (decision 7), so the words no longer assume a temporary password.
   .refine((p) => p.next !== p.current, { message: "Choose a new password, not the one you use now", path: ["next"] });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordInput>;
+
+/** POST /auth/pin. The password, not the old PIN: someone who forgot their PIN can still set one. */
+export const ChangePinInput = z.object({
+  current: z.string().min(1, "Enter your current password"),
+  pin: z.string().regex(/^\d{4}$/, "Enter 4 numbers"),
+});
+export type ChangePinInput = z.infer<typeof ChangePinInput>;
 
 /** Prototype only: the one-click accounts on the login screen. NestJS won't serve this. */
 export const DemoAccount = SessionUser.pick({ id: true, role: true, name: true, email: true }).extend({

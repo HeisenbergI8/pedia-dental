@@ -161,6 +161,42 @@ const RESET_RECORD_PREFIX = "Staff login (password reset: ";
 export const passwordResetRecord = (fullName: string) =>
   `${RESET_RECORD_PREFIX}${fullName.slice(0, TEXT_COLUMN_MAX - RESET_RECORD_PREFIX.length - 1)})`;
 
+/** Who the clinic's audit log names for something Primolar did. AuditEvent wants a clinic role; the screen prints "Support". */
+export const PRIMOLAR_ACTOR = { id: "primolar", name: "Primolar", role: "admin" } as const satisfies { id: string; name: string; role: Role };
+
+const OWNER_RESET_PREFIX = "Owner login (password reset by Primolar: ";
+/** The clinic's own record of it. Never the password. Cut to fit AuditEvent.record, as passwordResetRecord. */
+export const ownerResetRecord = (fullName: string) =>
+  `${OWNER_RESET_PREFIX}${fullName.slice(0, TEXT_COLUMN_MAX - OWNER_RESET_PREFIX.length - 1)})`;
+
+/** A second reset this soon would replace a password another operator is still reading out. */
+export const OWNER_RESET_GAP_SECONDS = 60;
+
+/** The clinic's numbers on file: its open branches', in its own order, each number once. `branches` come in that order. */
+export function phonesOnFile(branches: Pick<Branch, "name" | "phone" | "archived">[]): { branch: string; phone: string }[] {
+  const seen = new Set<string>();
+  return branches.flatMap(({ name, phone, archived }) => {
+    const digits = phone.replace(/\D/g, "");
+    if (archived || !digits || seen.has(digits)) return [];
+    seen.add(digits);
+    return [{ branch: name, phone }];
+  });
+}
+
+/** Why the Owner's password can't be reset, or undefined when it can. The API and the mock check it at the write. */
+export function ownerResetProblem(
+  now: { owner?: { id: string; fullName: string; deactivated: boolean }; phones: { phone: string }[]; justReset: boolean },
+  asked: { ownerId: string; phone: string },
+): string | undefined {
+  const { owner } = now;
+  if (!owner) return "This clinic has no Owner on record.";
+  if (owner.id !== asked.ownerId) return `${owner.fullName} is now the Owner. Close this and start again.`;
+  if (owner.deactivated) return `${owner.fullName}'s login is deactivated. Transfer ownership to someone else first.`;
+  if (!now.phones.some((p) => p.phone === asked.phone)) return "That number is no longer on file. Close this and start again.";
+  if (now.justReset) return `${owner.fullName}'s password was reset less than a minute ago. Check with your team, or try again in a minute.`;
+  return undefined;
+}
+
 /** The Owner is an admin or a dentist (as their job or a second role), never front desk only: sign-up's rule too. */
 export const canOwn = (staff: Pick<StaffMember, "role" | "alsoRoles">) => holdsRole(staff, "admin") || holdsRole(staff, "dentist");
 

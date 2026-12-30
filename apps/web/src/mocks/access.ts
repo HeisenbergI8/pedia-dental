@@ -286,6 +286,8 @@ export const OPERATOR_RULES: Pick<Rule, "method" | "path">[] = [
   { method: "POST", path: "/operator/accounts/:id/reactivate" },
   { method: "GET", path: "/operator/accounts/:id/staff" },
   { method: "POST", path: "/operator/accounts/:id/owner" },
+  { method: "GET", path: "/operator/accounts/:id/owner-reset" },
+  { method: "POST", path: "/operator/accounts/:id/owner-reset" },
   { method: "PUT", path: "/operator/accounts/:id/branding" },
   { method: "GET", path: "/operator/accounts/:id/support-contact" },
   { method: "PUT", path: "/operator/accounts/:id/support-contact" },

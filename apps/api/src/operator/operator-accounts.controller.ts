@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, Res } from "@nestjs/common";
 import {
-  ChangeTierInput, RecordUpfrontPaymentInput, TransferOwnershipInput,
-  type AccountOverview, type CreateAccountResult, type OwnerCandidate, type SubscriptionView,
+  ChangeTierInput, RecordUpfrontPaymentInput, ResetOwnerPasswordInput, TransferOwnershipInput,
+  type AccountOverview, type CreateAccountResult, type OwnerCandidate, type OwnerResetView, type ResetOwnerPasswordResult, type SubscriptionView,
 } from "@pedia/shared";
 import type { Request, Response } from "express";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -118,6 +118,28 @@ export class OperatorAccountsController {
   @HttpCode(200)
   owner(@Param("id") id: string, @Body(new ZodValidationPipe(TransferOwnershipInput)) { staffId }: TransferOwnershipInput): Promise<AccountOverview> {
     return this.accounts.transferOwnership(id, staffId);
+  }
+
+  /** The numbers to call before resetting the Owner's password. */
+  @Get(":id/owner-reset")
+  ownerReset(@Param("id") id: string): Promise<OwnerResetView> {
+    return this.accounts.ownerResetView(id);
+  }
+
+  @Post(":id/owner-reset")
+  @OperatorAudited({
+    action: "update", record: "Clinic account", detail: "Owner's password reset",
+    // From the request only: the answer holds the temporary password, which must never reach the trail.
+    values: ({ req }) => {
+      const { ownerId, phone } = req.body as ResetOwnerPasswordInput;
+      return { ownerId, phoneCalled: phone, spokeToOwner: true };
+    },
+  })
+  @HttpCode(200)
+  resetOwner(
+    @Param("id") id: string, @Body(new ZodValidationPipe(ResetOwnerPasswordInput)) input: ResetOwnerPasswordInput,
+  ): Promise<ResetOwnerPasswordResult> {
+    return this.accounts.resetOwnerPassword(id, input);
   }
 
   /** Multipart: `data` (SetBrandingInput) and the finished `logo`. */

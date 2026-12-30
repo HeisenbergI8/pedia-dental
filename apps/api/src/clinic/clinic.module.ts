@@ -20,6 +20,6 @@ import { StaffService } from "./staff.service";
   imports: [AuthModule, AuditModule, StorageModule, OutboxModule, LegalModule, AppointmentRecordsModule, SubscriptionRecordsModule, UsageModule],
   controllers: [ClinicController, LetterheadController],
   providers: [ClinicService, BranchesService, CatalogService, StaffService, LetterheadService],
-  exports: [ClinicService],
+  exports: [ClinicService, StaffService],
 })
 export class ClinicModule {}

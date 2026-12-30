@@ -52,7 +52,7 @@ describe("/auth without a database", () => {
   });
 
   it("checks the session before the body on switch, password and acknowledgement (the mock's order)", async () => {
-    for (const path of ["/api/auth/switch", "/api/auth/password", "/api/auth/acknowledgement"]) {
+    for (const path of ["/api/auth/switch", "/api/auth/password", "/api/auth/pin", "/api/auth/acknowledgement"]) {
       const res = await http().post(path).send({ not: "valid" });
       expect([res.status, path]).toEqual([401, path]);
     }

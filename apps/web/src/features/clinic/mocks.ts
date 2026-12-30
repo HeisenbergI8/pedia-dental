@@ -40,7 +40,6 @@ import {
   duplicateNameMessage,
   sameClinicName,
   branchNameProblem,
-  STAFF_PASSWORD_RESETS_PER_HOUR,
   STAFF_RESET_LIMIT_MESSAGE,
   passwordResetRecord,
   type ResetStaffPasswordResult,
@@ -60,7 +59,7 @@ import { env } from "@/lib/env";
 import { branchOf, recordAudit, sessionOf, usableBranchesOf } from "@/mocks/access";
 import { deleteBlob, getBlob, putBlob } from "@/mocks/blob-store";
 import { credentialOf, currentAccount, currentClinicId, db, persist, platform } from "@/mocks/db";
-import { DEMO_PASSWORD, emailTaken, newPin, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
+import { DEMO_PASSWORD, emailTaken, newPin, resetAllowed, staffEmail, temporaryPassword } from "@/mocks/demo-accounts";
 import { currentNotice, noticeView } from "@/mocks/privacy";
 import { forgetStored, recordStored, storageRefused, textsOn, usageOf } from "@/mocks/allowances";
 import { addClinicReceipt, addTopUpReceipt, findReceipt, imageResponse, readImageForm, textTopUpsView } from "@/mocks/receipts";
@@ -69,17 +68,6 @@ import { today } from "@/mocks/clock";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
 const refuse = (status: 400 | 403 | 404 | 409 | 413 | 429, message: string) => new HttpResponse(message, { status });
-
-/**
- * Decision 9 (staff password reset): resets per Owner login in the last hour, the API's RATE_LIMITS.staffReset. Every
- * attempt counts, refused ones too, as the API's rolling counter does. In memory: a reload forgets it (as signupHits).
- */
-const resetHits = new Map<string, number[]>();
-function resetAllowed(key: string, now = Date.now()): boolean {
-  const hits = [...(resetHits.get(key) ?? []).filter((t) => t > now - 3_600_000), now];
-  resetHits.set(key, hits);
-  return hits.length <= STAFF_PASSWORD_RESETS_PER_HOUR;
-}
 
 /** Seeded logos are static files under public/demo; uploaded ones live in the blob store and are served below. */
 const DEMO_LOGO = /^demo\//;

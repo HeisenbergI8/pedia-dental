@@ -66,7 +66,7 @@ export function RequireSession({ area, children }: { area: "clinic" | "portal"; 
   const refreshUser = useSessionStore((s) => s.refreshUser);
   const me = useQuery({ queryKey: ["session-user", user?.id], queryFn: () => api("/auth/me", SessionUser), enabled: hydrated && !!role, refetchOnWindowFocus: true });
   useEffect(() => {
-    if (me.data && user && me.data.id === user.id && (me.data.mustAcknowledge !== user.mustAcknowledge || me.data.mustChangePassword !== user.mustChangePassword || me.data.billingOnly !== user.billingOnly)) refreshUser(me.data);
+    if (me.data && user && me.data.id === user.id && (me.data.mustAcknowledge !== user.mustAcknowledge || me.data.mustChangePassword !== user.mustChangePassword || me.data.billingOnly !== user.billingOnly || me.data.canChangePin !== user.canChangePin)) refreshUser(me.data);
   }, [me.data, user, refreshUser]);
 
   if (!hydrated || !role) return <LoadingScreen />;

@@ -34,6 +34,8 @@ const OPERATOR_ROUTES: [Method, string][] = [
   ["post", "/operator/accounts/a1/reactivate"],
   ["get", "/operator/accounts/a1/staff"],
   ["post", "/operator/accounts/a1/owner"],
+  ["get", "/operator/accounts/a1/owner-reset"],
+  ["post", "/operator/accounts/a1/owner-reset"],
   ["put", "/operator/accounts/a1/branding"],
   ["get", "/operator/receipts"],
   ["get", "/operator/receipts/r1/image"],
