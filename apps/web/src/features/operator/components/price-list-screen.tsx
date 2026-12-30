@@ -11,17 +11,12 @@ import { PageHeader } from "@/components/page-header";
 import { SectionCard } from "@/components/section-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Peso } from "@/lib/peso-input";
 import { useOperatorPrices, useSavePrices } from "../api";
 import { FoundingPromoCard } from "./founding-promo-card";
 import { PaymentQrCard } from "./payment-qr-card";
 import { SupportSettingsCard } from "./support-cards";
 
-/** Pesos as typed: whole or to the centavo, never negative. Blank is refused, never read as ₱0 (a free plan is a typed 0). */
-const Peso = z.coerce
-  .string()
-  .trim()
-  .min(1, "Enter an amount in pesos")
-  .pipe(z.coerce.number<string>({ message: "Enter an amount in pesos" }).min(0, "Can't be below zero").multipleOf(0.01, "Up to two decimal places"));
 const PlanPesos = z.object({ setupFee: Peso, monthlyFee: Peso });
 const Texts = z.coerce
   .string()

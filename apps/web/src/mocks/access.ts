@@ -170,6 +170,11 @@ const RULES: Rule[] = [
   // The Owner's reset: no static `audit`, because the entry names who was reset (passwordResetRecord), so the handler
   // writes it. A refusal here (an admin) isn't logged, as the API's guard doesn't log one.
   { method: "POST", path: "/staff/:id/reset-password", permission: "clinic.manage" },
+  // Chairs and fees: no static `audit` either, because the entry names the old and new values (domain/catalog.ts).
+  { method: "POST", path: "/chairs", permission: "clinic.manage" },
+  { method: "PUT", path: "/chairs/:id", permission: "clinic.manage" },
+  { method: "POST", path: "/chairs/:id/archive", permission: "clinic.manage" },
+  { method: "PUT", path: "/procedures/:code/fee", permission: "clinic.manage" },
   // Patients
   { method: "GET", path: "/patients", permission: "patients.view", owner: "filtered", audit: "Patient list" },
   { method: "GET", path: "/patient-summaries", permission: "patients.view", owner: "filtered", audit: "Patient list" },

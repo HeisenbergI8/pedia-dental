@@ -18,6 +18,7 @@ import {
   SubscriptionView,
   TextTopUpsView,
   worksAt,
+  type AddChairInput,
   type AddStaffInput,
   type BranchInput,
   type ReceiptUploadInput,
@@ -32,7 +33,7 @@ import { api } from "@/lib/api-client";
 import { env } from "@/lib/env";
 import { useSessionStore } from "@/stores/session-store";
 
-/** Reference data changes rarely, so it is cached for the whole session. */
+/** Reference data that rarely changes is cached for the whole session. Chairs and fees aren't: the Owner edits them. */
 const forever = { staleTime: Infinity } as const;
 
 export const clinicKeys = {
@@ -78,22 +79,22 @@ export function useBranchStaff(): StaffMember[] {
 }
 
 export function useChairs() {
-  return useQuery({ queryKey: ["chairs"], queryFn: () => api("/chairs", z.array(Chair)), ...forever });
+  return useQuery({ queryKey: ["chairs"], queryFn: () => api("/chairs", z.array(Chair)) });
 }
 
 /**
- * The chairs at the active branch: what the calendar and booking offer. `useChairs` stays account-wide, so a chair
- * name in a child's history still resolves whichever branch the device is on.
+ * The open chairs at the active branch: what the calendar and booking offer. `useChairs` stays account-wide and keeps
+ * archived ones, so a chair name in a child's history still resolves whichever branch the device is on.
  */
 export function useBranchChairs() {
   const chairs = useChairs();
   const branchId = useActiveBranch()?.id;
-  const data = useMemo(() => (branchId ? chairs.data?.filter((c) => c.branchId === branchId) : undefined), [chairs.data, branchId]);
+  const data = useMemo(() => (branchId ? chairs.data?.filter((c) => c.branchId === branchId && !c.archived) : undefined), [chairs.data, branchId]);
   return { data, isLoading: chairs.isLoading || !branchId, error: chairs.error };
 }
 
 export function useProcedures() {
-  return useQuery({ queryKey: ["procedures"], queryFn: () => api("/procedures", z.array(Procedure)), ...forever });
+  return useQuery({ queryKey: ["procedures"], queryFn: () => api("/procedures", z.array(Procedure)) });
 }
 
 /**
@@ -207,6 +208,15 @@ export const useSaveBranch = () =>
   );
 export const useBranchArchive = () =>
   useOwnerMutation(({ id, archive }: { id: string; archive: boolean }) => api(`/branches/${id}/${archive ? "archive" : "reopen"}`, Branch, { method: "POST" }), [clinicKeys.branches]);
+
+export const useSaveChair = () =>
+  useOwnerMutation(
+    ({ id, branchId, name }: AddChairInput & { id?: string }) => api(id ? `/chairs/${id}` : "/chairs", Chair, id ? json("PUT", { name }) : json("POST", { branchId, name })),
+    [["chairs"]],
+  );
+export const useArchiveChair = () => useOwnerMutation((id: string) => api(`/chairs/${id}/archive`, Chair, { method: "POST" }), [["chairs"]]);
+export const useSetFee = () =>
+  useOwnerMutation(({ code, fee }: { code: string; fee: number }) => api(`/procedures/${code}/fee`, Procedure, json("PUT", { fee })), [["procedures"]]);
 
 export const useAddStaff = () => useOwnerMutation((input: AddStaffInput) => api("/staff", AddStaffResult, json("POST", input)), [clinicKeys.staff]);
 export const useStaffActive = () =>

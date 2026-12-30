@@ -32,7 +32,8 @@ export function PaymentQrCard() {
     const problem = file ? imageProblem(QR_RULES, file) : current ? undefined : "Add the QR image";
     setFileError(problem);
     if (problem) return;
-    save.mutate({ input, file }, { onSuccess: () => { toast.success("Payment QR saved"); setFile(undefined); } });
+    // "" and not null: an API older than this fix takes only a string.
+    save.mutate({ input: { caption: input.caption ?? "" }, file }, { onSuccess: () => { toast.success("Payment QR saved"); setFile(undefined); } });
   });
 
   return (

@@ -123,6 +123,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   invoices, payments) also to one branch (`branchId`). Mock handlers scope every read and write to the
   signed-in account; no account ever sees another's data, and the operator never sees patient records.
 - The clinic's name, hours, address and branding come from its account and branch, never from constants.
+- Chairs and fees (2026-12-30): the Owner adds, renames and archives chairs and edits procedure fees (`clinic.manage`; rules,
+  refusals and audit words in `domain/catalog.ts`). A chair is archived, never deleted or reopened: `useChairs` still lists it
+  so old bookings keep its name, `useBranchChairs` (what booking offers) doesn't. Never archived: a branch's last open chair,
+  or one with bookings still to come. Open chairs at one branch have different names. A new fee is only the starting value of
+  new plan items; plan items, bills and receipts keep their own.
 - Tier limits are data, not `if` statements, and are enforced in the handler as well as the UI.
 - A clinic's brand colour is checked and derived in `domain/branding.ts` (`brandColorProblem`, `deriveBrandPalette`)
   and applied only by `brandCss` (`features/clinic/brand-css.ts`). Never colour a component from

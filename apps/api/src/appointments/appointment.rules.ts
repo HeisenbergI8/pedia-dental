@@ -1,6 +1,6 @@
 import { addYears, format } from "date-fns";
 import {
-  DEFAULT_FOLLOW_UP_RULES, canReschedule, canTransition, findConflict, holdsRole, outsideClinicHours, requestDayClosed, worksAt,
+  DEFAULT_FOLLOW_UP_RULES, canReschedule, canTransition, chairNotBookable, findConflict, holdsRole, outsideClinicHours, requestDayClosed, worksAt,
   type Appointment, type AppointmentStatus, type Branch, type Chair, type ChangeAppointmentStatusInput, type OpeningHours, type StaffMember,
 } from "@pedia/shared";
 import type { Refusal } from "../common/refusal";
@@ -13,7 +13,7 @@ type Slot = Pick<Appointment, "id" | "branchId" | "dentistId" | "chairId" | "sta
 export type SlotRefs = {
   staff: Pick<StaffMember, "id" | "fullName" | "role" | "alsoRoles" | "isOwner" | "branchIds" | "deactivatedAt">[];
   branches: Branch[];
-  chairs: Pick<Chair, "id" | "branchId" | "name">[];
+  chairs: Pick<Chair, "id" | "branchId" | "name" | "archived">[];
   existing: Slot[];
 };
 
@@ -24,9 +24,9 @@ export function slotRefusal(slot: Slot, refs: SlotRefs): Refusal | undefined {
   const branch = refs.branches.find((b) => b.id === slot.branchId);
   if (!branch || branch.archived) return { status: 400, message: "This branch isn't taking bookings" };
   if (!worksAt(dentist, branch)) return { status: 400, message: `${dentist.fullName} doesn't work at this branch` };
-  if (!refs.chairs.some((c) => c.id === slot.chairId && c.branchId === slot.branchId)) {
-    return { status: 400, message: "Choose a chair at this branch" };
-  }
+  const chair = refs.chairs.find((c) => c.id === slot.chairId && c.branchId === slot.branchId);
+  if (!chair) return { status: 400, message: "Choose a chair at this branch" };
+  if (chair.archived) return { status: 400, message: chairNotBookable(chair.name) };
   const closed = outsideClinicHours(slot.startsAt, slot.durationMin, branch.openingHours);
   if (closed) return { status: 400, message: closed };
   const conflict = findConflict(slot, refs.existing);

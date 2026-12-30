@@ -44,7 +44,7 @@ describe("clinic reference data (handlers.test.ts, tenancy.test.ts)", () => {
 
   it("lists only the signed-in account's chairs, every branch's (tenancy.test.ts, B3's part)", async () => {
     const chairs = await ok(call("get", "/chairs", await as("clinic_ngiti", "ngiti_staff_tan")), z.array(Chair));
-    expect(chairs).toEqual(platform.tenants.clinic_ngiti!.chairs);
+    expect(chairs).toEqual(platform.tenants.clinic_ngiti!.chairs.map((c) => ({ ...c, archived: false })));
     const demo = await ok(call("get", "/chairs", await as("clinic_demo", "staff_cruz")), z.array(Chair));
     expect(new Set(demo.map((c) => c.branchId))).toEqual(new Set(["branch_imus", "branch_dasma"])); // not the device's branch only
   });

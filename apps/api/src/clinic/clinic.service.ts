@@ -15,6 +15,7 @@ import { DELETE_FILE } from "../storage/delete-file.handler";
 import { StorageService, type StoredFile } from "../storage/storage.service";
 import { lockAccount, ownClinicId } from "./account-lock";
 import { BRANCH_COLUMNS } from "./branches.service";
+import { CHAIR_COLUMNS, PROCEDURE_COLUMNS } from "./catalog.service";
 import { brandingRefusal, logoUrlOf, toClinicAccount, toStaffMember } from "./clinic.views";
 import { usageOf } from "./limits";
 import { UsageService } from "../usage/usage.service";
@@ -51,7 +52,7 @@ export class ClinicService {
   async scheduleRefs(tx: Tx = this.prisma): Promise<Pick<SlotRefs, "staff" | "branches" | "chairs"> & { chairOrder: Map<string, number> }> {
     const staff = await tx.staff.findMany({ select: { id: true, fullName: true, role: true, alsoRoles: true, isOwner: true, branchIds: true, deactivatedAt: true } });
     const branches = await tx.branch.findMany({ select: BRANCH_COLUMNS });
-    const chairs = await tx.chair.findMany({ select: { id: true, branchId: true, name: true }, orderBy: [{ position: "asc" }, { id: "asc" }] });
+    const chairs = await tx.chair.findMany({ select: { id: true, branchId: true, name: true, archived: true }, orderBy: [{ position: "asc" }, { id: "asc" }] });
     return {
       staff: staff.map((s) => ({
         ...s, alsoRoles: StaffRole.array().parse(s.alsoRoles), branchIds: z.array(z.string()).parse(s.branchIds), deactivatedAt: s.deactivatedAt?.toISOString(),
@@ -101,16 +102,16 @@ export class ClinicService {
   }
 
 
-  /** GET /chairs: every branch's, archived branches' too, so a chair in a child's history still resolves (useChairs). */
+  /** GET /chairs: every branch's, archived chairs and branches' too, so a chair in a child's history still resolves (useChairs). */
   async chairs(): Promise<Chair[]> {
-    const rows = await this.prisma.chair.findMany({ select: { id: true, clinicId: true, branchId: true, name: true }, orderBy: [{ position: "asc" }, { id: "asc" }] });
+    const rows = await this.prisma.chair.findMany({ select: CHAIR_COLUMNS, orderBy: [{ position: "asc" }, { id: "asc" }] });
     return rows.map((c) => Chair.parse(c));
   }
 
   /** GET /procedures: the catalog in the clinic's order. Fees are centavos. */
   async procedures(): Promise<Procedure[]> {
     const rows = await this.prisma.procedure.findMany({
-      select: { clinicId: true, code: true, name: true, defaultDurationMin: true, fee: true, perTooth: true },
+      select: PROCEDURE_COLUMNS,
       orderBy: [{ position: "asc" }, { code: "asc" }],
     });
     return rows.map((p) => Procedure.parse(p));

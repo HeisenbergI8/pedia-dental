@@ -1,5 +1,6 @@
 import { http, HttpResponse, delay } from "msw";
 import {
+  AddChairInput,
   AddStaffInput,
   BranchInput,
   SavePrivacyNoticeInput,
@@ -43,6 +44,17 @@ import {
   STAFF_RESET_LIMIT_MESSAGE,
   passwordResetRecord,
   type ResetStaffPasswordResult,
+  RenameChairInput,
+  UpdateProcedureFeeInput,
+  branchArchivedMessage,
+  chairAddedRecord,
+  chairArchiveProblem,
+  chairArchivedMessage,
+  chairArchivedRecord,
+  chairNameProblem,
+  chairRenamedRecord,
+  feeChangedRecord,
+  type Chair,
 } from "@pedia/shared";
 import { env } from "@/lib/env";
 import { branchOf, recordAudit, sessionOf, usableBranchesOf } from "@/mocks/access";
@@ -105,6 +117,10 @@ function atLimit(limit: "branches" | "staffLogins") {
 const UPCOMING: Appointment["status"][] = ["booked", "confirmed", "arrived", "in_chair"];
 const upcomingAt = (branchId: string) =>
   db.appointments.filter((a) => a.branchId === branchId && UPCOMING.includes(a.status) && Date.parse(a.startsAt) >= Date.now()).length;
+const upcomingInChair = (chairId: string) =>
+  db.appointments.filter((a) => a.chairId === chairId && UPCOMING.includes(a.status) && Date.parse(a.startsAt) >= Date.now()).length;
+/** Always with `archived`, as the API sends it; stored demo data from before the field has none. */
+const chairView = (c: Chair): Chair => ({ ...c, archived: !!c.archived });
 
 const findBranch = (id: unknown): Branch | undefined => db.branches.find((b) => b.id === id);
 const findStaff = (id: unknown): StaffMember | undefined => db.staff.find((s) => s.id === id);
@@ -455,7 +471,69 @@ export const clinicHandlers = [
 
   http.get(url("/chairs"), async () => {
     await delay(100);
-    return HttpResponse.json(db.chairs);
+    return HttpResponse.json(db.chairs.map(chairView));
+  }),
+
+  // The Owner's chairs and fees (feature-chairs-and-fees): same checks, order and words as the API's CatalogService.
+  http.post(url("/chairs"), async ({ request }) => {
+    const parsed = AddChairInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const { branchId, name } = parsed.data;
+    const branch = findBranch(branchId);
+    if (!branch) return refuse(404, "Branch not found");
+    if (branch.archived) return refuse(409, branchArchivedMessage(branch.name));
+    const taken = chairNameProblem(name, branch.name, db.chairs.filter((c) => c.branchId === branchId));
+    if (taken) return refuse(409, taken);
+    const chair: Chair = { id: `chair_${crypto.randomUUID()}`, clinicId: currentClinicId(), branchId, name, archived: false };
+    db.chairs.push(chair);
+    recordAudit(sessionOf(request)!, "create", chairAddedRecord(name, branch.name));
+    persist();
+    return HttpResponse.json(chair, { status: 201 });
+  }),
+
+  http.put(url("/chairs/:id"), async ({ params, request }) => {
+    const chair = db.chairs.find((c) => c.id === params.id);
+    if (!chair) return refuse(404, "Chair not found");
+    const parsed = RenameChairInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const { name } = parsed.data;
+    const branch = findBranch(chair.branchId)!;
+    if (branch.archived) return refuse(409, branchArchivedMessage(branch.name));
+    if (chair.archived) return refuse(409, chairArchivedMessage(chair.name));
+    if (name === chair.name) return HttpResponse.json(chairView(chair));
+    const taken = chairNameProblem(name, branch.name, db.chairs.filter((c) => c.branchId === branch.id), chair.id);
+    if (taken) return refuse(409, taken);
+    recordAudit(sessionOf(request)!, "update", chairRenamedRecord(chair.name, name, branch.name));
+    chair.name = name;
+    persist();
+    return HttpResponse.json(chairView(chair));
+  }),
+
+  http.post(url("/chairs/:id/archive"), async ({ params, request }) => {
+    const chair = db.chairs.find((c) => c.id === params.id);
+    if (!chair) return refuse(404, "Chair not found");
+    if (chair.archived) return HttpResponse.json(chair);
+    const branch = findBranch(chair.branchId)!;
+    if (branch.archived) return refuse(409, branchArchivedMessage(branch.name));
+    const problem = chairArchiveProblem(chair, branch.name, { chairs: db.chairs.filter((c) => c.branchId === branch.id), upcoming: upcomingInChair(chair.id) });
+    if (problem) return refuse(409, problem);
+    chair.archived = true;
+    recordAudit(sessionOf(request)!, "update", chairArchivedRecord(chair.name, branch.name));
+    persist();
+    return HttpResponse.json(chair);
+  }),
+
+  http.put(url("/procedures/:code/fee"), async ({ params, request }) => {
+    const procedure = db.procedures.find((p) => p.code === params.code);
+    if (!procedure) return refuse(404, "Procedure not found");
+    const parsed = UpdateProcedureFeeInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const { fee } = parsed.data;
+    if (fee === procedure.fee) return HttpResponse.json(procedure);
+    recordAudit(sessionOf(request)!, "update", feeChangedRecord(procedure, fee));
+    procedure.fee = fee;
+    persist();
+    return HttpResponse.json(procedure);
   }),
 
   http.get(url("/procedures"), async () => {

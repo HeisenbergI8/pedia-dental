@@ -48,6 +48,10 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "POST", path: "/staff/:id/deactivate" },
   { method: "POST", path: "/staff/:id/reactivate" },
   { method: "POST", path: "/staff/:id/reset-password" },
+  { method: "POST", path: "/chairs" },
+  { method: "PUT", path: "/chairs/:id" },
+  { method: "POST", path: "/chairs/:id/archive" },
+  { method: "PUT", path: "/procedures/:code/fee" },
   // B3: the clinic's reference data (ClinicController, NotesController, MessagesController).
   { method: "GET", path: "/chairs" },
   { method: "GET", path: "/procedures" },

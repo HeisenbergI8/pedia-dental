@@ -41,7 +41,7 @@ const http = () => request(app.getHttpServer());
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const GIF = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "latin1");
 const raise = (list: PriceList, by: number): PriceList => ({ ...list, plans: { ...list.plans, small: { ...list.plans.small, monthlyFee: list.plans.small.monthlyFee + by } } });
-const putQr = (caption: string, file?: Buffer, type = "image/png") => {
+const putQr = (caption: string | null, file?: Buffer, type = "image/png") => {
   const req = http().put("/api/operator/payment-qr").set("Cookie", op).field("data", JSON.stringify({ caption }));
   return file ? req.attach("file", file, { filename: "qr", contentType: type }) : req;
 };
@@ -108,6 +108,13 @@ describe("Primolar's payment QR on MySQL (B12 decisions 5, 23)", () => {
     const image = await http().get(first.headers.location!).buffer(true).parse(binary);
     expect([image.status, (image.body as Buffer).equals(PNG)]).toEqual([200, true]);
     expect(image.headers["content-type"]).toBe("image/png");
+  });
+
+  it("saves a blank or null caption as none", async () => {
+    for (const blank of ["", "   ", null]) {
+      const res = await putQr(blank);
+      expect([res.status, (res.body as { caption: unknown }).caption]).toEqual([200, null]);
+    }
   });
 
   it("deletes the old image once a replacement commits (the worker, through the outbox)", async () => {

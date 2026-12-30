@@ -24,14 +24,14 @@ import {
 import { enUS } from "date-fns/locale";
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
-import { canReschedule, countByDay, inStatusGroup, isStatusGroup, type Appointment, type AppointmentStatus, type Chair, type StatusGroup } from "@pedia/shared";
+import { canReschedule, chairLabel, countByDay, inStatusGroup, isStatusGroup, type Appointment, type AppointmentStatus, type Chair, type StatusGroup } from "@pedia/shared";
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
 import { Loading } from "@/components/brand";
 import { Segmented } from "@/components/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { useActiveBranch, useBranchChairs } from "@/features/clinic/api";
+import { useActiveBranch, useChairs } from "@/features/clinic/api";
 import { usePatients } from "@/features/patients/api";
 import { PHONE, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -174,8 +174,9 @@ export function AppointmentCalendar() {
   const to = endOfWeek(endOfMonth(date)).toISOString();
   const appointments = useAppointments(from, to);
   const patients = usePatients();
-  const chairs = useBranchChairs(); // the day view's columns: this branch's chairs only
-  const hours = useActiveBranch()?.openingHours;
+  const chairs = useChairs().data; // archived ones too: an old booking keeps its chair's name
+  const branch = useActiveBranch();
+  const hours = branch?.openingHours;
   const reschedule = useRescheduleAppointment();
 
   const events = useMemo<CalendarEvent[]>(() => {
@@ -184,6 +185,7 @@ export function AppointmentCalendar() {
       // Empty while names load (the tile draws a placeholder bar), never a made-up name.
       return p ? `${p.firstName} ${p.lastName}` : patients.isLoading ? "" : "Unknown patient";
     };
+    const chairNames = new Map(chairs?.map((c) => [c.id, chairLabel(c)]));
     return (appointments.data ?? [])
       // Cancelled ones stay hidden unless the filter asks for them (the dashboard's "Cancelled or no-show").
       .filter((a) => (status ? inStatusGroup(status, a.status) : a.status !== "cancelled"))
@@ -193,9 +195,9 @@ export function AppointmentCalendar() {
         start: new Date(a.startsAt),
         end: addMinutes(new Date(a.startsAt), a.durationMin),
         resourceId: a.chairId,
-        chairName: chairs.data?.find((c) => c.id === a.chairId)?.name ?? "",
+        chairName: chairNames.get(a.chairId) ?? "",
       }));
-  }, [appointments.data, patients.data, patients.isLoading, chairs.data, status]);
+  }, [appointments.data, patients.data, patients.isLoading, chairs, status]);
 
   function move({ event, start, end, resourceId }: EventInteractionArgs<CalendarEvent>) {
     const a = event.appointment;
@@ -217,6 +219,11 @@ export function AppointmentCalendar() {
   const counts = useMemo(() => countByDay(appointments.data ?? []), [appointments.data]);
   // A string, not the Date: `date` is rebuilt every render, which would remount the header components below.
   const shownDay = format(date, "yyyy-MM-dd");
+  // The day view's columns: this branch's open chairs, and an archived one only on a day it has bookings to show.
+  const columns = useMemo(
+    () => chairs?.filter((c) => c.branchId === branch?.id && (!c.archived || events.some((e) => e.resourceId === c.id && format(e.start, "yyyy-MM-dd") === shownDay))),
+    [chairs, branch?.id, events, shownDay],
+  );
   const components = useMemo(
     () => ({
       event: EventLabel,
@@ -321,9 +328,9 @@ export function AppointmentCalendar() {
               onNavigate={setDate}
               onView={(v) => setView(v as CalendarView)}
               // Chair columns only in day view; a week split by chair is too wide to read.
-              resources={view === "day" ? chairs.data : undefined}
+              resources={view === "day" ? columns : undefined}
               resourceIdAccessor={(c) => c.id}
-              resourceTitleAccessor={(c) => c.name}
+              resourceTitleAccessor={chairLabel}
               // The time axis already shows when an event starts; the room goes to the patient's name.
               formats={{ eventTimeRangeFormat: () => "", dayFormat: (d: Date) => format(d, "EEE d") }}
               // Overlapping appointments sit side by side instead of stacking on top of each other.
@@ -337,7 +344,8 @@ export function AppointmentCalendar() {
               onSelectSlot={({ start, end, resourceId }) =>
                 setDraft({
                   start,
-                  chairId: resourceId ? String(resourceId) : undefined,
+                  // An archived chair's column can't take a booking: the form opens with no chair picked.
+                  chairId: columns?.find((c) => c.id === resourceId && !c.archived)?.id,
                   durationMin: Math.max(differenceInMinutes(end, start), 15),
                 })
               }

@@ -1,8 +1,10 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_OPENING_HOURS } from "@pedia/shared";
 import { LimitNotice } from "./limit-notice";
 import { hoursLine } from "./branches-panel";
+import { ChairsPanel } from "./chairs-panel";
 import { TemporaryPassword } from "./staff-panel";
 
 const usage = (inUse: number, limit: number | null) => ({
@@ -51,5 +53,21 @@ describe("TemporaryPassword after the Owner's reset (feature-staff-password-rese
     const html = renderToStaticMarkup(h(TemporaryPassword, { result: { staff, temporaryPassword: "Kp7m-3xQa-9tLz", pin: "2468" }, lead, onDone: () => {} }));
     expect(html).toContain("Switch-user PIN");
     expect(html).toContain("2468");
+  });
+});
+
+describe("ChairsPanel (feature-chairs-and-fees)", () => {
+  const branch = (id: string, name: string, archived = false) => ({ id, clinicId: "c1", name, address: "", phone: "", openingHours: DEFAULT_OPENING_HOURS, archived });
+  const chair = (id: string, branchId: string, name: string, archived = false) => ({ id, clinicId: "c1", branchId, name, archived });
+
+  it("groups open chairs by open branch, and only names the archived ones", () => {
+    // ChairsPanel's own hooks need no server: the dialogs that save open on a press.
+    const html = renderToStaticMarkup(h(ChairsPanel, {
+      branches: [branch("b1", "Imus"), branch("b2", "Dasma"), branch("b3", "Closed", true)],
+      chairs: [chair("1", "b1", "Chair 1"), chair("2", "b2", "Chair 9"), chair("3", "b1", "Old chair", true), chair("4", "b3", "Hidden")],
+    }));
+    for (const label of ["Add chair at Imus", "Rename Chair 1 at Imus", "Archive Chair 9 at Dasma"]) expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toContain("Archived: Old chair");
+    for (const gone of ["Rename Old chair", "Closed", "Hidden", "Rename Chair 1 at Dasma"]) expect(html).not.toContain(gone);
   });
 });

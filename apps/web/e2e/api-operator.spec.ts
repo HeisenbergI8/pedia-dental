@@ -50,6 +50,22 @@ test("the operator uploads Primolar's payment QR with its caption", async ({ pag
   await viaApi(page, /^\/api\/operator\/founding-promo$/, "PUT", 200, () => page.getByRole("button", { name: "Save slots" }).click());
 });
 
+test("the operator saves the payment QR with no text under it", async ({ page }) => {
+  await openConsole(page);
+  await nav(page).getByRole("link", { name: "Price list" }).click();
+  const card = page.getByRole("form", { name: "Payment QR" });
+  const text = card.getByLabel(/Text under the QR/);
+  await expect(text).toHaveValue(/run/);
+  await text.fill("");
+  const sent = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/operator/payment-qr"));
+  await viaApi(page, /^\/api\/operator\/payment-qr$/, "PUT", 200, () => card.getByRole("button", { name: "Save payment QR" }).click());
+  expect((await sent).postData()).toContain('{"caption":""}'); // "" and not null: an API older than the fix takes only a string
+  await page.reload();
+  await expect(text).toHaveValue("");
+  await text.fill(`GCash: Primolar Inc. (run ${RUN})`); // back for the sign-up below
+  await viaApi(page, /^\/api\/operator\/payment-qr$/, "PUT", 200, () => card.getByRole("button", { name: "Save payment QR" }).click());
+});
+
 test("a clinic signs up, sees the QR and its amount, and sends a receipt (decisions 5, 7)", async ({ page }) => {
   await page.context().clearCookies();
   await page.goto("/get-started");
