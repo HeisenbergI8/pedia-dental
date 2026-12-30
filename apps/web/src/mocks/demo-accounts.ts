@@ -1,4 +1,5 @@
 import { DEMO_PASSWORD, allAccounts, portalAccountOf, staffEmail, type AccountMatch, type DemoAccountRecord } from "@pedia/seed";
+import { STAFF_PASSWORD_RESETS_PER_HOUR } from "@pedia/shared";
 import { credentialOf, type Db, type Platform } from "./db";
 
 /** Who signs in with which email lives in packages/seed (shared with the API). Re-exported for the mocks. */
@@ -43,3 +44,15 @@ const pick = (n: number, chars: string) => Array.from(crypto.getRandomValues(new
 export const temporaryPassword = () => [pick(4, ALPHABET), pick(4, ALPHABET), pick(4, ALPHABET)].join("-");
 /** A new login's Switch user PIN, shown once beside the temporary password. */
 export const newPin = () => pick(4, "0123456789");
+
+/**
+ * Decision 9 (staff password reset): resets in the last hour per Owner login, or per operator (`operator:<id>`), the
+ * API's RATE_LIMITS.staffReset. Every attempt counts, refused ones too, as the API's rolling counter does. In memory: a
+ * reload forgets it (as signupHits).
+ */
+const resetHits = new Map<string, number[]>();
+export function resetAllowed(key: string, now = Date.now()): boolean {
+  const hits = [...(resetHits.get(key) ?? []).filter((t) => t > now - 3_600_000), now];
+  resetHits.set(key, hits);
+  return hits.length <= STAFF_PASSWORD_RESETS_PER_HOUR;
+}

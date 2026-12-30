@@ -40,6 +40,7 @@ TanStack Query · React Hook Form + Zod 4 · Zustand (UI state, plus the demo se
 | Billing against the API | Fresh database with B8's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-billing.spec.ts --project=desktop` (about 8 sign-ins a run; re-runnable on one database). Start-up commands: the spec's header, or the B8 plan, Step 10.2 |
 | Messages against the API | Fresh database with B9's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-messages.spec.ts --project=desktop` (7 sign-ins a run; re-runnable on one database; texts outside 8 AM–8 PM Manila stay Queued). Start-up commands: the spec's header, or the B9 plan, Step 9.3. Running it with the B7 and B8 specs in one go can trip the sign-in limit: clear `RateLimitCounter` between them |
 | Operator console, sign-ups and receipts against the API | Fresh database with B12's rows: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-operator.spec.ts --project=desktop` (one sign-up a run, so it re-runs on one database; clear `RateLimitCounter` between specs). The API needs `DEMO_LOGINS=true`, `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
+| Owner password reset and Change PIN against the API | As the operator console: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-password-pin-reset.spec.ts --project=desktop` (opens its own clinic each run) |
 | Parent portal accounts against the API | Fresh database: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-portal.spec.ts --project=desktop` (6 sign-ins and 2 link sign-ins a run; re-runnable on one database). The API needs `DEMO_LOGINS=true` (the texted invite links and reset codes come from `/auth/demo-texts`) and `WEB_URL`: the spec's header |
 | Photos and documents against the API | Fresh database with B10's rows and files: `E2E_API=1 E2E_BASE_URL=… npx playwright test e2e/api-photos-documents.spec.ts --project=desktop` (6 sign-ins a run; re-runnable on one database). Start-up commands, with `STORAGE_DIR` and `STORAGE_LINK_SECRET`: the spec's header |
 | Reset demo data | account menu → Reset demo data (keeps you signed in). `localStorage.clear()` then reload also works, but signs you out |
@@ -128,6 +129,9 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   so old bookings keep its name, `useBranchChairs` (what booking offers) doesn't. Never archived: a branch's last open chair,
   or one with bookings still to come. Open chairs at one branch have different names. A new fee is only the starting value of
   new plan items; plan items, bills and receipts keep their own.
+- A clinic Owner's password is reset only from Ops, after the operator calls an open branch's number and ticks so (rules and
+  audit words in `domain/tenancy.ts`; never `supportContact`, which is Primolar's own person). Staff and the Owner change
+  their own switch-user PIN with their password. An API without the two routes hides both (`canChangePin`, `useOwnerReset`).
 - Tier limits are data, not `if` statements, and are enforced in the handler as well as the UI.
 - A clinic's brand colour is checked and derived in `domain/branding.ts` (`brandColorProblem`, `deriveBrandPalette`)
   and applied only by `brandCss` (`features/clinic/brand-css.ts`). Never colour a component from

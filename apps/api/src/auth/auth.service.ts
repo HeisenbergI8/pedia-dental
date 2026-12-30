@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
 import {
-  AcknowledgeInput, ChangePasswordInput, LOGIN_PASSWORD_MESSAGE, SwitchUserInput, passwordIsLogin, rolesCan, worksAt,
+  AcknowledgeInput, ChangePasswordInput, ChangePinInput, LOGIN_PASSWORD_MESSAGE, SwitchUserInput, passwordIsLogin, rolesCan, worksAt,
   type AcknowledgementPrompt, type AuditAction, type Branch, type DemoAccounts, type LoginInput, type LoginResult, type OperatorLoginInput, type OperatorSession, type Session,
 } from "@pedia/shared";
 import { DEMO_CLINIC_ID, DEMO_PASSWORD, IPIN_ID, NGITI_ID } from "@pedia/seed";
@@ -250,6 +250,26 @@ export class AuthService {
     await this.limits.passwordRight(bucket);
     await this.sessions.closeAllFor(who.clinicId, who.user.id); // every device signed in with the old password
     return this.open(who.clinicId, who.user.id);
+  }
+
+  /** POST /auth/pin: a staff login's own switch-user PIN, with their password. No session ends: a PIN doesn't keep one open. */
+  async changePin(who: ClinicIdentity | undefined, body: unknown): Promise<void> {
+    if (!who) throw new UnauthorizedException("Sign in to change your PIN");
+    if (!rolesCan(who.user.roles, "session.switch")) throw new ForbiddenException("PINs are for clinic staff");
+    if (who.mustChangePassword) throw new ForbiddenException("Choose your own password to continue");
+    const { current, pin } = parse(ChangePinInput, body);
+    if (this.env.DEMO_LOGINS && current === DEMO_PASSWORD) throw new ForbiddenException("Demo logins keep their demo PIN");
+    const bucket = passwordBucket("account", `${who.clinicId}:${who.user.id}`); // Change password's own counter
+    await this.tryPassword(bucket);
+    const pinHash = await this.hasher.hash(pin); // before the transaction: argon2 is slow on purpose
+    const outcome = await runInTransaction(this.prisma, async (tx) => {
+      const done = await this.identity.changePin(who.clinicId, who.user.id, current, pin, pinHash, tx);
+      if (done !== "same") await this.audit.record(done === "changed" ? "update" : "denied", "PIN", undefined, tx);
+      return done;
+    });
+    if (outcome === "wrong") throw new BadRequestException("That isn't your current password");
+    await this.limits.passwordRight(bucket);
+    if (outcome === "same") throw new BadRequestException("That's already your PIN. Choose a different one.");
   }
 
   /** GET /auth/acknowledgement (privacy P10): the page this login must read before continuing. */

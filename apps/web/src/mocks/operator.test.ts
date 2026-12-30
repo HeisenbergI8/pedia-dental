@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
@@ -14,6 +14,10 @@ import {
   OperatorSession,
   OperatorUser,
   OwnerCandidate,
+  OwnerResetView,
+  ResetOwnerPasswordResult,
+  STAFF_PASSWORD_RESETS_PER_HOUR,
+  STAFF_RESET_LIMIT_MESSAGE,
   Session,
   SessionUser,
   limitMessage,
@@ -350,5 +354,119 @@ describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
     expect((await accounts()).find((a) => a.account.id === sinag)).toMatchObject({ account: { status: "suspended" }, trial: { daysLeft: 0 } });
     expect(await status(action("clinic_demo", "extend"))).toBe(409);
     expect(await status(action("clinic_demo", "end"))).toBe(409);
+  });
+});
+
+describe("Primolar resets a clinic Owner's password", () => {
+  const PHONE = "(046) 400 0777";
+  let id = "";
+  let ownerId = "";
+  let hour = Date.now();
+  const tenant = () => platform.tenants[id]!;
+  const credential = () => tenant().staffCredentials.find((c) => c.staffId === ownerId)!;
+  const ask = (extra: object = {}, clinic = id) => api(`/operator/accounts/${clinic}/owner-reset`, ResetOwnerPasswordResult, send("POST", { ownerId, phone: PHONE, spokeToOwner: true, ...extra }));
+  const wait = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
+  const signInAs = (password: string) => api("/auth/login", Session, send("POST", { email: "owner@reset.demo", password }));
+
+  beforeAll(async () => {
+    asOperator();
+    const made = await api("/operator/accounts", CreateAccountResult, multipart({
+      ...TALA, account: { ...TALA.account, name: "Reset Kids Dental", contactEmail: "hello@reset.demo", tin: "345-678-977" },
+      branch: { ...TALA.branch, phone: PHONE }, owner: { ...TALA.owner, fullName: "Dr. Rina Reset", email: "owner@reset.demo" },
+    }));
+    id = made.overview.account.id;
+    ownerId = made.overview.owner!.staffId;
+  });
+  // Each case two hours later: the hourly limit and the one-minute gap start fresh.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime((hour += 2 * 3_600_000));
+    asOperator();
+  });
+  afterAll(() => vi.useRealTimers());
+
+  it("resets the Owner's password from the console: a new temporary one shown once, their sessions end, the old password stops, and they must choose their own", async () => {
+    Object.assign(credential(), { password: EXAMPLE_NEW, mustChange: false });
+    const { owner, temporaryPassword } = await ask();
+    expect(owner).toEqual({ staffId: ownerId, name: "Dr. Rina Reset", email: "owner@reset.demo" });
+    expect(temporaryPassword).toMatch(/^[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}$/);
+    // The mock's tokens can't be revoked: the old session is stopped at "Choose your own password" (as the staff reset).
+    asStaff(`demo.${id}.${ownerId}`);
+    await expect(api("/clinic", ClinicContext)).rejects.toMatchObject({ status: 403, message: "Choose your own password to continue" });
+    cookies();
+    expect(await status(signInAs(EXAMPLE_NEW))).toBe(401);
+    expect((await signInAs(temporaryPassword)).user.mustChangePassword).toBe(true);
+  });
+
+  it("leaves the Owner's PIN and every other login of the clinic as they were", async () => {
+    tenant().staffCredentials.push({ clinicId: id, staffId: "other", password: EXAMPLE_NEW, mustChange: false });
+    const others = () => JSON.stringify([tenant().staffPins, tenant().staffCredentials.filter((c) => c.staffId !== ownerId)]);
+    const before = others();
+    await ask();
+    expect(others()).toBe(before);
+  });
+
+  it("gives the numbers of the clinic's open branches only, and never Primolar's own contact", async () => {
+    const phones = async () => (await api(`/operator/accounts/${id}/owner-reset`, OwnerResetView)).phones;
+    platform.supportContacts[id] = { name: "Ana Reyes", phone: "0917 555 0101", email: "ana@primolar.ph" };
+    tenant().branches.push({ ...tenant().branches[0]!, id: "closed", name: "Closed", phone: "(046) 400 0778", archived: true });
+    expect(await phones()).toEqual([{ branch: "Silang", phone: PHONE }]);
+    tenant().branches[1]!.archived = false;
+    expect(await phones()).toEqual([{ branch: "Silang", phone: PHONE }, { branch: "Closed", phone: "(046) 400 0778" }]);
+    tenant().branches.pop();
+  });
+
+  it("refuses a reset without the call ticked, or with a number that isn't on file", async () => {
+    const before = credential().password;
+    await expect(ask({ spokeToOwner: false })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Call the clinic and speak to the Owner first, then tick the box") });
+    await expect(ask({ phone: "0917 555 0101" })).rejects.toMatchObject({ status: 409, message: "That number is no longer on file. Close this and start again." });
+    expect(credential().password).toBe(before);
+  });
+
+  it("refuses a reset when there is no Owner, the Owner changed, or their login is deactivated", async () => {
+    const owner = tenant().staff.find((s) => s.id === ownerId)!;
+    await expect(ask({ ownerId: "someone" })).rejects.toMatchObject({ status: 409, message: "Dr. Rina Reset is now the Owner. Close this and start again." });
+    owner.deactivatedAt = new Date().toISOString();
+    await expect(ask()).rejects.toMatchObject({ status: 409, message: "Dr. Rina Reset's login is deactivated. Transfer ownership to someone else first." });
+    delete owner.deactivatedAt;
+    delete owner.isOwner;
+    await expect(ask()).rejects.toMatchObject({ status: 409, message: "This clinic has no Owner on record." });
+    owner.isOwner = true;
+  });
+
+  it("is the operator's alone: signed out, a clinic Owner and an unknown clinic are refused", async () => {
+    await expect(ask({}, "nope")).rejects.toMatchObject({ status: 404, message: "Clinic account not found" });
+    for (const cookie of [[], [`pd_session=${DEMO_OWNER}`], [`pd_operator=${DEMO_OWNER}`]]) {
+      cookies(...cookie);
+      expect([await status(ask()), await status(api(`/operator/accounts/${id}/owner-reset`, OwnerResetView))]).toEqual([401, 401]);
+    }
+  });
+
+  it("keeps a demo Owner on the demo password", async () => {
+    await expect(ask({ ownerId: "staff_villanueva", phone: "(046) 471 2580" }, "clinic_demo")).rejects.toMatchObject({ status: 403, message: `Demo logins keep the demo password (${DEMO_PASSWORD})` });
+  });
+
+  it("refuses a second reset within a minute, and allows it after", async () => {
+    const first = await ask();
+    wait(59);
+    await expect(ask()).rejects.toMatchObject({ status: 409, message: "Dr. Rina Reset's password was reset less than a minute ago. Check with your team, or try again in a minute." });
+    expect(credential().password).toBe(first.temporaryPassword);
+    wait(2);
+    expect((await ask()).temporaryPassword).not.toBe(first.temporaryPassword);
+  });
+
+  it("allows 10 Owner resets an hour per operator, then refuses the next", async () => {
+    for (let i = 0; i < STAFF_PASSWORD_RESETS_PER_HOUR; i++) {
+      await ask();
+      wait(61);
+    }
+    await expect(ask()).rejects.toMatchObject({ status: 429, message: STAFF_RESET_LIMIT_MESSAGE });
+  });
+
+  it("writes the Owner's reset to the clinic's log as Primolar, never the password", async () => {
+    const before = tenant().auditEvents.length;
+    const { temporaryPassword } = await ask();
+    expect(tenant().auditEvents.slice(before)).toMatchObject([{ clinicId: id, actorId: "primolar", actorName: "Primolar", action: "update", record: "Owner login (password reset by Primolar: Dr. Rina Reset)" }]);
+    expect(JSON.stringify(tenant().auditEvents)).not.toContain(temporaryPassword);
   });
 });

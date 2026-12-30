@@ -5,7 +5,7 @@ import { DEFAULT_OPENING_HOURS } from "@pedia/shared";
 import { LimitNotice } from "./limit-notice";
 import { hoursLine } from "./branches-panel";
 import { ChairsPanel } from "./chairs-panel";
-import { TemporaryPassword } from "./staff-panel";
+import { TemporaryPassword } from "@/components/temporary-password";
 
 const usage = (inUse: number, limit: number | null) => ({
   tier: "small" as const, branches: { inUse, limit }, staffLogins: { inUse, limit },
@@ -41,16 +41,17 @@ describe("hoursLine (bot report #43)", () => {
 
 describe("TemporaryPassword after the Owner's reset (feature-staff-password-reset)", () => {
   const staff = { id: "s1", clinicId: "c1", fullName: "Nora Ramos", role: "front_desk" as const, branchIds: ["b1"], email: "nora@ngiti.demo" };
+  const EXAMPLE_SHOWN = "Kp7m-3xQa-9tLz";
   const lead = "Nora Ramos signs in with this temporary password and chooses a new one straight away. Their PIN stays the same.";
 
   it("shows the email and the new password once, and no PIN (decision 6)", () => {
-    const html = renderToStaticMarkup(h(TemporaryPassword, { result: { staff, temporaryPassword: "Kp7m-3xQa-9tLz" }, lead, onDone: () => {} }));
+    const html = renderToStaticMarkup(h(TemporaryPassword, { email: staff.email, password: EXAMPLE_SHOWN, lead, onDone: () => {} }));
     for (const text of ["nora@ngiti.demo", "Kp7m-3xQa-9tLz", "It is shown only once.", "I&#x27;ve passed it on", lead]) expect(html).toContain(text);
     expect(html).not.toContain("Switch-user PIN");
   });
 
   it("still shows a new login's PIN", () => {
-    const html = renderToStaticMarkup(h(TemporaryPassword, { result: { staff, temporaryPassword: "Kp7m-3xQa-9tLz", pin: "2468" }, lead, onDone: () => {} }));
+    const html = renderToStaticMarkup(h(TemporaryPassword, { email: staff.email, password: EXAMPLE_SHOWN, pin: "2468", lead, onDone: () => {} }));
     expect(html).toContain("Switch-user PIN");
     expect(html).toContain("2468");
   });

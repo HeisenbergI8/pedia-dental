@@ -22,6 +22,7 @@ export function ForgotPasswordScreen() {
   return (
     <AuthCard title="Forgot your password?">
       <p className="text-sm text-ink-muted">For parents. We&apos;ll text a 6-digit code to the mobile number your clinic has. Staff: ask your clinic&apos;s Owner.</p>
+      <p className="text-sm"><strong>Clinic Owners: contact Primolar.</strong> We&apos;ll call you back on the number we have on file.</p>
       <FormProvider {...form}>
         <form noValidate onSubmit={form.handleSubmit((input) => reset.mutate(input))} className="space-y-4">
           <FormField name="login" label="Mobile number or email">

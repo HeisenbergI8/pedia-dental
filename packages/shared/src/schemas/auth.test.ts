@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COMMON_PASSWORDS } from "../domain/common-passwords";
-import { COMMON_PASSWORD_MESSAGE, ChangePasswordInput, LoginInput, NewPassword, passwordIsLogin } from "./auth";
+import { COMMON_PASSWORD_MESSAGE, ChangePasswordInput, ChangePinInput, LoginInput, NewPassword, SessionUser, passwordIsLogin } from "./auth";
 
 describe("LoginInput (B11 decision 4)", () => {
   it("takes a mobile in any common form, or an email, and gives the same value parsed again", () => {
@@ -45,5 +45,19 @@ describe("passwordIsLogin (security review #7)", () => {
     expect(passwordIsLogin("0917 123 4567", [null, "639171234567"])).toBe(true);
     expect(passwordIsLogin("rosa@example.com", ["", undefined])).toBe(false);
     expect(passwordIsLogin("blue-tooth-garden", ["rosa@example.com", "639171234567"])).toBe(false);
+  });
+});
+
+describe("ChangePinInput", () => {
+  it("takes a 4-number PIN and nothing else", () => {
+    for (const pin of ["1234", "0000"]) expect(ChangePinInput.safeParse({ current: "EXAMPLE", pin }).success, pin).toBe(true);
+    for (const pin of ["123", "12345", "12a4", " 123", "1234\n"]) expect(ChangePinInput.safeParse({ current: "EXAMPLE", pin }).error?.issues[0]?.message, pin).toBe("Enter 4 numbers");
+    expect(ChangePinInput.safeParse({ current: "", pin: "1234" }).error?.issues[0]?.message).toBe("Enter your current password");
+  });
+
+  it("drops canChangePin for a page that doesn't know it", () => {
+    const before = SessionUser.omit({ canChangePin: true }); // the schema a tab opened before this feature still runs
+    const user = { id: "s1", role: "admin", name: "Ana", email: "ana@example.com", clinicId: "c1", roles: ["admin"], canChangePin: true };
+    expect(before.parse(user)).not.toHaveProperty("canChangePin");
   });
 });

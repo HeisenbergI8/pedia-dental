@@ -18,6 +18,7 @@ const TIERS_ROUTES = 5 + 2 + 5; // + the letterhead (D11): GET/PUT, and the imag
 const PROMO_ROUTES = 3;
 /** Free trial (2026-12-10): POST /operator/accounts/:id/trial/extend and /trial/end. */
 const TRIAL_ROUTES = 2;
+const RESET_ROUTES = 3; // feature-password-pin-reset: /auth/pin, and the console's owner-reset (read, reset)
 
 const routes = [{ method: "GET", path: "/branches" }, { method: "POST", path: "/staff/:id/deactivate" }];
 
@@ -30,7 +31,7 @@ describe("which routes the API serves", () => {
   });
   it("serves B2's sign-in, B3's clinic setup, B4's patients, B5's chart, B6's clinical record, B7's schedule, B8's billing, B9's messages, B10's photos and documents and B11's portal accounts from the API, and their mocked neighbours from MSW", () => {
     const api = (method: string, path: string) => servedBy(API_ROUTES, method, path);
-    for (const path of ["/auth/login", "/auth/logout", "/auth/switch", "/auth/password", "/auth/acknowledgement", "/operator/auth/login"]) {
+    for (const path of ["/auth/login", "/auth/logout", "/auth/switch", "/auth/password", "/auth/pin", "/auth/acknowledgement", "/operator/auth/login"]) {
       expect(api("POST", path), path).toBe(true);
     }
     for (const path of ["/auth/demo-accounts", "/auth/me", "/auth/acknowledgement", "/operator/auth/me", "/clinic", "/branches", "/staff"]) {
@@ -101,7 +102,7 @@ describe("which routes the API serves", () => {
       ["POST", "/auth/password-link"], ["POST", "/auth/password-link/accept"], ["POST", "/auth/password-reset"], ["POST", "/auth/password-code"], ["GET", "/auth/demo-texts"],
     ] as const;
     for (const [method, path] of b11) expect(api(method, path), `${method} ${path}`).toBe(true);
-    expect(API_ROUTES).toHaveLength(14 + b3.length + b4.length + b5.length + b6.length + b7.length + b8.length + b9.length + b10.length + b11.length + B12_ROUTES + B13C2A_ROUTES + B13C2B_ROUTES + TIERS_ROUTES + PROMO_ROUTES + TRIAL_ROUTES);
+    expect(API_ROUTES).toHaveLength(14 + b3.length + b4.length + b5.length + b6.length + b7.length + b8.length + b9.length + b10.length + b11.length + B12_ROUTES + B13C2A_ROUTES + B13C2B_ROUTES + TIERS_ROUTES + PROMO_ROUTES + TRIAL_ROUTES + RESET_ROUTES);
     // B13c2a serves the copy; DELETE /notes/:id isn't a route (exact method).
     expect([api("POST", "/patients/p1/exports"), api("DELETE", "/notes/n1")]).toEqual([true, false]);
     expect([api("GET", "/privacy-requests"), api("POST", "/privacy-requests"), api("POST", "/privacy-requests/r1/close")]).toEqual([true, true, true]); // B13c2b

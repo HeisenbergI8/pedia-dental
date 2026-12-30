@@ -79,6 +79,13 @@ export class AuthController {
     return session;
   }
 
+  @Post("pin")
+  @HttpCode(200)
+  async pin(@Req() req: Request, @Body() body: unknown) {
+    await this.auth.changePin(identityOf(req), body);
+    return {};
+  }
+
   @Get("acknowledgement")
   acknowledgementPrompt(@Req() req: Request) {
     return this.auth.acknowledgementPrompt(identityOf(req));

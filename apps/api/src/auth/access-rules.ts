@@ -134,6 +134,8 @@ export const OPERATOR_RULES: readonly Route[] = [
   { method: "POST", path: "/operator/accounts/:id/reactivate" },
   { method: "GET", path: "/operator/accounts/:id/staff" },
   { method: "POST", path: "/operator/accounts/:id/owner" },
+  { method: "GET", path: "/operator/accounts/:id/owner-reset" },
+  { method: "POST", path: "/operator/accounts/:id/owner-reset" },
   { method: "PUT", path: "/operator/accounts/:id/branding" },
   { method: "GET", path: "/operator/accounts/:id/support-contact" },
   { method: "PUT", path: "/operator/accounts/:id/support-contact" },
@@ -190,6 +192,7 @@ export const SELF_CHECKED_RULES: readonly Route[] = [
   { method: "POST", path: "/auth/logout" },
   { method: "POST", path: "/auth/switch" },
   { method: "POST", path: "/auth/password" },
+  { method: "POST", path: "/auth/pin" },
   { method: "GET", path: "/auth/acknowledgement" },
   { method: "POST", path: "/auth/acknowledgement" },
   // B11: the link routes (signed out) and the demo's texts (E1, E6).

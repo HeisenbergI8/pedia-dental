@@ -20,6 +20,7 @@ import {
   STAFF_PASSWORD_RESETS_PER_HOUR,
   STAFF_RESET_LIMIT_MESSAGE,
   Session,
+  SessionUser,
   StaffMember,
   duplicateNameMessage,
   featureMessage,
@@ -258,6 +259,72 @@ describe("the Owner resets a staff password (Settings → Staff logins)", () => 
     const { staff } = await api("/staff", AddStaffResult, send("POST", { fullName: "Ramon Sison", email: "ramon@bulilit.demo", role: "front_desk", branchIds: ["branch_imus"] }));
     for (let i = 0; i < STAFF_PASSWORD_RESETS_PER_HOUR; i++) await resetOf(staff.id);
     await expect(resetOf(staff.id)).rejects.toMatchObject({ status: 429, message: STAFF_RESET_LIMIT_MESSAGE });
+  });
+});
+
+describe("a staff login changes its own PIN", () => {
+  const EXAMPLE_NORA = "EXAMPLE-chosen-after-reset"; // Nora's, from the cases above
+  const NORA = () => `demo.clinic_ngiti.${platform.tenants.clinic_ngiti!.staff.find((s) => s.email === "nora@ngiti.demo")!.id}`;
+  const tenant = platform.tenants.clinic_ngiti!;
+  const noraId = () => NORA().split(".")[2]!;
+  const row = () => tenant.staffPins.find((p) => p.staffId === noraId());
+  const setPin = (pin: string, current = EXAMPLE_NORA) => api("/auth/pin", z.object({}), send("POST", { current, pin }));
+  const switchTo = (pin: string) => api("/auth/switch", Session, send("POST", { accountId: noraId(), pin }));
+
+  it("changes a PIN with the password: the old one stops at once, the new one switches user", async () => {
+    const old = row()!.pin;
+    signIn(NORA());
+    await setPin("7315");
+    signIn("demo.clinic_ngiti.ngiti_staff_reyes");
+    if (old !== "7315") await expect(switchTo(old)).rejects.toMatchObject({ status: 401 });
+    expect((await switchTo("7315")).user).toMatchObject({ id: noraId(), canChangePin: true });
+  });
+
+  it("clears the wrong PIN tries, keeps every session, and lets a login with no PIN set one", async () => {
+    row()!.failedAt = Array.from({ length: 5 }, () => new Date().toISOString());
+    signIn(NORA());
+    await setPin("4821");
+    expect(row()!.failedAt).toEqual([]);
+    expect((await api("/auth/me", SessionUser)).id).toBe(noraId());
+    tenant.staffPins.splice(tenant.staffPins.indexOf(row()!), 1);
+    await setPin("2468");
+    expect(row()).toMatchObject({ pin: "2468", failedAt: [] });
+  });
+
+  it("refuses a wrong password, a PIN that isn't 4 numbers, and the PIN they already have", async () => {
+    signIn(NORA());
+    await expect(setPin("7315", EXAMPLE_WRONG)).rejects.toMatchObject({ status: 400, message: "That isn't your current password" });
+    for (const pin of ["123", "12345", "12a4"]) await expect(setPin(pin)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Enter 4 numbers") });
+    await expect(setPin("2468")).rejects.toMatchObject({ status: 400, message: "That's already your PIN. Choose a different one." });
+    expect(row()!.pin).toBe("2468");
+  });
+
+  it("keeps a demo login on its demo PIN", async () => {
+    signIn(DEMO_ADMIN);
+    await expect(setPin("7315", DEMO_PASSWORD)).rejects.toMatchObject({ status: 403, message: "Demo logins keep their demo PIN" });
+    expect(platform.tenants.clinic_demo!.staffPins.find((p) => p.staffId === "staff_delacruz")!.pin).toBe("1793");
+  });
+
+  it("refuses a PIN change signed out, from a parent, and before choosing a password", async () => {
+    signIn(null);
+    await expect(setPin("7315")).rejects.toMatchObject({ status: 401, message: "Sign in to change your PIN" });
+    signIn(`demo.clinic_demo.guardian.${platform.tenants.clinic_demo!.portalAccounts[0]!.guardianId}`);
+    expect((await api("/auth/me", SessionUser)).canChangePin).toBeUndefined();
+    await expect(setPin("7315")).rejects.toMatchObject({ status: 403, message: "PINs are for clinic staff" });
+    const own = tenant.staffCredentials.find((c) => c.staffId === noraId())!;
+    own.mustChange = true;
+    signIn(NORA());
+    await expect(setPin("7315")).rejects.toMatchObject({ status: 403, message: "Choose your own password to continue" });
+    own.mustChange = false;
+  });
+
+  it("writes each PIN change and wrong password to the log, never the PIN", async () => {
+    signIn(NORA());
+    const before = tenant.auditEvents.length;
+    await setPin("9071", EXAMPLE_WRONG).catch(() => undefined);
+    await setPin("9071");
+    await setPin("9071").catch(() => undefined); // the same again: refused, and nothing changed
+    expect(tenant.auditEvents.slice(before).map((e) => [e.actorId, e.action, e.record])).toEqual([[noraId(), "denied", "PIN"], [noraId(), "update", "PIN"]]);
   });
 });
 

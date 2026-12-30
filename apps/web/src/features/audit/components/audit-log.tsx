@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { LoaderCircleIcon, ScrollTextIcon, SearchXIcon, ShieldXIcon } from "lucide-react";
-import type { AuditAction, AuditLogEntry } from "@pedia/shared";
+import { PRIMOLAR_ACTOR, type AuditAction, type AuditLogEntry } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { DataList } from "@/components/data-list";
 import { EmptyState } from "@/components/empty-state";
@@ -134,7 +134,7 @@ export function AuditLog() {
                 cell: (e) => (
                   <span className="block">
                     <span className="block font-medium">{e.actorName}</span>
-                    <span className="block text-xs font-normal text-ink-muted">{ROLE_LABEL[e.actorRole]}</span>
+                    <span className="block text-xs font-normal text-ink-muted">{e.actorId === PRIMOLAR_ACTOR.id ? "Support" : ROLE_LABEL[e.actorRole]}</span>
                   </span>
                 ),
               },

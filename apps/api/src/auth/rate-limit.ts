@@ -35,8 +35,8 @@ export const RATE_LIMITS = {
   // form is read (every attempt counts, refused ones too).
   signup: { hits: SIGNUPS_PER_HOUR, windowSeconds: 3600 },
   receipt: { hits: 10, windowSeconds: 3600 },
-  // Staff password reset (decision 9): the Owner's resets per Owner login (`<clinicId>:<accountId>`), a rolling hour,
-  // counted by StaffService before the login is read (every attempt counts, refused ones too). Never routed.
+  // Staff password reset (decision 9): the Owner's resets per Owner login (`<clinicId>:<accountId>`), and the console's
+  // Owner resets per operator (`operator:<id>`), a rolling hour, counted by StaffService before the login is read (every attempt counts, refused ones too). Never routed.
   staffReset: { hits: STAFF_PASSWORD_RESETS_PER_HOUR, windowSeconds: 3600 },
   // Security review #9: PIN tries per signed-in session, across everyone it tries, over a session's 8-hour life. Counted
   // by AuthService.switchUser before the PIN is checked; the last one allowed signs the session out if it is wrong.

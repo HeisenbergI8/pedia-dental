@@ -66,6 +66,7 @@ export const toSessionUser = (who: ClinicIdentity): SessionUser => ({
   readOnly: who.readOnly || undefined,
   billingOnly: who.billingOnly || undefined,
   mustChangePassword: who.mustChangePassword || undefined,
+  canChangePin: rolesCan(who.user.roles, "session.switch") || undefined,
   mustAcknowledge: who.mustAcknowledge,
   staffId: who.staffId,
   guardianId: who.guardianId,
@@ -178,6 +179,23 @@ export class IdentityService {
     });
   }
 
+  private async lockLogin(tx: Tx, clinicId: string, accountId: string): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM Credential WHERE clinicId = ${clinicId} AND accountId = ${accountId} FOR UPDATE`;
+  }
+
+  /**
+   * A staff login's own new PIN (POST /auth/pin). The row is locked as checkPin locks it, so a switch sees the old PIN or
+   * the new one, never both, and a password reset that commits first makes `current` wrong.
+   */
+  async changePin(clinicId: string, accountId: string, current: string, pin: string, pinHash: string, tx: Tx): Promise<"changed" | "wrong" | "same"> {
+    await this.lockLogin(tx, clinicId, accountId);
+    const cred = await tx.credential.findUnique({ where: { clinicId_accountId: { clinicId, accountId } }, select: { id: true, passwordHash: true, pinHash: true } });
+    if (!cred || !(await this.hasher.matches(cred.passwordHash, current))) return "wrong";
+    if (cred.pinHash && (await this.hasher.matches(cred.pinHash, pin))) return "same";
+    await tx.credential.updateMany({ where: { id: cred.id }, data: { pinHash, pinFailedAt: [] } });
+    return "changed";
+  }
+
   /**
    * Every login this email or mobile (LoginId's form, B11 decision 4) has, across clinic accounts (decision #27), in
    * clinic-name order for the chooser. Deactivated staff (#23) and guardians with no child left (B11 decision 10) are
@@ -252,8 +270,12 @@ export class IdentityService {
     return { actor, staff: { ...staff, alsoRoles: StaffRole.array().parse(staff.alsoRoles), branchIds: z.array(z.string()).parse(staff.branchIds) } };
   }
 
-  /** False when `current` is wrong. Otherwise the new argon2id hash is stored and mustChange cleared (decision #21). */
+  /**
+   * False when `current` is wrong. Otherwise the new argon2id hash is stored and mustChange cleared (decision #21).
+   * The row is locked first: without it, a change that read the old password could overwrite a reset committed meanwhile.
+   */
   async changePassword(clinicId: string, accountId: string, current: string, next: string, tx: Tx): Promise<boolean> {
+    await this.lockLogin(tx, clinicId, accountId);
     const cred = await tx.credential.findUnique({ where: { clinicId_accountId: { clinicId, accountId } }, select: { id: true, passwordHash: true } });
     if (!cred || !(await this.hasher.matches(cred.passwordHash, current))) return false;
     await tx.credential.updateMany({ where: { id: cred.id }, data: { passwordHash: await this.hasher.hash(next), mustChange: false } });

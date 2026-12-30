@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Controller, FormProvider, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PlusIcon } from "lucide-react";
@@ -10,6 +10,7 @@ import { DataList } from "@/components/data-list";
 import { ErrorState } from "@/components/error-state";
 import { FormField } from "@/components/form-field";
 import { SectionCard } from "@/components/section-card";
+import { TemporaryPassword } from "@/components/temporary-password";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -130,7 +131,9 @@ function AddStaffDialog({ onClose }: { onClose: () => void }) {
         </DialogHeader>
         {result ? (
           <TemporaryPassword
-            result={result}
+            email={result.staff.email}
+            password={result.temporaryPassword}
+            pin={result.pin}
             lead={`${result.staff.fullName} can sign in now with this temporary password, and chooses their own the first time.`}
             onDone={onClose}
           />
@@ -230,57 +233,6 @@ function AddStaffDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * Decision #21: the only time a temporary password is ever shown: a new login's, with its PIN, or the Owner's reset,
- * without one (the PIN is untouched, reset decision 6). Exported for its render test.
- */
-export function TemporaryPassword({ result, lead, onDone }: { result: AddStaffResult | ResetStaffPasswordResult; lead: string; onDone: () => void }) {
-  const pin = "pin" in result ? result.pin : undefined;
-  // "I've passed it on" sits where the confirm button was: the second click of a double-click would land on it and
-  // close the only showing of the password, so it stays disabled for a moment.
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setReady(true), 800);
-    return () => clearTimeout(t);
-  }, []);
-  return (
-    <div className="space-y-4">
-      <p className="text-sm">
-        {lead}
-        <strong> It is shown only once.</strong>
-      </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-selected p-4 text-sm">
-        <dt className="text-ink-muted">Email</dt>
-        <dd className="break-all">{result.staff.email}</dd>
-        <dt className="text-ink-muted">Temporary password</dt>
-        <dd className="font-mono text-base whitespace-nowrap select-all">{result.temporaryPassword}</dd>
-        {pin && (
-          <>
-            <dt className="text-ink-muted">Switch-user PIN</dt>
-            <dd className="font-mono select-all">{pin}</dd>
-          </>
-        )}
-      </dl>
-      <DialogFooter>
-        <Button
-          variant="outline"
-          onClick={() =>
-            navigator.clipboard.writeText(result.temporaryPassword).then(
-              () => toast.success("Password copied"),
-              () => toast.error("Couldn't copy. Select the password and copy it instead."),
-            )
-          }
-        >
-          Copy password
-        </Button>
-        <Button disabled={!ready} onClick={onDone}>
-          I&apos;ve passed it on
-        </Button>
-      </DialogFooter>
-    </div>
-  );
-}
-
 function DeactivateDialog({ staff, onClose }: { staff: StaffMember; onClose: () => void }) {
   const deactivate = useStaffActive();
   return (
@@ -335,7 +287,8 @@ function ResetPasswordDialog({ staff, onClose }: { staff: StaffMember; onClose: 
         </DialogHeader>
         {result ? (
           <TemporaryPassword
-            result={result}
+            email={result.staff.email}
+            password={result.temporaryPassword}
             lead={`${staff.fullName} signs in with this temporary password and chooses a new one straight away. Their PIN stays the same.`}
             onDone={onClose}
           />

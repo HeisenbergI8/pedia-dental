@@ -14,9 +14,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ROLE_LABEL } from "@/features/auth/access";
+import { ApiError } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
-import { useAccounts, useChangeTier, useOwnerCandidates, useSetSuspended, useTransferOwnership } from "../api";
+import { useAccounts, useChangeTier, useOwnerCandidates, useOwnerReset, useSetSuspended, useTransferOwnership } from "../api";
 import { allowance } from "./allowance";
+import { OwnerResetDialog } from "./owner-reset-dialog";
 import { SetBrandingDialog } from "./set-branding-dialog";
 import { StatusBadge } from "./status-badge";
 import { SubscriptionCard } from "./subscription-card";
@@ -39,7 +41,8 @@ export function AccountDetail({ id }: { id: string }) {
     wasOnTrial.current = onTrial;
   }, [onTrial]);
   if (accounts.isLoading) return <Loading label="Loading the clinic account" />;
-  if (accounts.error) return <ErrorState what="the clinic account" onRetry={() => void accounts.refetch()} />;
+  // Only with nothing to show: a failed background refetch must not take the page, and a one-time password on it, away.
+  if (accounts.error && !accounts.data) return <ErrorState what="the clinic account" onRetry={() => void accounts.refetch()} />;
 
   return (
     <div className="space-y-5">
@@ -227,11 +230,11 @@ function AgreementCard({ row }: { row: AccountOverview }) {
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-ink-muted">Agreement</dt>
-          <dd className="font-medium">{how}</dd>
+          <dd className="font-medium wrap-anywhere">{how}</dd>
         </div>
         <div>
           <dt className="text-ink-muted">Versions and who</dt>
-          <dd className="font-medium">{agreement ? `Terms v${agreement.termsVersion}, DPA v${agreement.dpaVersion}, by ${agreement.acceptedBy}` : "—"}</dd>
+          <dd className="font-medium wrap-anywhere">{agreement ? `Terms v${agreement.termsVersion}, DPA v${agreement.dpaVersion}, by ${agreement.acceptedBy}` : "—"}</dd>
         </div>
         <div>
           <dt className="text-ink-muted">Patients without consent recorded</dt>
@@ -242,25 +245,40 @@ function AgreementCard({ row }: { row: AccountOverview }) {
   );
 }
 
-/** Decision #13: only Primolar moves ownership, only to an active staff login of this clinic. */
+/** Decision #13: only Primolar moves ownership, only to an active staff login of this clinic, and resets the Owner's password. */
 function OwnerCard({ row }: { row: AccountOverview }) {
   const [open, setOpen] = useState(false);
+  const [resetting, setResetting] = useState<AccountOverview["owner"]>(null); // the Owner as shown when it opened, whatever refetches
+  const onFile = useOwnerReset(row.account.id);
+  // The web goes live before the API: until the API has the route, the button isn't offered.
+  const unsupported = onFile.error instanceof ApiError && [403, 404].includes(onFile.error.status);
+  const canReset = !!row.owner && !unsupported && !onFile.isLoading;
   return (
     <SectionCard
       title="Owner"
       description="The clinic's master login: Settings, branding, branches, staff and every branch."
       action={
-        <Button variant="outline" onClick={() => setOpen(true)}>
-          Transfer ownership
-        </Button>
+        <div className="flex flex-wrap gap-2 sm:justify-end">
+          {canReset && (
+            <Button variant="outline" onClick={() => setResetting(row.owner)}>
+              Reset password
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setOpen(true)}>
+            Transfer ownership
+          </Button>
+        </div>
       }
     >
       {row.owner ? (
-        <p className="text-sm">
+        <p className="text-sm wrap-anywhere">
           <span className="font-semibold">{row.owner.name}</span> · {row.owner.email}
         </p>
       ) : (
         <p className="text-sm text-ink-muted">No Owner on record.</p>
+      )}
+      {resetting && (
+        <OwnerResetDialog clinicId={row.account.id} owner={resetting} paused={row.account.status === "suspended"} onClose={() => setResetting(null)} />
       )}
       {open && <TransferDialog row={row} onClose={() => setOpen(false)} />}
     </SectionCard>

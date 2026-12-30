@@ -22,7 +22,10 @@ import {
   transferProblem,
   branchNameProblem,
   canOwn,
+  ownerResetProblem,
+  ownerResetRecord,
   passwordResetRecord,
+  phonesOnFile,
   usableBranches,
   worksAt,
 } from "./tenancy";
@@ -209,5 +212,36 @@ describe("the Owner's staff password reset (decisions.md: feature-staff-password
   it("never carries a PIN in a reset's answer (decision 6)", () => {
     const staff = { id: "s1", clinicId: "c1", fullName: "Nora Ramos", role: "front_desk", branchIds: ["b1"] };
     expect(ResetStaffPasswordResult.parse({ staff, temporaryPassword: "Kp7m-3xQa-9tLz", pin: "1234" })).not.toHaveProperty("pin");
+  });
+});
+
+describe("Primolar resets the Owner's password (feature-password-pin-reset)", () => {
+  const phones = [{ branch: "Imus", phone: "(046) 555 0142" }];
+  const owner = { id: "s1", fullName: "Dr. Carla Uno", deactivated: false };
+  const asked = { ownerId: "s1", phone: "(046) 555 0142" };
+
+  it("lists each open branch's number once, in order, and none for an archived branch or a blank number", () => {
+    expect(phonesOnFile([
+      { name: "Imus", phone: "(046) 555 0142", archived: false },
+      { name: "Old", phone: "(046) 555 0100", archived: true },
+      { name: "Bacoor", phone: "046-555-0142", archived: false }, // the same number, written another way
+      { name: "Kawit", phone: " ", archived: false },
+      { name: "Silang", phone: "0917 555 0101", archived: false },
+    ])).toEqual([{ branch: "Imus", phone: "(046) 555 0142" }, { branch: "Silang", phone: "0917 555 0101" }]);
+  });
+
+  it("says why an Owner's password can't be reset, in this order", () => {
+    const gone = { ...owner, id: "s2", fullName: "Dr. Ben Dos", deactivated: true };
+    expect(ownerResetProblem({ phones: [], justReset: true }, asked)).toBe("This clinic has no Owner on record.");
+    expect(ownerResetProblem({ owner: gone, phones: [], justReset: true }, asked)).toBe("Dr. Ben Dos is now the Owner. Close this and start again.");
+    expect(ownerResetProblem({ owner: { ...owner, deactivated: true }, phones: [], justReset: true }, asked)).toBe("Dr. Carla Uno's login is deactivated. Transfer ownership to someone else first.");
+    expect(ownerResetProblem({ owner, phones: [], justReset: true }, asked)).toBe("That number is no longer on file. Close this and start again.");
+    expect(ownerResetProblem({ owner, phones, justReset: true }, asked)).toBe("Dr. Carla Uno's password was reset less than a minute ago. Check with your team, or try again in a minute.");
+    expect(ownerResetProblem({ owner, phones, justReset: false }, asked)).toBeUndefined();
+  });
+
+  it("names who was reset, cut to the audit column", () => {
+    expect(ownerResetRecord("Dr. Carla Uno")).toBe("Owner login (password reset by Primolar: Dr. Carla Uno)");
+    expect(ownerResetRecord("N".repeat(TEXT_COLUMN_MAX))).toHaveLength(TEXT_COLUMN_MAX);
   });
 });

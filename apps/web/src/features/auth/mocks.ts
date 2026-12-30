@@ -1,6 +1,6 @@
 import { http, HttpResponse, delay } from "msw";
 import {
-  AcknowledgeInput, ChangePasswordInput, LOGIN_PASSWORD_MESSAGE, LoginInput, LogoutInput, SESSION_WRONG_PINS, SwitchUserInput, passwordIsLogin, pinLockout, rolesCan, worksAt,
+  AcknowledgeInput, ChangePasswordInput, ChangePinInput, LOGIN_PASSWORD_MESSAGE, LoginInput, LogoutInput, SESSION_WRONG_PINS, SwitchUserInput, passwordIsLogin, pinLockout, rolesCan, worksAt,
   type AuditAction, type Session, type SessionUser,
 } from "@pedia/shared";
 import { env } from "@/lib/env";
@@ -25,6 +25,7 @@ export const userOf = (account: DemoAccountRecord, clinicId: string): SessionUse
     readOnly: accountById(clinicId)?.status === "active" || billingOnlyFor(account, clinicId) ? undefined : true,
     billingOnly: billingOnlyFor(account, clinicId) || undefined, // B12 decision 25
     mustChangePassword: credentialOf(platform.tenants[clinicId]!, staffId)?.mustChange || undefined,
+    canChangePin: rolesCan(roles, "session.switch") || undefined,
     mustAcknowledge: pendingAcknowledgement(account, clinicId), // privacy P10
     staffId,
     guardianId,
@@ -132,6 +133,30 @@ export const authHandlers = [
     recordAudit(session, "update", "Password");
     const fresh: Session = { token: tokenFor(session.clinicId, session), user: userOf(session, session.clinicId) };
     return HttpResponse.json(fresh);
+  }),
+
+  /** A staff login's own switch-user PIN, with their password (feature-password-pin-reset). No wrong-password lock here, as above. */
+  http.post(url("/auth/pin"), async ({ request }) => {
+    const session = sessionOf(request);
+    if (!session) return new HttpResponse("Sign in to change your PIN", { status: 401 });
+    if (!rolesCan(session.roles, "session.switch")) return new HttpResponse("PINs are for clinic staff", { status: 403 });
+    if (session.mustChangePassword) return new HttpResponse("Choose your own password to continue", { status: 403 });
+    const parsed = ChangePinInput.safeParse(await request.json());
+    if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
+    const { current, pin } = parsed.data;
+    if (current === DEMO_PASSWORD) return new HttpResponse("Demo logins keep their demo PIN", { status: 403 });
+    if (!passwordOpens(db, session, current)) {
+      recordAudit(session, "denied", "PIN");
+      return new HttpResponse("That isn't your current password", { status: 400 });
+    }
+    const staffId = session.staffId!;
+    const own = db.staffPins.find((p) => p.staffId === staffId);
+    if (own?.pin === pin) return new HttpResponse("That's already your PIN. Choose a different one.", { status: 400 });
+    if (own) Object.assign(own, { pin, failedAt: [] });
+    else db.staffPins.push({ clinicId: session.clinicId, staffId, pin, failedAt: [] });
+    persist();
+    recordAudit(session, "update", "PIN");
+    return HttpResponse.json({});
   }),
 
   /** Privacy P10: the page this login must read before continuing. Outside the gate (/auth/*), like /auth/password. */

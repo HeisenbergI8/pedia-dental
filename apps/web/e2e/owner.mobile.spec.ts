@@ -1,6 +1,7 @@
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 const expect = baseExpect.configure({ timeout: 20_000 });
 test.describe.configure({ timeout: 120_000 });
+import { CLINIC, EXAMPLE_FIRST, changePin, chooseOwn, menu, newClinic } from "./support/password-pin";
 import { USERS, signIn } from "./support/users";
 
 /* The Owner on a phone (Pixel 7): the same Settings work, through the bottom bar's More menu. UI only. */
@@ -115,4 +116,16 @@ test.describe("edge cases", () => {
     const box = await deactivate.boundingBox();
     expect(box!.height, "Deactivate button height").toBeGreaterThanOrEqual(24);
   });
+});
+
+test("a staff login changes their PIN on a phone, with nothing wider than the screen and full-size buttons", async ({ page }) => {
+  await chooseOwn(page, CLINIC.email, await newClinic(page), EXAMPLE_FIRST);
+  const dialog = await changePin(page, EXAMPLE_FIRST, "731");
+  await expect(dialog.getByText("Enter 4 numbers")).toBeVisible();
+  for (const name of ["Change PIN", "Cancel"]) expect((await dialog.getByRole("button", { name }).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await dialog.getByLabel("New PIN", { exact: true }).fill("7315");
+  await dialog.getByRole("button", { name: "Change PIN" }).click();
+  await expect(page.getByText("PIN changed. Use it the next time you switch user.")).toBeVisible();
+  await expect(menu(page)).toBeFocused();
 });

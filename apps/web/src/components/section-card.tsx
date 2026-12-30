@@ -28,7 +28,7 @@ export function SectionCard({
             {title && <Heading className="font-title text-lg font-semibold wrap-anywhere">{title}</Heading>}
             {description && <p className="text-sm text-ink-muted wrap-anywhere">{description}</p>}
           </div>
-          {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+          {action && <div className="flex max-w-full shrink-0 items-center gap-2">{action}</div>}
         </div>
       )}
       {children}

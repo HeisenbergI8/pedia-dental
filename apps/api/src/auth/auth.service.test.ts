@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { HttpException } from "@nestjs/common";
 import { COMMON_PASSWORD_MESSAGE, LOGIN_PASSWORD_MESSAGE, PIN_POLICY, lockState, type Branch } from "@pedia/shared";
+import { DEMO_PASSWORD } from "@pedia/seed";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FixedClock } from "../common/clock";
 import { requestContext, type RequestContext } from "../common/request-context";
@@ -81,6 +82,7 @@ function setup(env: Partial<Env> = {}) {
     },
     signInValues: async () => ["rosa@example.com", "639171234567"],
     changePassword: async (_c: string, _a: string, current: string) => current === EXAMPLE_RIGHT,
+    changePin: async (_c: string, _a: string, current: string, pin: string) => (current !== EXAMPLE_RIGHT ? "wrong" : pin === EXAMPLE_PIN ? "same" : "changed"),
   };
   const sessions = {
     openClinic: async () => "clinic-token",
@@ -173,6 +175,39 @@ describe("POST /auth/password (security review #7)", () => {
     const change = (current: string) => refusal(run(() => auth.changePassword(who, { current, next: EXAMPLE_NEW }), "staff_rosa"));
     for (let i = 0; i < 5; i++) expect(await change(`${EXAMPLE_WRONG}-${i}`)).toEqual([400, "That isn't your current password"]);
     expect(await change(EXAMPLE_RIGHT)).toEqual([429, "Too many wrong passwords. Try again in 1 minute."]);
+  });
+});
+
+describe("POST /auth/pin", () => {
+  const who = { clinicId: "c1", user: actor("staff_rosa"), email: "rosa@example.com", readOnly: false, billingOnly: false, mustChangePassword: false, branches: [branch] } as ClinicIdentity;
+
+  it("counts a wrong password for a PIN on Change password's lock, and a right one clears it", async () => {
+    const { auth, run, audits } = setup();
+    const pin = (current: string, next = "7315") => refusal(run(() => auth.changePin(who, { current, pin: next }), "staff_rosa"));
+    const password = (current: string) => refusal(run(() => auth.changePassword(who, { current, next: EXAMPLE_NEW }), "staff_rosa"));
+    for (let i = 0; i < 4; i++) expect(await pin(EXAMPLE_WRONG)).toEqual([400, "That isn't your current password"]);
+    expect(await pin(EXAMPLE_RIGHT, EXAMPLE_PIN)).toEqual([400, "That's already your PIN. Choose a different one."]); // the password was right
+    for (let i = 0; i < 3; i++) expect(await pin(EXAMPLE_WRONG)).toEqual([400, "That isn't your current password"]);
+    for (let i = 0; i < 2; i++) expect(await password(EXAMPLE_WRONG)).toEqual([400, "That isn't your current password"]);
+    const locked = [429, "Too many wrong passwords. Try again in 1 minute."];
+    expect([await pin(EXAMPLE_RIGHT), await password(EXAMPLE_RIGHT)]).toEqual([locked, locked]);
+    clock.set(new Date(clock.now().getTime() + 61_000));
+    expect(await pin(EXAMPLE_RIGHT)).toBe("resolved");
+    expect(audits.at(-1)).toEqual({ actor: "staff_rosa", action: "update", record: "PIN" });
+  });
+
+  it("refuses a parent and a login that must choose its password, before reading the body", async () => {
+    const { auth, run } = setup();
+    const parent = { ...who, user: { ...who.user, role: "parent", roles: ["parent"] } } as ClinicIdentity;
+    expect(await refusal(run(() => auth.changePin(undefined, undefined)))).toEqual([401, "Sign in to change your PIN"]);
+    expect(await refusal(run(() => auth.changePin(parent, undefined)))).toEqual([403, "PINs are for clinic staff"]);
+    expect(await refusal(run(() => auth.changePin({ ...who, mustChangePassword: true }, undefined)))).toEqual([403, "Choose your own password to continue"]);
+  });
+
+  it("keeps the demo PIN on a demo deployment", async () => {
+    const { auth, run, audits } = setup({ DEMO_LOGINS: true });
+    expect(await refusal(run(() => auth.changePin(who, { current: DEMO_PASSWORD, pin: "7315" }), "staff_rosa"))).toEqual([403, "Demo logins keep their demo PIN"]);
+    expect(audits).toEqual([]);
   });
 });
 
