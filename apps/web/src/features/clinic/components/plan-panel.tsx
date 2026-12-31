@@ -39,7 +39,7 @@ export function PlanPanel() {
     <div className="space-y-5">
       <SectionCard
         title={<>You&apos;re on the {TIER_LABEL[tier]} plan</>}
-        description={<>To change your plan, contact Primolar. An upgrade starts at once; a downgrade starts on your next due date. <ComparePlansLink /></>}
+        description={<>To change your plan, contact Primolar. An upgrade starts at once; a downgrade starts on your next due date, but your open branches and staff logins must fit the smaller plan first. <ComparePlansLink /></>}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <Allowance label="Open branches" allowance={usage.data.branches} note={movingNote("branches")} />
@@ -107,7 +107,7 @@ function BillingCard() {
         {s.downgrade && (
           <>
             <dt className="text-ink-muted">Plan change</dt>
-            <dd>Moves to {TIER_LABEL[s.downgrade.tier]} on {formatBillingDate(s.downgrade.on)}. Nothing you have now is turned off.</dd>
+            <dd>Moves to {TIER_LABEL[s.downgrade.tier]} on {formatBillingDate(s.downgrade.on)}. From that day, features that are not on {TIER_LABEL[s.downgrade.tier]} stop. Nothing is deleted.</dd>
           </>
         )}
       </dl>
@@ -167,7 +167,7 @@ function Allowance({ label, allowance: { inUse, limit }, show = String, note }: 
         <meter aria-label={`${label} in use`} min={0} max={limit} value={Math.min(inUse, limit)} className="h-2 w-full accent-brand" />
       )}
       {note && <p className="text-sm text-ink-muted">{note}</p>}
-      {over && <p className="text-sm text-ink-muted">Everything keeps working. You can&apos;t add more until you&apos;re under the limit.</p>}
+      {over && <p className="text-sm text-ink-muted">You are over this plan&apos;s limit. What you have stays, but you can&apos;t add or send more until you&apos;re under it.</p>}
     </div>
   );
 }

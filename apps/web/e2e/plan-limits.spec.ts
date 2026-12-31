@@ -284,7 +284,7 @@ test.describe("happy paths", () => {
     await openSettings(page, "Plan");
     const panel = planPanel(page);
     await expect(panel.getByText("You're on the Clinic plan")).toBeVisible();
-    await expect(panel.getByText(/Moves to Starter on \d{1,2} \w+ \d{4}\. Nothing you have now is turned off\./)).toBeVisible();
+    await expect(panel.getByText(/Moves to Starter on \d{1,2} \w+ \d{4}\. From that day, features that are not on Starter stop\. Nothing is deleted\./)).toBeVisible();
   });
 
   test("Bulilit's Owner, paid up on Clinic, sees its allowances and no billing banner", async ({ page }) => {

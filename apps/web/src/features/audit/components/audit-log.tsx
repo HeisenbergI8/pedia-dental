@@ -75,7 +75,7 @@ export function AuditLog() {
   return (
     <SectionCard
       title="Audit log"
-      description="Every sign-in, view, change, export and refused request in your clinic, newest first. Opening this log is logged too."
+      description="Sign-ins, wrong passwords and PINs, and records opened, changed or exported in your clinic, newest first. If the same person opens the same record again within 5 minutes, it shows once. When someone's role doesn't let them in, that isn't listed, unless the child's record is restricted. Opening this log is logged too."
     >
       <div className="flex flex-wrap items-center gap-3">
         <div className="scroll-fade-x max-w-full overflow-x-auto">
@@ -116,7 +116,7 @@ export function AuditLog() {
         filtered ? (
           <EmptyState icon={SearchXIcon} title="No entries match these filters" action={<Button variant="outline" size="sm" onClick={clear}>Clear filters</Button>} />
         ) : (
-          <EmptyState icon={ScrollTextIcon} title="Nothing logged yet">Sign-ins, and every record opened or changed, appear here.</EmptyState>
+          <EmptyState icon={ScrollTextIcon} title="Nothing logged yet">Sign-ins, and records opened or changed, appear here.</EmptyState>
         )
       ) : (
         <div className="space-y-3">
