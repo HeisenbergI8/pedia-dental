@@ -12,6 +12,9 @@ import { MonthPaymentDialog, ReceiptsSent } from "./subscription-card";
 
 const daysLeft = (n: number) => (n === 1 ? "today is the last day" : `${n} days left`);
 
+/** Longer than the slowest double-click, shorter than reading the message and pressing again on purpose. */
+const DOUBLE_CLICK_MS = 1000;
+
 /** The card's first line: waiting for the Owner, ended before they came, ended unpaid, or running. */
 const describe = (waiting: boolean, ended: boolean) => {
   if (waiting && ended) return "It ended before the Owner signed in, so the clinic is paused and any founding slot it held is given back. Nothing is deleted.";
@@ -26,7 +29,7 @@ const describe = (waiting: boolean, ended: boolean) => {
 export function TrialCard({ row }: { row: AccountOverview }) {
   const sub = useAccountSubscription(row.account.id);
   const extend = useExtendTrial(row.account.id);
-  const giving = useRef(false); // a double-click lands both clicks before isPending disables the button: 3 days, not 6
+  const giving = useRef(false); // one press, one 3 days: held from the first click (isPending disables too late)
   const [open, setOpen] = useState<"payment" | "end">();
   const summary = useRef<HTMLDListElement>(null);
   if (sub.isLoading) return <Loading label="Loading the free trial" />;
@@ -45,9 +48,13 @@ export function TrialCard({ row }: { row: AccountOverview }) {
         // Paused by hand as well: the days run while it stays closed, so say what is left to do.
         if (after.pausedFor === "manual") toast.warning(`${until}, but the clinic stays paused until you reactivate it.`);
         else toast.success(until);
+        // The answer can beat the second click of a double-click, so hold a moment longer: it would add 3 more.
+        setTimeout(() => (giving.current = false), DOUBLE_CLICK_MS);
       },
-      onError: (e) => toast.error(e.message),
-      onSettled: () => (giving.current = false),
+      onError: (e) => {
+        giving.current = false;
+        toast.error(e.message);
+      },
     });
   };
 

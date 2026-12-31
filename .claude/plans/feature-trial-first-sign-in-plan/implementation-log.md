@@ -42,3 +42,4 @@ have 14 days from the day the clinic is created to do it.
 ## After the Tester (PASS) and Regression (PASS) — 2026-12-31
 - Double-clicking Start the 3 days now (or Add 3 more days) gave 6 days: the button now holds from the first click. Two operators pressing at the same moment still give 6, as Add 3 more days always did.
 - Starting a trial of a clinic also paused by hand says the clinic stays paused until it is reactivated.
+- The re-test found a normal-speed double-click (80 ms or more apart) on Add 3 more days still gave 6, because the answer beat the second click. The button now stays held for a second after it succeeds.

@@ -83,3 +83,16 @@ test("double-clicking Start the 3 days now gives 3 days, not 6, and a clinic als
   await expect(page.getByText("now runs to 17 January 2027, but the clinic stays paused until you reactivate it.", { exact: false })).toBeVisible();
   await expect(page.getByText("17 January 2027 (3 days left)")).toBeVisible();
 });
+
+test("a double-click at a person's speed on Add 3 more days adds 3, and a later press adds 3 more", async ({ page }) => {
+  const temporary = await waitingClinic(page);
+  await chooseOwn(page, CLINIC.email, temporary, EXAMPLE_FIRST);
+  await openAccount(page, CLINIC.name);
+  const add = page.getByRole("button", { name: "Add 3 more days" });
+  await expect(page.getByText("3 January 2027 (3 days left)")).toBeVisible();
+  await add.click({ clickCount: 2, delay: 150 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByText("6 January 2027 (6 days left)")).toBeVisible();
+  await add.click();
+  await expect(page.getByText("9 January 2027 (9 days left)")).toBeVisible();
+});
