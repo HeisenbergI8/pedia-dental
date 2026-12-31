@@ -187,7 +187,7 @@ test.describe("happy paths", () => {
 
     // Then the privacy gate for a new staff login.
     await expect(page.getByRole("heading", { name: "Patient records are confidential" })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Patient records are confidential; every access is logged.")).toBeVisible();
+    await expect(page.getByText("Patient records are confidential. The app keeps a log of who opens or changes a child's record.")).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
     await page.getByRole("button", { name: "I understand" }).click();
     await expect(page.getByRole("heading", { name: "Appointments", level: 1 })).toBeVisible({ timeout: 30_000 });

@@ -20,7 +20,7 @@ const CLINIC_NOTICE = [
   "What we collect: your child's name, birth date and sex; medical history, allergies and medicines; dental charts, treatment notes and X-rays; clinical photos if you agree; appointments and payments; and your name, relationship to the child, phone, email and address.",
   "Why: to examine and treat your child, keep an accurate clinical record, book visits and remind you of them, bill you, and meet our legal duties.",
   "Your choices: treatment records are needed to give care. Clinical photos and reminder messages are optional, and you can switch them on or off at any time in the parent portal or by asking us.",
-  "Who sees it: our dentists and staff, each with their own login, and every access is logged. We keep our records with Primolar, a clinic software provider, which handles them only for us under a data processing agreement. We share records with others, such as a specialist or your HMO, only with your consent or when the law requires.",
+  "Who sees it: our dentists and staff, each with their own login. Any parent or guardian we give portal access for your child can also see part of the record, such as appointments, the treatment plan, bills and files that parents send. The app keeps a log of who opens or changes your child's record. Looking at a list, such as our patient list or calendar, is not logged. We keep our records with Primolar, a clinic software provider, which handles them only for us under a data processing agreement. People at Primolar who run the system can reach the stored records, and must keep them confidential. We share records with others, such as a specialist or your HMO, only with your consent or when the law requires.",
   "How long we keep it: while your child is our patient, and afterwards for as long as the law on health records requires.",
   "Your rights: you may ask to see, correct or get a copy of your child's records, object to a use, or complain to the National Privacy Commission. Treatment records we must keep can't be deleted on request; to withdraw your consent to them, contact us.",
   "Questions: contact our privacy contact, named below.",
@@ -110,7 +110,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocKey, LegalDocument> = {
 /** Privacy #21: what every staff login acknowledges once per version. */
 export const CONFIDENTIALITY_NOTICE = {
   version: 1,
-  text: "Patient records are confidential; every access is logged.",
+  text: "Patient records are confidential. The app keeps a log of who opens or changes a child's record.",
   more: "Open only the records you need for your work, never share your login, and tell the clinic's Owner if you think a record was seen by someone who shouldn't have.",
 };
 

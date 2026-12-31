@@ -113,15 +113,23 @@ written request (an operator script, see "A clinic leaving").
 
 - A login per person, access by role (`ROLE_PERMISSIONS`, deny by default), guardian contacts only to roles that need
   them, and a parent only to their own children.
-- The audit trail: every read of a child's record and every change, readable by the Owner in Settings → Privacy
-  (`GET /audit-log`, also open to admins through the API); refused requests are logged as `denied`.
+- The audit trail: who opened a child's record (the same person opening the same part again within 5 minutes is logged
+  once) and each change a person makes to it, readable by the Owner in Settings → Privacy (`GET /audit-log`, also open
+  to admins through the API). Lists that name children (the patient list and search, calendar, Today, recalls,
+  documents, collections) are not logged when they are read, and the patient list also shows allergies and conditions.
+- Only some refused requests are logged as `denied`: opening a restricted child's record, a wrong current password or
+  PIN when changing it, switching to a login whose PIN is locked, and signing in to a paused clinic. Failed sign-ins
+  with a known email are logged as `sign_in_failed`. A request refused because of the person's role is not logged.
+- Primolar's console shows no patient records. People at Primolar who run the system can reach the stored data (the
+  database, and `db:clinic-export` when a clinic asks for its data).
 - Passwords hashed with argon2id; httpOnly, secure session cookies with idle and absolute timeouts; rate-limited
   sign-in.
 - TLS between the browser and Vercel, and between Vercel and the API (Cloud Run's own HTTPS address). The API reaches
   the database only through the Cloud SQL connector, which encrypts the connection; the database has no open network
   address.
 - Google Cloud asia-southeast1 (Singapore): Cloud SQL encryption at rest, Cloud Storage encryption at rest with public
-  access prevention, files opened only through 5-minute private links that are checked and logged each time.
+  access prevention, files opened only through 5-minute private links that are checked each time. Opening a child's photo
+  or file is logged as above.
 - Cloud SQL: 30 daily backups and 7 days of point-in-time recovery, and a restore drill
   (`packages/infra/runbooks/restore-drill.md`).
 - Logs never carry patient data (the redaction list, `PERSONAL_FIELDS` in `apps/api/src/logging/logger.ts`, tested).
