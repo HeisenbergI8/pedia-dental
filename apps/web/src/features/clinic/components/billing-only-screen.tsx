@@ -28,13 +28,15 @@ export function BillingOnlyScreen() {
       </header>
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-3xl space-y-5 px-4 py-6 outline-none sm:px-6 lg:py-8">
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{trial ? "Your free trial has ended" : "Your clinic is paused"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{trial?.waiting ? "Your free trial wasn't started in time" : trial ? "Your free trial has ended" : "Your clinic is paused"}</h1>
           <p className="text-ink-muted">
-            {trial
+            {trial?.waiting
+              ? `Hi ${name}. The time to start it ended on ${formatBillingDate(trialLastDay(trial.endsOn))}, so your clinic is paused. To use your 3 free days, contact Primolar.`
+              : trial
               ? `Hi ${name}. Your free trial's last day was ${formatBillingDate(trialLastDay(trial.endsOn))}, so your staff can't sign in for now.`
               : `Hi ${name}. Your Primolar subscription is unpaid, so your staff can't sign in.`}{" "}
             Every record is kept. Pay below and send your receipt; once Primolar confirms it, your clinic reopens
-            {trial ? " right where you left it" : ""}.
+            {trial && !trial.waiting ? " right where you left it" : ""}.
           </p>
           <Button variant="link" className="h-auto px-0" onClick={() => void qc.invalidateQueries({ queryKey: ["session-user"] })}>
             Primolar confirmed it? Open the clinic

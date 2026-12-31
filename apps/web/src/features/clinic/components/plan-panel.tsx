@@ -94,7 +94,7 @@ function BillingCard() {
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-muted">Status</dt>
         <dd>{SUBSCRIPTION_STATE_LABEL[s.state]}</dd>
-        <dt className="text-ink-muted">{s.trial ? "Last free day" : s.cancelledAt ? "Ends on" : "Next due"}</dt>
+        <dt className="text-ink-muted">{s.trial ? (s.trial.waiting ? "Start by" : "Last free day") : s.cancelledAt ? "Ends on" : "Next due"}</dt>
         <dd>{formatBillingDate(s.trial ? trialLastDay(s.trial.endsOn) : s.nextDue)}</dd>
         {!s.cancelledAt && (
           <>

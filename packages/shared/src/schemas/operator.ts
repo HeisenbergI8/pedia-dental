@@ -51,7 +51,8 @@ export const AccountOverview = z.strictObject({
     patientsWithoutConsent: z.number().int().nonnegative(),
   }),
   // Free trial (decision 11): until paid, its first locked day and the usable days left (0 once locked). null once paid.
-  trial: z.strictObject({ endsOn: isoDate(), daysLeft: z.number().int().nonnegative() }).nullable(),
+  // `waiting`: not started; the days left are the Owner's to sign in.
+  trial: z.strictObject({ endsOn: isoDate(), daysLeft: z.number().int().nonnegative(), waiting: z.literal(true).optional() }).nullable(),
 });
 export type AccountOverview = z.infer<typeof AccountOverview>;
 

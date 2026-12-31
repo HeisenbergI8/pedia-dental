@@ -25,7 +25,7 @@ export async function openAccount(page: Page, clinic: string) {
 }
 
 /** Opens a clinic from the console and returns its Owner's first temporary password. */
-export async function newClinic(page: Page, clinic: Clinic = CLINIC) {
+export async function newClinic(page: Page, clinic: Clinic = CLINIC, { trial = false } = {}) {
   await openConsole(page);
   await page.getByRole("button", { name: "New clinic account" }).click();
   const dialog = page.getByRole("dialog", { name: "New clinic account" });
@@ -36,8 +36,9 @@ export async function newClinic(page: Page, clinic: Clinic = CLINIC) {
   await dialog.getByLabel("Email", { exact: true }).fill(clinic.email);
   if (clinic.plan) await dialog.getByRole("radio", { name: new RegExp(`^${clinic.plan}`) }).click();
   await dialog.getByRole("radio", { name: /^Use the default look/ }).click();
+  if (trial) await dialog.getByRole("radio", { name: /trial/i }).click();
   await dialog.getByRole("checkbox", { name: /Signed agreement on file/ }).check();
-  await dialog.getByRole("button", { name: /^(Create|Open|Add)/ }).click();
+  await dialog.getByRole("button", { name: /^(Create|Open|Add|Start)/ }).click();
   const done = page.getByRole("dialog", { name: `${clinic.name} is on Primolar` });
   const temporary = (await valueOf(done, "Temporary password").innerText()).trim();
   const close = done.getByRole("button", { name: /passed it on|Done/ });

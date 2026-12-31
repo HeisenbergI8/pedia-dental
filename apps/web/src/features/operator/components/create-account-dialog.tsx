@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { format } from "date-fns";
 import type { z } from "zod";
 import {
-  CreateAccountInput, TIER_LABEL, TRIAL_NO_DESIGN, amountDue, brandColorProblem, formatBillingDate, trialEndsOn, trialLastDay, trialQuote,
+  CreateAccountInput, TIER_LABEL, TRIAL_NO_DESIGN, amountDue, brandColorProblem, formatBillingDate, trialLastDay, trialQuote, trialSignInEndsOn,
   type AccountStart, type CreateAccountResult, type PriceList, type Tier,
 } from "@pedia/shared";
 import { ChoiceChips } from "@/components/choice-chips";
@@ -127,7 +127,7 @@ export function CreateAccountDialog({ onClose }: { onClose: () => void }) {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={create.isPending}>
-                  {create.isPending ? "Creating" : trial ? "Start free trial" : "Create clinic account"}
+                  {create.isPending ? "Creating" : trial ? "Create the trial account" : "Create clinic account"}
                 </Button>
               </DialogFooter>
             </form>
@@ -139,16 +139,17 @@ export function CreateAccountDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * Preview screen 1's box: when the trial's last day is (decision 23), what keeping it costs at today's prices (setup FREE
+ * Preview screen 1's box: when the trial starts and the last day it can (trial at first sign-in), what keeping it costs at today's prices (setup FREE
  * while a founding slot is left, decision 19), and that texts stay off (decision 5). Display only: the server dates it.
  */
 function TrialTerms({ prices, tier, freeSetup, designProblem }: { prices: PriceList; tier: Tier; freeSetup: boolean; designProblem?: string }) {
-  const lastDay = trialLastDay(trialEndsOn(format(new Date(), "yyyy-MM-dd")));
+  const signInBy = trialLastDay(trialSignInEndsOn(format(new Date(), "yyyy-MM-dd")));
   return (
     <div className="space-y-3">
       <p className="rounded-lg border border-info-line bg-info-bg px-4 py-3 text-sm text-info">
-        The clinic opens today with nothing paid. Its last free day is {formatBillingDate(lastDay)}. To keep it running after that, they pay, and you
-        record it on their page. If they don&apos;t, the clinic is paused and every record is kept.
+        The 3 days start when the Owner signs in and chooses their own password. They have until {formatBillingDate(signInBy)} to do that. If
+        they don&apos;t, the clinic is paused and any founding slot it holds goes back. If they don&apos;t pay after the 3 days, it is paused too.
+        Every record is kept.
       </p>
       <AmountDueSummary quote={trialQuote(prices, tier, freeSetup)} title="To keep it after the trial" />
       <div className="space-y-1 text-sm">

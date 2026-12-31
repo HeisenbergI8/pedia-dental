@@ -78,7 +78,7 @@ export function overviewOf(clinicId: string): AccountOverview {
       current: !termsOutdated(agreement),
       patientsWithoutConsent: tenant.patients.filter((p) => !p.privacyConsent).length,
     },
-    trial: trial ? { endsOn: trial.endsOn, daysLeft: trialDaysLeft(trial.endsOn, today()) } : null,
+    trial: trial ? { endsOn: trial.endsOn, daysLeft: trialDaysLeft(trial.endsOn, today()), ...(trial.waiting && { waiting: true as const }) } : null,
   };
 }
 

@@ -1,11 +1,12 @@
 "use client";
 import { toast } from "sonner";
-import type { CreateAccountResult } from "@pedia/shared";
+import { formatBillingDate, trialLastDay, type CreateAccountResult } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 
 /** The new Owner's temporary password and PIN, shown once (decision #21). "I've passed it on" is the only way out. */
 export function OwnerPassword({ result, onDone }: { result: CreateAccountResult; onDone: () => void }) {
+  const trial = result.overview.trial;
   return (
     <div className="space-y-4">
       <p className="text-sm">
@@ -20,6 +21,11 @@ export function OwnerPassword({ result, onDone }: { result: CreateAccountResult;
         <dt className="text-ink-muted">Switch-user PIN</dt>
         <dd className="font-mono select-all">{result.pin}</dd>
       </dl>
+      {trial?.waiting && (
+        <p className="rounded-lg border border-info-line bg-info-bg px-4 py-3 text-sm text-info">
+          Their 3 free days start when they choose their own password. The last day to do that is {formatBillingDate(trialLastDay(trial.endsOn))}.
+        </p>
+      )}
       <DialogFooter>
         <Button
           variant="outline"

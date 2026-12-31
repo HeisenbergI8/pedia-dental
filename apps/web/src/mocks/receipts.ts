@@ -167,7 +167,8 @@ export function confirmReceipt(receipt: PaymentReceipt, input: ConfirmReceiptInp
     const { clinicId } = receipt.payer;
     const sub = subscriptionOf(clinicId)!;
     if (sub.cancelledAt) return "This subscription is cancelled, so Primolar records no more payments for it.";
-    if (receipt.periodStart !== unpaidFrom(sub)) return "This month is already paid. Reject the receipt if it was sent twice.";
+    // A trial has one unpaid period, and starting a lapsed one moves its first day (as the API).
+    if (!sub.trial && receipt.periodStart !== unpaidFrom(sub)) return "This month is already paid. Reject the receipt if it was sent twice.";
     if (receipt.amountDue !== subscriptionView(clinicId).nextAmount) return "The amount due has changed since this receipt was sent. Reject it and ask for a new one.";
     const refused = recordSubscriptionPayment(clinicId, { ...input, reference: receipt.reference });
     if (refused) return refused;

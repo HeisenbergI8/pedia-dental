@@ -13,8 +13,11 @@ import {
   subscriptionMonthLine,
   subscriptionStatus,
   extendedTrialEnd,
+  TRIAL_NEVER_STARTED,
+  TRIAL_NOT_STARTED,
   trialEndsOn,
   trialQuote,
+  trialSignInEndsOn,
   upfrontLines,
   vatPart,
   type RecordUpfrontPaymentInput,
@@ -97,9 +100,9 @@ export function startSubscription(signup: Signup, clinicId: string): void {
   const anchor = today();
   const { quote, payment } = signup;
   if (!payment) {
-    // Free trial (decisions 3, 7, 14), as the API's startTrial: nothing paid, no invoice. Only a console trial gets here:
+    // Free trial (decisions 7, 14), as the API's startTrial: nothing paid, no invoice, waiting for its Owner. Only a console trial gets here:
     // approving a sign-up still requires its payment.
-    platform.subscriptions.push({ clinicId, anchor, paidMonths: 0, trial: { endsOn: trialEndsOn(anchor), slot: !!quote.foundingPromo }, payments: [] });
+    platform.subscriptions.push({ clinicId, anchor, paidMonths: 0, trial: { endsOn: trialSignInEndsOn(anchor), slot: !!quote.foundingPromo, waiting: true }, payments: [] });
     return;
   }
   const lines = upfrontLines(quote); // decision 8: the same lines as the API's SubscriptionRecordsService.start
@@ -202,11 +205,28 @@ export function cancelSubscription(clinicId: string): string | undefined {
   return undefined;
 }
 
-/** Decision 10, as the API's extendTrial: 3 more days from the later of the trial's end and today; a locked trial reopens. */
+/** The 3 days, today the first. */
+const startToday = (sub: Subscription) => Object.assign(sub, { anchor: today(), trial: { endsOn: trialEndsOn(today()), slot: sub.trial!.slot } });
+
+/** Trial at first sign-in, as the API's beginTrial: true when this sign-in started the clinic's 3 days. */
+export function beginTrial(clinicId: string): boolean {
+  const sub = subscriptionOf(clinicId);
+  if (!sub?.trial?.waiting || accountById(clinicId)!.status !== "active" || sub.trial.endsOn <= today()) return false;
+  startToday(sub);
+  persist();
+  return true;
+}
+
+/**
+ * Decision 10, as the API's extendTrial: 3 more days from the later of the trial's end and today; a locked trial reopens.
+ * One that ended before its Owner signed in starts its 3 days today; one still waiting has no days to add to.
+ */
 export function extendTrial(clinicId: string): string | undefined {
   const sub = subscriptionOf(clinicId)!;
   if (!sub.trial) return "This clinic isn't on a free trial.";
-  sub.trial.endsOn = extendedTrialEnd(sub.trial.endsOn, today());
+  if (sub.trial.waiting && sub.trial.endsOn > today()) return TRIAL_NOT_STARTED;
+  if (sub.trial.waiting) startToday(sub);
+  else sub.trial.endsOn = extendedTrialEnd(sub.trial.endsOn, today());
   persist();
   settleSubscriptions(); // lifts a `trial` pause now, not on the next request
   return undefined;
@@ -228,6 +248,7 @@ export function reactivateRefusal(clinicId: string): string | undefined {
   const state = sub && subscriptionStatus(sub, today()).state;
   if (state === "lapsed") return "This clinic's Primolar payment is past its grace period. Record the payment to reactivate it.";
   if (state === "ended") return "This clinic's subscription is cancelled and its paid month has ended.";
+  if (state === "trial_ended" && sub?.trial?.waiting) return TRIAL_NEVER_STARTED;
   if (state === "trial_ended") return "This clinic's free trial has ended. Record the payment, or add 3 more days, to reopen it.";
   return undefined;
 }
@@ -278,7 +299,7 @@ export function subscriptionView(clinicId: string): SubscriptionView {
     receipts: receiptsOfClinic(clinicId),
     paymentQr: paymentQrView(),
     today: today(),
-    trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, quote } : null,
+    trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, ...(sub.trial.waiting && { waiting: true as const }), quote } : null,
   };
 }
 

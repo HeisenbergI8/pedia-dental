@@ -2,9 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { DEMO_PASSWORD, SEED_PRICES, seedPlatform } from "@pedia/seed";
+import { DEMO_PASSWORD, SEED_PRICES, seedPlatform, staffEmail } from "@pedia/seed";
 import {
-  AccountOverview, BILLING_ONLY_MESSAGE, CONFIDENTIALITY_NOTICE, ClinicUsage, CreateAccountResult, DEFAULT_OPENING_HOURS, FAILURE, Session, SubscriptionView, TOPUP_TRIAL,
+  AccountOverview, BILLING_ONLY_MESSAGE, TRIAL_NEVER_STARTED, TRIAL_NOT_STARTED, CONFIDENTIALITY_NOTICE, ClinicUsage, CreateAccountResult, DEFAULT_OPENING_HOURS, FAILURE, Session, SubscriptionView, TOPUP_TRIAL,
   INVITE_QR_ONLY, downgradeProblem,
 } from "@pedia/shared";
 import request from "supertest";
@@ -81,6 +81,26 @@ const trialOf = (name: string, slug: string, extra: Record<string, unknown> = {}
 });
 const create = (data: object) => http().post("/api/operator/accounts").set("Cookie", op).field("data", JSON.stringify(data));
 
+const EXAMPLE_OWN = "EXAMPLE-chosen-at-first-sign-in";
+/** A trial just made in the console: its Owner hasn't signed in yet. */
+async function waitingTrial(name: string, slug: string) {
+  const res = await create(trialOf(name, slug));
+  expect(res.status).toBe(201);
+  const { overview, temporaryPassword } = CreateAccountResult.parse(res.body);
+  const email = `owner@${slug}.demo`;
+  const login = (password: string) => http().post("/api/auth/login").send({ email, password });
+  const cookieOf = (r: request.Response) => (r.headers["set-cookie"] as unknown as string[]).map((c) => c.split(";")[0]).join("; ");
+  /** The Owner's first sign-in up to choosing their own password; answers that step. */
+  const choose = async () => {
+    const first = await login(temporaryPassword);
+    expect(first.status).toBe(200);
+    return http().post("/api/auth/password").set("Cookie", cookieOf(first)).send({ current: temporaryPassword, next: EXAMPLE_OWN });
+  };
+  return { id: overview.account.id, staffId: overview.owner!.staffId, temporaryPassword, login, choose, cookieOf };
+}
+const row = (clinicId: string) => prisma.subscription.findUniqueOrThrow({ where: { clinicId } });
+const started = (clinicId: string) => inClinic(clinicId, () => prisma.auditEvent.count({ where: { record: "Free trial (started)" } }));
+
 /**
  * A trial clinic, its Owner on the demo password with the first-sign-in steps done (as a seeded login), and a fresh
  * session for them on the clock's day (`owner()`).
@@ -96,6 +116,7 @@ async function startTrial(name: string, slug: string) {
     await prisma.credential.updateMany({ where: { clinicId: id }, data: { passwordHash, mustChange: false } });
     await prisma.acknowledgement.create({ data: { clinicId: id, kind: "confidentiality", version: CONFIDENTIALITY_NOTICE.version, accountId: staffId, name: `Dr. ${name}`, at: clock.now() } });
   });
+  await records.beginTrial(id, { id: staffId, name: `Dr. ${name}`, role: "owner" }); // their first sign-in, today
   const owner = async () => `pd_session=${await app.get(SessionService).openClinic(id, staffId)}`;
   return { id, overview, email: `owner@${slug}.demo`, owner };
 }
@@ -103,7 +124,7 @@ async function startTrial(name: string, slug: string) {
 describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
   it("starts a clinic on a free 3-day trial with no payment, holding a founding slot", async () => {
     const { id, overview } = await startTrial("Sinag Kids Dental", "sinag");
-    expect(overview).toMatchObject({ account: { status: "active" }, trial: { endsOn: "2026-12-13", daysLeft: 3 }, usage: { texts: { limit: 0 } } });
+    expect(overview).toMatchObject({ account: { status: "active" }, trial: { endsOn: "2026-12-24", daysLeft: 14, waiting: true }, usage: { texts: { limit: 0 } } });
     expect(await slotsLeft()).toBe(2);
     expect(await prisma.subscription.findUniqueOrThrow({ where: { clinicId: id } })).toMatchObject({ paidMonths: 0, trialSlot: true, pause: null });
     expect(await prisma.subscriptionPayment.count({ where: { clinicId: id } })).toBe(0); // decision 14: no invoice
@@ -228,6 +249,98 @@ describe("free trial (decisions 3, 4, 6, 7, 9, 10, 12, 13, 19)", () => {
     expect((await http().post("/api/branches").set("Cookie", await t.owner()).send(branch)).status).toBe(201);
     const refused = await setTier(t.id, "small");
     expect([refused.status, refused.text]).toEqual([409, downgradeProblem("small", { branches: 2, staffLogins: 1 })]);
+  });
+});
+
+describe("a free trial starts at the Owner's first sign-in", () => {
+  it("waits for the Owner: the temporary password alone doesn't start the 3 days, choosing their own does, once", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    expect((await subscription(t.id)).trial).toMatchObject({ startedOn: "2026-12-10", endsOn: "2026-12-24", waiting: true });
+    const early = await action(t.id, "extend");
+    expect([early.status, early.text]).toEqual([409, TRIAL_NOT_STARTED]);
+    await later("2026-12-14");
+    expect((await t.login(t.temporaryPassword)).status).toBe(200);
+    expect(await row(t.id)).toMatchObject({ trialWaiting: true });
+    expect((await t.choose()).status).toBe(200);
+    expect(await subscription(t.id)).toMatchObject({ state: "trial", daysUntilDue: 3, trial: { startedOn: "2026-12-14", endsOn: "2026-12-17" } });
+    expect((await subscription(t.id)).trial).not.toHaveProperty("waiting");
+    await later("2026-12-15");
+    expect((await t.login(EXAMPLE_OWN)).status).toBe(200); // the next sign-in moves nothing
+    expect([(await row(t.id)).trialEndsOn?.toISOString().slice(0, 10), await started(t.id), await slotsLeft()]).toEqual(["2026-12-17", 1, 2]);
+  });
+
+  it("pauses a trial whose Owner never signed in within 14 days, giving its slot back; starting it then gives 3 days from today", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    await later("2026-12-23"); // the 14th day
+    await records.settleAll();
+    expect(await account(t.id)).toMatchObject({ status: "active" });
+    await later("2026-12-24");
+    await records.settleAll();
+    await records.settleAll();
+    expect([await account(t.id), await slotsLeft()]).toMatchObject([{ status: "suspended" }, 3]);
+    expect(await subscription(t.id)).toMatchObject({ state: "trial_ended", pausedFor: "trial", trial: { waiting: true } });
+    // Too late to start it by signing in: the Owner may only pay.
+    const chosen = await t.choose();
+    expect(Session.parse(chosen.body).user).toMatchObject({ billingOnly: true });
+    expect(await row(t.id)).toMatchObject({ trialWaiting: true });
+    const refused = await http().post(`/api/operator/accounts/${t.id}/reactivate`).set("Cookie", op);
+    expect([refused.status, refused.text]).toEqual([409, TRIAL_NEVER_STARTED]);
+    await later("2026-12-28");
+    const reopened = await action(t.id, "extend");
+    expect(SubscriptionView.parse(reopened.body)).toMatchObject({ state: "trial", pausedFor: null, trial: { startedOn: "2026-12-28", endsOn: "2026-12-31" } });
+    expect((await t.login(EXAMPLE_OWN)).status).toBe(200);
+    expect([await account(t.id), (await row(t.id)).trialEndsOn?.toISOString().slice(0, 10), await slotsLeft()]).toMatchObject([{ status: "active" }, "2026-12-31", 3]);
+  });
+
+  it("takes a payment before the Owner signs in: a normal paid month from that day, no longer waiting", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    await later("2026-12-12");
+    const paid = SubscriptionView.parse((await pay(t.id)).body);
+    expect(paid).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-12" });
+    expect((await t.choose()).status).toBe(200);
+    expect(await row(t.id)).toMatchObject({ trialWaiting: false, trialEndsOn: null, trialSlot: false, paidMonths: 1 });
+    expect(await started(t.id)).toBe(0);
+  });
+
+  it("confirms a receipt sent after the trial lapsed, even once its 3 days were started", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    await later("2026-12-24");
+    await records.settleAll();
+    const owner = t.cookieOf(await t.choose());
+    await inClinic(t.id, () => prisma.acknowledgement.create({ data: { clinicId: t.id, kind: "confidentiality", version: CONFIDENTIALITY_NOTICE.version, accountId: t.staffId, name: "Dr. Sinag", at: clock.now() } }));
+    const sent = SubscriptionView.parse((await http().post("/api/clinic/subscription/receipts").set("Cookie", owner).field("data", JSON.stringify({ reference: "GC 3333" })).attach("file", PNG, { filename: "r.png", contentType: "image/png" })).body);
+    await later("2026-12-25");
+    expect((await action(t.id, "extend")).status).toBe(200);
+    const confirmed = await http().post(`/api/operator/receipts/${sent.receipts[0]!.id}/confirm`).set("Cookie", op).send({ method: "gcash", paidOn: clock.today() });
+    expect(confirmed.status).toBe(200);
+    expect(await subscription(t.id)).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-25" });
+  });
+
+  it("starts it once when the Owner signs in twice at the same moment, never for another staff member, and not while paused by hand", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    const owner = { id: t.staffId, name: "Dr. Sinag", role: "owner" as const };
+    expect((await http().post(`/api/operator/accounts/${t.id}/suspend`).set("Cookie", op)).status).toBe(200);
+    await records.beginTrial(t.id, owner);
+    expect(await row(t.id)).toMatchObject({ trialWaiting: true });
+    expect((await http().post(`/api/operator/accounts/${t.id}/reactivate`).set("Cookie", op)).status).toBe(200);
+    await Promise.all([records.beginTrial(t.id, owner), records.beginTrial(t.id, owner), records.beginTrial(t.id, owner)]);
+    expect([(await row(t.id)).trialWaiting, await started(t.id)]).toEqual([false, 1]);
+
+    await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date("2026-12-24T00:00:00Z"), trialWaiting: true } });
+    const desk = platform.tenants[NGITI]!.staff.find((s) => !s.isOwner && !s.deactivatedAt)!;
+    expect((await signIn(app, staffEmail(desk), NGITI)).res.status).toBe(200);
+    expect(await row(NGITI)).toMatchObject({ trialWaiting: true });
+    expect((await signIn(app, staffEmail(NGITI_OWNER), NGITI)).res.status).toBe(200);
+    expect(await row(NGITI)).toMatchObject({ trialWaiting: false });
+  });
+
+  it("gives a clinic still waiting no texts and no top-up", async () => {
+    await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date("2026-12-24T00:00:00Z"), trialWaiting: true } });
+    const owner = `pd_session=${await app.get(SessionService).openClinic(NGITI, NGITI_OWNER.id)}`;
+    expect(ClinicUsage.parse((await http().get("/api/clinic/usage").set("Cookie", owner)).body).texts.limit).toBe(0);
+    const topUp = await http().post("/api/clinic/text-topups/receipts").set("Cookie", owner)
+      .field("data", JSON.stringify({ packs: 1, reference: "GC 7002" })).attach("file", PNG, { filename: "r.png", contentType: "image/png" });
+    expect([topUp.status, topUp.text]).toEqual([409, TOPUP_TRIAL]);
   });
 });
 

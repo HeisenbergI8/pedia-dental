@@ -50,7 +50,9 @@ export const Subscription = z.object({
   pause: SubscriptionPause.optional(),
   // Free trial (decisions 3, 7, 10): `endsOn` is the first locked day (Manila); `slot` = it holds a Founding Clinic
   // Promo slot. While present, `anchor` is the trial's first day and paidMonths is 0. Removed when the trial is paid.
-  trial: z.object({ endsOn: IsoDate, slot: z.boolean() }).optional(),
+  // `waiting` (trial at first sign-in): its Owner hasn't signed in yet; `anchor` is the day it was created and `endsOn`
+  // the first day it is too late to start it.
+  trial: z.object({ endsOn: IsoDate, slot: z.boolean(), waiting: z.literal(true).optional() }).optional(),
   payments: z.array(SubscriptionPayment), // append-only, oldest first
 });
 export type Subscription = z.infer<typeof Subscription>;
@@ -84,7 +86,8 @@ export const SubscriptionView = z.strictObject({
   today: IsoDate, // the server's date, so a form's "paid on" default follows the demo clock
   // Free trial: its first day, its first locked day, and what paying costs now (setup + first month at today's list for
   // the plan it is on; trialQuote). null for a paid subscription. While set, nextAmount/nextVat are this quote's.
-  trial: z.strictObject({ startedOn: IsoDate, endsOn: IsoDate, quote: z.strictObject(AmountDue.shape) }).nullable(),
+  // `waiting`: not started (its Owner hasn't signed in); sent only when true, so a page or an API without it still parses.
+  trial: z.strictObject({ startedOn: IsoDate, endsOn: IsoDate, waiting: z.literal(true).optional(), quote: z.strictObject(AmountDue.shape) }).nullable(),
 });
 export type SubscriptionView = z.infer<typeof SubscriptionView>;
 

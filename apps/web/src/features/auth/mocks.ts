@@ -9,7 +9,13 @@ import { accountById, credentialOf, db, persist, platform, selectTenant } from "
 import { DEMO_PASSWORD, accountsByLogin, allAccounts, demoAccounts, demoLogins, passwordOpens, portalAccountOf, tokenFor, type AccountMatch, type DemoAccountRecord } from "@/mocks/demo-accounts";
 import { acknowledgementPrompt, expectedVersion, pendingAcknowledgement, recordAcknowledgement } from "@/mocks/privacy";
 import { DEMO_CLINIC_ID, onlineAgreement } from "@pedia/seed";
-import { billingOnlyFor } from "@/mocks/subscriptions";
+import { beginTrial, billingOnlyFor } from "@/mocks/subscriptions";
+
+/** As the API's AuthService.open: an Owner signing in on a password they chose starts their clinic's waiting free trial. */
+function beginOwnersTrial(account: DemoAccountRecord, clinicId: string): void {
+  if (!account.roles.includes("owner") || credentialOf(platform.tenants[clinicId]!, account.staffId)?.mustChange) return;
+  if (beginTrial(clinicId)) recordAudit(account, "update", "Free trial (started)");
+}
 
 const url = (p: string) => `${env.apiUrl}${p}`;
 
@@ -89,6 +95,7 @@ export const authHandlers = [
     }
     selectTenant(match.clinicId);
     recordAudit(match.account, "sign_in", "Session");
+    beginOwnersTrial(match.account, match.clinicId);
     const session: Session = { token: tokenFor(match.clinicId, match.account), user: userOf(match.account, match.clinicId) };
     return HttpResponse.json(session);
   }),
@@ -131,6 +138,7 @@ export const authHandlers = [
     else parentOwn!.password = parsed.data.next;
     persist();
     recordAudit(session, "update", "Password");
+    beginOwnersTrial(session, session.clinicId);
     const fresh: Session = { token: tokenFor(session.clinicId, session), user: userOf(session, session.clinicId) };
     return HttpResponse.json(fresh);
   }),
@@ -253,6 +261,7 @@ export const authHandlers = [
     persist();
     recordAudit(current, "sign_out", "Session (switched user)");
     recordAudit(target, "sign_in", PIN_SWITCH);
+    beginOwnersTrial(target, current.clinicId);
     const session: Session = { token: tokenFor(current.clinicId, target), user: userOf(target, current.clinicId) };
     return HttpResponse.json(session);
   }),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PriceList } from "../schemas/signup";
 import {
   downgradeProblem, extendedTrialEnd, isTierUpgrade, limitTier, priceOn, primolarInvoiceNo, settleStep, subscriptionDueOn, subscriptionMonthLine,
-  subscriptionReminder, subscriptionStatus, textTopUpLine, trialDaysLeft, trialEndsOn,
+  subscriptionReminder, subscriptionStatus, textTopUpLine, trialDaysLeft, trialEndsOn, trialSignInEndsOn,
 } from "./subscription";
 
 describe("subscriptionDueOn (billing #26)", () => {
@@ -121,6 +121,14 @@ describe("free trial (decisions 3, 7, 9, 10, 12, 23)", () => {
   it("runs 3 full days: started the 10th, usable 10 to 12, locked from the 13th", () => {
     expect(trialEndsOn("2026-12-10")).toBe("2026-12-13");
     expect([trialDaysLeft("2026-12-13", "2026-12-10"), trialDaysLeft("2026-12-13", "2026-12-12"), trialDaysLeft("2026-12-13", "2026-12-14")]).toEqual([3, 1, 0]);
+  });
+
+  it("waits 14 days for its Owner: created the 1st, startable to the 14th, lapsed from the 15th with its slot back", () => {
+    const waiting = { anchor: "2027-01-01", paidMonths: 0, trial: { endsOn: trialSignInEndsOn("2027-01-01"), slot: true, waiting: true as const } };
+    expect(waiting.trial.endsOn).toBe("2027-01-15");
+    expect(subscriptionStatus(waiting, "2027-01-14")).toMatchObject({ state: "trial", daysUntilDue: 1 });
+    expect(settleStep(waiting, active, "2027-01-14")).toEqual({});
+    expect(settleStep(waiting, active, "2027-01-15")).toEqual({ status: "suspended", pause: "trial", returnSlot: true });
   });
 
   it("adds 3 days from the later of its end and today, so a locked trial gets 3 usable days too", () => {

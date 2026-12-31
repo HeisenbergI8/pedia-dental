@@ -104,11 +104,15 @@ export class AuthService {
     if (!attempt.allowed) throw new HttpException(lockedOutMessage(attempt.retryAfter), HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  /** A new session for a login that passed its checks, and the Session the web parses. */
+  /**
+   * A new session for a login that passed its checks, and the Session the web parses. Every way in ends here, so this is
+   * where a waiting free trial starts: its Owner, on a password they chose. Before the session, so none opens unstarted.
+   */
   async open(clinicId: string, accountId: string): Promise<{ token: string; session: Session }> {
-    const token = await this.sessions.openClinic(clinicId, accountId);
     const who = await requestContext.within({ clinicId }, () => this.identity.forSession({ clinicId, accountId }));
     if (!who) throw new UnauthorizedException("Sign in to continue");
+    if (who.user.roles.includes("owner") && !who.mustChangePassword) await this.subscriptions.beginTrial(clinicId, who.user);
+    const token = await this.sessions.openClinic(clinicId, accountId);
     return { token, session: { token: COOKIE_TOKEN, user: toSessionUser(who) } };
   }
 
