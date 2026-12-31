@@ -86,8 +86,9 @@ record they open is written to the audit trail.
 2. **New clinic account**: for a clinic signing up by phone or in person. The same choices as the public form, plus the
    payment received. The Owner's temporary password shows once.
 3. Open a clinic: change its **plan** (moving down is refused until its open branches and staff logins fit. A paying
-   clinic moves on its next due date, and a free trial at once. Features not on the smaller plan then stop, and nothing
-   is deleted), **pause** it (its staff are signed out; parents keep read-only access), and **transfer ownership**.
+   clinic moves on its next due date, and a free trial at once. Features not on the smaller plan then stop, except that a
+   custom letterhead still prints but can't be edited. Nothing is deleted), **pause** it (its staff are
+   signed out; parents keep read-only access), and **transfer ownership**.
 
 ## 7. A new clinic joins (1 min) · no sign-in, then operator@primolar.demo
 

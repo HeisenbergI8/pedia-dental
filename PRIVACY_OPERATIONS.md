@@ -114,8 +114,8 @@ written request (an operator script, see "A clinic leaving").
 - A login per person, access by role (`ROLE_PERMISSIONS`, deny by default), guardian contacts only to roles that need
   them, and a parent only to their own children.
 - The audit trail: who opened a child's record (the same person opening the same part again within 5 minutes is logged
-  once) and each change a person makes to it, readable by the Owner in Settings → Privacy (`GET /audit-log`, also open
-  to admins through the API). Lists that name children (the patient list and search, calendar, Today, recalls,
+  once) and each change a person makes to it, readable by the Owner in Settings → Privacy (`GET /audit-log`)
+  and by admins on the same tab. Lists that name children (the patient list and search, calendar, Today, recalls,
   documents, collections) are not logged when they are read, and the patient list also shows allergies and conditions.
 - Only some refused requests are logged as `denied`: opening a restricted child's record, a wrong current password or
   PIN when changing it, switching to a login whose PIN is locked, and signing in to a paused clinic. Failed sign-ins
@@ -147,7 +147,7 @@ written request (an operator script, see "A clinic leaving").
   export). Staff download it from the child's Privacy card; a parent from the portal's Privacy page (what the portal
   shows: no chart, notes, growth, visits or documents; the clinic gives the full copy on request).
 - **Correction:** staff edit the record; chart entries and payments are corrected by a new entry, never overwritten.
-- **The register:** the Owner (or an admin, through the API) logs every request in Settings → Privacy → Privacy
+- **The register:** the Owner or an admin logs every request in Settings → Privacy → Privacy
   requests: who asked, how, when, about which child. It is closed with what was done. Logged and closed requests are
   in the audit trail ("Privacy request").
 - **The deadline to answer** a request is a legal threshold. It is counted in working days (Monday to Friday;
@@ -155,8 +155,8 @@ written request (an operator script, see "A clinic leaving").
   counsel*. Late requests show as Overdue.
 - **Erasure:** approving an erasure request **restricts** the child's record at once. It leaves every list, search and
   the parents' portal, photos and reminders turn off, queued texts are withdrawn, and only the Owner and admins can
-  open it (every other attempt is refused and logged). Clinic-wide lists (calendar, documents, collections) still name
-  the child; the due list leaves them out, and no one can book them. When its legal retention ends it is
+  open it (a staff member who tries is refused and that is logged; a parent is refused, but that is not logged).
+  Clinic-wide lists (calendar, documents, collections) still name the child; the due list leaves them out, and no one can book them. When its legal retention ends it is
   **anonymised** (the job ships off until counsel confirms the periods): the names, contacts, notes' and messages'
   free text, the birth day and every photo file go; visits, the chart, the plan, money and the audit trail stay. This
   is pseudonymisation, not full anonymity (*confirm with counsel*): the surname becomes the chart number, and the
