@@ -113,7 +113,7 @@ export function DocumentsTab({ patientId }: { patientId: string }) {
           description="Filled in from the record. Check the preview, then download."
           action={<DownloadDocumentButton patientId={patientId} choice={parsed.success ? parsed.data : undefined} onInvalid={() => setShowErrors(true)} />}
         >
-          <div className="grid gap-5 lg:grid-cols-[minmax(15rem,19rem)_1fr]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(15rem,19rem)_minmax(0,1fr)]">
             <DocumentOptions type={type} src={src} draft={current} errors={showErrors ? errors : {}} onChange={setDraft} />
             {preview ? (
               <DocumentPreview content={preview} />

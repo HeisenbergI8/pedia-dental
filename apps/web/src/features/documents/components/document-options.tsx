@@ -142,7 +142,7 @@ export function DocumentOptions({ type, src, draft, errors, onChange }: { type: 
             </span>
           </p>
           {draft.items.map((item, i) => (
-            <fieldset key={i} className="space-y-3 rounded-lg border border-line p-3">
+            <fieldset key={i} className="min-w-0 space-y-3 rounded-lg border border-line p-3">
               <legend className="px-1 text-sm font-medium">Medicine {i + 1}</legend>
               <Field id={`rx-${i}-drug`} label="Medicine" error={errors[`items.${i}.drugId`]}>
                 <Pick
