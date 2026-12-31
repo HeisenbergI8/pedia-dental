@@ -964,6 +964,24 @@ describe("parent messages", () => {
     }
   });
 
+  it("sends care instructions right away when the note is signed at 9 PM", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const ninePm = new Date();
+    ninePm.setHours(21, 0, 0, 0);
+    vi.setSystemTime(ninePm);
+    try {
+      const patient = await api("/patients", Patient, send("POST", newPatient));
+      const visit = await api(`/patients/${patient.id}/visits`, Visit, send("POST", { dentistId: "staff_reyes" }));
+      const body = { visitId: visit.id, templateId: "tpl_extraction", values: { teeth: [75], reason: "Abscess" }, behavior: [] };
+      const note = await api(`/patients/${patient.id}/notes`, ClinicalNote, send("POST", body));
+      await api(`/notes/${note.id}/sign`, ClinicalNote, { method: "POST" });
+      const [care] = byKind(await messagesFor(patient.id), "post_extraction");
+      expect(care).toMatchObject({ status: "queued", sendAt: ninePm.toISOString() });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails a text at once when the guardian's phone isn't a mobile", async () => {
     const landline = { ...newPatient, guardians: [{ ...newPatient.guardians[0]!, phone: "0281234567" }] };
     const patient = await api("/patients", Patient, send("POST", landline));

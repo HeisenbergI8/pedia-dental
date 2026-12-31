@@ -11,6 +11,13 @@ describe("nextSendingTime", () => {
     expect(nextSendingTime(at(2026, 9, 17, 20))).toEqual(at(2026, 9, 18, 8));
     expect(nextSendingTime(at(2026, 11, 31, 23, 30))).toEqual(at(2027, 0, 1, 8));
   });
+
+  it("lets care after a treatment go at any hour, and holds every other kind", () => {
+    const night = at(2026, 11, 31, 21, 30);
+    for (const kind of ["post_extraction", "post_pulpotomy", "fluoride_instructions"]) expect(nextSendingTime(night, kind)).toEqual(night);
+    for (const kind of ["appointment_confirmation", "appointment_reminder", "pre_treatment", "missed_appointment", "follow_up_reminder", "recall", "birthday"])
+      expect(nextSendingTime(night, kind)).toEqual(at(2027, 0, 1, 8));
+  });
 });
 
 describe("smsNumber", () => {

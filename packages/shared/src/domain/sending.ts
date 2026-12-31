@@ -1,10 +1,15 @@
 import { addDays, setHours, startOfDay } from "date-fns";
+import { isAftercareText } from "./messages";
 
 /** Decision 4: texts go out 8 AM–8 PM Manila only. Local hours: the API's process runs in Asia/Manila. */
 export const SENDING_HOURS = { from: 8, until: 20 } as const;
 
-/** `at` if it is inside sending hours, else the next 8 AM. 8:00:00 is in; 20:00:00 is out. */
-export function nextSendingTime(at: Date): Date {
+/**
+ * `at` if it is inside sending hours, else the next 8 AM. 8:00:00 is in; 20:00:00 is out.
+ * Care after a treatment goes at any hour (2026-12-31): "bite the gauze for 30 minutes" is no use the next morning.
+ */
+export function nextSendingTime(at: Date, kind?: string): Date {
+  if (isAftercareText(kind)) return at;
   const h = at.getHours();
   if (h >= SENDING_HOURS.from && h < SENDING_HOURS.until) return at;
   const day = h < SENDING_HOURS.from ? startOfDay(at) : startOfDay(addDays(at, 1));

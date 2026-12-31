@@ -2,6 +2,8 @@ import { DEMO_CLINIC_ID } from "@pedia/seed";
 import { ClinicalNote, DueItem, Message, PlanItem, Visit } from "@pedia/shared";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FixedClock } from "../../src/common/clock";
+import { OutboxWorker } from "../../src/outbox/outbox.worker";
 import { inClinic } from "./support/database";
 import { ADMIN, FRONT_DESK, NGITI_OWNER, clinicalApp } from "./clinical-support";
 
@@ -294,5 +296,30 @@ describe("notes (apps/web handlers.test.ts → notes, treatment plan)", () => {
       await t.ok(sign(note.id), ClinicalNote);
       expect(await texts(id)).toEqual([]);
     });
+  });
+});
+
+describe("a note signed at night", () => {
+  // Its own app and freshly seeded database, at 9:30 PM Manila today.
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const clock = new FixedClock(new Date(`${day}T21:30:00+08:00`));
+  let night: Awaited<ReturnType<typeof clinicalApp>>;
+  beforeAll(async () => {
+    night = await clinicalApp({ clock });
+  }, 60_000);
+  afterAll(() => night.app.close());
+
+  it("sends its care instructions right away", async () => {
+    const cookie = await night.as(ADMIN);
+    const id = await night.register();
+    const visit = await night.start(id, cookie);
+    const note = await night.ok(
+      night.call("post", notesOf(id), cookie, { visitId: visit.id, templateId: "tpl_extraction", values: { teeth: [75], reason: "Caries, non-restorable" }, behavior: [] }),
+      ClinicalNote, 201,
+    );
+    await night.ok(night.call("post", `/notes/${note.id}/sign`, cookie), ClinicalNote);
+    while ((await night.app.get(OutboxWorker).drain()) > 0);
+    const care = await inClinic(DEMO_CLINIC_ID, () => night.prisma.message.findMany({ where: { patientId: id } }));
+    expect(care).toMatchObject([{ kind: "post_extraction", noteId: note.id, status: "sent", sendAt: clock.now(), sentAt: clock.now() }]);
   });
 });

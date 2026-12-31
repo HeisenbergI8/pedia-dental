@@ -116,7 +116,7 @@ export function MessageLog() {
       <p className="text-xs text-ink-muted">
         {textsOff
           ? "Texts are off for now, so nothing reaches parents by text. Send a failed text from the clinic's phone, or copy it."
-          : "Texts go out between 8 AM and 8 PM, Philippine time."}
+          : "Texts go out between 8 AM and 8 PM, Philippine time. Care instructions after a treatment go out right away, at any hour."}
       </p>
     </SectionCard>
   );
