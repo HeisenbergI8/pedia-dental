@@ -3,7 +3,7 @@
  * with a source. A name that isn't here still can't pass in silence, because the check asks a dentist about every
  * allergy it doesn't recognise.
  *
- * Every name, what is in it and its source: `.claude/plans/allergy-medicine-names/names.md` (checked 2026-12-31).
+ * Every name, what is in it and its source: `.claude/plans/allergy-medicine-names/implementation-log.md` (checked 2026-12-31).
  * Brands are on the Philippine FDA's register, https://verification.fda.gov.ph; generic names on the WHO ATC index,
  * https://atcddd.fhi.no/atc_ddd_index/. No dentist has reviewed the list yet.
  */
