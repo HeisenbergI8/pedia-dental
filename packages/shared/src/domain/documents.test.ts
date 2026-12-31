@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GenerateDocumentInput } from "../schemas/document";
-import { FORMULARY, allergiesChecked, allergyAnswer, allergyConflicts, allergyRefusal, uncheckedAllergies } from "./documents";
+import { FORMULARY, allergiesChecked, allergyAnswer, allergyConflicts, allergyRefusal, countedAllergies, keepAllergyNote, uncheckedAllergies } from "./documents";
+import { MIXED_BRANDS } from "./medicine-names";
 import type { Role } from "../schemas/common";
 
 const rx = (drugId: string, sig = "Give 5 mL by mouth every 8 hours for 7 days.") => ({
@@ -86,9 +87,32 @@ describe("allergyConflicts: brands, spellings and related medicines", () => {
     for (const d of FORMULARY) {
       for (const n of d.otherNames) {
         expect(clash(n, d.id), n).toEqual([d.id]);
-        expect(uncheckedAllergies([n]), n).toEqual([]);
+        expect(uncheckedAllergies([n]), n).toEqual(MIXED_BRANDS.includes(n) ? [n] : []);
       }
     }
+  });
+
+  it.each([
+    // brand, what it always stops, what a dentist is asked about instead of blocked or let through
+    ["Bioflu", [PARA], [IBU, MEF, AMOX]], ["Decolgen Forte", [PARA], [IBU, MEF]], ["Saridon", [PARA], [IBU, MEF]], ["Neozep", [PARA], [IBU, MEF]],
+    ["Bioflu Non-Drowsy", [IBU, MEF], [PARA]], ["Decolgen Sinus", [IBU, MEF], [PARA]], ["Decolgen Max", [IBU, MEF], [PARA]], ["Saridon Max", [IBU, MEF], [PARA]],
+    ["Cortal", [IBU, MEF], [PARA]], ["Cortal Flu", [PARA], [IBU, MEF]], ["Norgesic", [PARA], [IBU, MEF]], ["Midol", [IBU, MEF], [PARA]],
+  ])("%s, sold with different ingredients: blocks the certain one and asks about the rest", (brand, blocked, asked) => {
+    expect(clash(brand, ...blocked)).toEqual(blocked);
+    for (const id of asked) {
+      expect(clash(brand, id), id).toEqual([]);
+      expect(allergyRefusal({ firstName: "Bea", allergies: [brand] }, { items: [{ drugId: id }] }, ["dentist"]), id).toContain(brand);
+    }
+  });
+
+  it("still blocks each of two medicines written together", () => {
+    expect(clash("Paracetamol, codeine", PARA)).toEqual([PARA]);
+    expect(clash("Bioflu and Bioflu Non-Drowsy", PARA, IBU)).toEqual([PARA, IBU]);
+  });
+
+  it("asks about Orahex, which no medical reference confirms", () => {
+    expect(clash("Orahex", CHX)).toEqual([]);
+    expect(uncheckedAllergies(["Orahex"])).toEqual(["Orahex"]);
   });
 });
 
@@ -144,6 +168,30 @@ describe("allergyRefusal", () => {
       expect(allergyRefusal(bea(), input(AMOX), roles)).toBeUndefined();
       expect(allergyRefusal(bea("Latex"), {}, roles)).toBeUndefined();
     }
+  });
+});
+
+describe("keepAllergyNote", () => {
+  const input = { items: [{ drugId: PARA }], details: { allergiesChecked: "Latex" } };
+  it("keeps the note only when there was something to check", () => {
+    expect(keepAllergyNote(["Latex"], input)).toEqual(input);
+    for (const allergies of [[], ["Penicillin"]]) expect(keepAllergyNote(allergies, input).details).toBeUndefined();
+  });
+  it("drops it from a paper with no medicines, and leaves every other detail alone", () => {
+    expect(keepAllergyNote(["Latex"], { details: { allergiesChecked: "Latex", purpose: "School" } })).toEqual({ details: { purpose: "School" } });
+    const plain = { details: { purpose: "School" } };
+    expect(keepAllergyNote([], plain)).toBe(plain);
+  });
+});
+
+describe("countedAllergies: this allergy, or these", () => {
+  it("counts the names inside one entry", () => {
+    for (const a of ["Latex, Eggs", "Penicillin/sulfa", "dust and pollen", "Penicillin, sulfa", "Eggs & milk"]) expect(countedAllergies([a]), a).toBe(2);
+    expect(countedAllergies(["Latex", "Eggs"])).toBe(2);
+    for (const a of ["Latex", "Latex (rash, hives)", "Allergic to latex", "Bioflu Non-Drowsy", "Rash"]) expect(countedAllergies([a]), a).toBe(1);
+  });
+  it("words the refusal by that count", () => {
+    expect(allergyRefusal({ firstName: "Bea", allergies: ["Latex, Eggs"] }, { items: [{ drugId: PARA }] }, ["front_desk"])).toContain("these allergies against the medicines: Latex, Eggs. A dentist must sign in and check them");
   });
 });
 

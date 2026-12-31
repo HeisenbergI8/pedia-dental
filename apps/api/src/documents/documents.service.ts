@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { DOCUMENT_SOURCE, GenerateDocumentInput, NOTE_MESSAGES, isMoneyIn, type PatientDocument } from "@pedia/shared";
+import { DOCUMENT_SOURCE, GenerateDocumentInput, NOTE_MESSAGES, isMoneyIn, keepAllergyNote, type PatientDocument } from "@pedia/shared";
 import { AuditService } from "../audit/audit.service";
 import { BillingRecordsService } from "../billing-records/billing-records.service";
 import { ClinicService } from "../clinic/clinic.service";
@@ -60,7 +60,7 @@ export class DocumentsService {
     refuse(documentRefusal(input, { issuer, sourceFits, patient, signedInRoles: requireContext().user?.roles ?? [] }));
     return runInTransaction(this.prisma, async (tx) => {
       const row = await tx.patientDocument.create({
-        data: { ...clinicData(), ...documentData(input), patientId, title: documentTitle(input, patient), createdAt: this.clock.now() },
+        data: { ...clinicData(), ...documentData(keepAllergyNote(patient.allergies, input)), patientId, title: documentTitle(input, patient), createdAt: this.clock.now() },
         select: DOCUMENT_SELECT,
       });
       await this.audit.record("export", "Document", patientId, tx);

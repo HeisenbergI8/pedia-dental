@@ -1,6 +1,6 @@
 import type { Role } from "../schemas/common";
 import type { DocumentType } from "../schemas/document";
-import { ALLERGY_CLASSES, OTHER_NAMES, type AllergyClass } from "./medicine-names";
+import { ALLERGY_CLASSES, MIXED_BRANDS, OTHER_NAMES, type AllergyClass } from "./medicine-names";
 
 export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
   dental_certificate: "Dental certificate",
@@ -78,7 +78,7 @@ export const findDrug = (id: string) => FORMULARY.find((d) => d.id === id);
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** A drug's own name and its class also match inside a word ("benzylpenicillin"); every other name only as a whole word. */
-const insideWord = (d: Drug) => [d.name, ...(d.allergyClass ? [d.allergyClass] : [])];
+const insideWord = (d: Drug) => [...d.name.split(" + "), ...(d.allergyClass ? [d.allergyClass] : [])];
 const wholeWord = (d: Drug) => [
   ...d.otherNames,
   ...(d.allergyClass ? [...ALLERGY_CLASSES[d.allergyClass], ...FORMULARY.filter((o) => o.allergyClass === d.allergyClass).flatMap((o) => [o.name, ...o.otherNames])] : []),
@@ -88,13 +88,16 @@ const matcher = (drugs: Drug[]) => {
   const any = (names: string[]) => [...new Set(names.map(plain))].sort((a, b) => b.length - a.length).join("|");
   return new RegExp(`\\b(?:${any(drugs.flatMap(wholeWord))})s?\\b|[a-z]*(?:${any(drugs.flatMap(insideWord))})[a-z]*`, "g");
 };
-const DRUG_MATCH = new Map(FORMULARY.map((d) => [d.id, matcher([d])]));
 const ANY_MATCH = matcher(FORMULARY);
+const DRUG_MATCH = new Map(FORMULARY.map((d) => [d.id, new RegExp(`^(?:${matcher([d]).source})$`)]));
+const MIXED = new RegExp(`^(?:${MIXED_BRANDS.map(plain).join("|")})s?$`);
+/** The medicine names in an entry, each taken whole: "Bioflu Non-Drowsy" is that product, never "Bioflu". */
+const namesIn = (allergy: string): string[] => plain(allergy).match(ANY_MATCH) ?? [];
 
 /** Prescribed drugs that clash with a recorded allergy: by name, brand, spelling or allergy class. */
 export function allergyConflicts(allergies: string[], items: { drugId: string }[]): Drug[] {
-  const recorded = allergies.map(plain);
-  return items.flatMap((i) => findDrug(i.drugId) ?? []).filter((d) => recorded.some((a) => a.search(DRUG_MATCH.get(d.id)!) >= 0));
+  const recorded = allergies.flatMap(namesIn);
+  return items.flatMap((i) => findDrug(i.drugId) ?? []).filter((d) => recorded.some((name) => DRUG_MATCH.get(d.id)!.test(name)));
 }
 
 /** Words that say nothing about which allergy it is. */
@@ -102,13 +105,18 @@ const FILLER = /\b(?:allergy|allergies|allergic|to|and|or|the|with|from|drugs?|m
 
 /**
  * Recorded allergies the check can't recognise in full (a food, a misspelling, a medicine it doesn't know), as recorded.
- * "Penicillin, sulfa" is one of them: the part it knows must not hide the part it doesn't.
+ * "Penicillin, sulfa" is one of them: the part it knows must not hide the part it doesn't. So is a brand sold with
+ * different ingredients (`MIXED_BRANDS`): it blocks what it surely holds, and a dentist answers for the rest.
  */
 export const uncheckedAllergies = (allergies: string[]) =>
   allergies.filter((a) => {
-    const text = plain(a);
-    return text.search(ANY_MATCH) < 0 ? !!a.trim() : !!text.replace(ANY_MATCH, " ").replace(FILLER, " ").trim();
+    const names = namesIn(a);
+    return names.length ? names.some((n) => MIXED.test(n)) || !!plain(a).replace(ANY_MATCH, " ").replace(FILLER, " ").trim() : !!a.trim();
   });
+
+/** How many allergies the entries name, for "this allergy" or "these": one entry can hold several ("Latex, Eggs"). */
+export const countedAllergies = (allergies: string[]) =>
+  allergies.reduce((n, a) => n + Math.max(1, a.split(/[,;/+&\n]|\band\b/i).filter((part) => plain(part).replace(FILLER, " ").trim()).length), 0);
 
 /** The confirmation that a dentist checked those allergies, kept on the document's `details`. It names them, so one recorded later isn't covered. */
 export const allergiesChecked = (unchecked: string[]) => ({ allergiesChecked: unchecked.join(", ") });
@@ -129,11 +137,19 @@ export function allergyRefusal(
   if (clash.length) return `${firstName} is allergic to ${clash.map((d) => d.name).join(", ")} (recorded: ${allergies.join(", ")})`;
   const unchecked = uncheckedAllergies(allergies);
   if (!unchecked.length) return undefined;
-  const [these, them] = unchecked.length > 1 ? ["these allergies", "them"] : ["this allergy", "it"];
+  const [these, them] = countedAllergies(unchecked) > 1 ? ["these allergies", "them"] : ["this allergy", "it"];
   const problem = `Primolar can't fully check ${these} against the medicines: ${unchecked.join(", ")}.`;
   if (!signedInRoles.includes("dentist")) return `${problem} A dentist must sign in and check ${them} before this prescription can be issued.`;
   if (input.details?.allergiesChecked === allergiesChecked(unchecked).allergiesChecked) return undefined;
   return `${problem} Check ${them} yourself, then confirm. If you weren't asked to confirm, reload the page.`;
+}
+
+/** The document as it is logged: "allergies checked" stays only on a prescription that had one to check, or it would claim a check nobody made. */
+export function keepAllergyNote<T extends { items?: { drugId: string }[]; details?: Record<string, string> }>(allergies: string[], input: T): T {
+  if (input.details?.allergiesChecked === undefined || (input.items?.length && uncheckedAllergies(allergies).length)) return input;
+  const { allergiesChecked: _, ...details } = input.details;
+  const { details: __, ...rest } = input;
+  return (Object.keys(details).length ? { ...rest, details } : rest) as T;
 }
 
 /** The allergies line: an empty list is "none known" only when someone asked. */

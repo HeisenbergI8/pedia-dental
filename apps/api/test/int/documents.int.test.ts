@@ -149,6 +149,7 @@ describe("documents (apps/web handlers.test.ts → documents)", () => {
         }
         expect(await said(rx(biogesic, cookie, { allergiesChecked: "Biogesic" }))).toEqual([409, "Bea is allergic to Paracetamol (recorded: Biogesic)"]);
         await t.ok(rx(penicillin, cookie), PatientDocument, 201);
+        expect((await t.ok(rx(penicillin, cookie, checked), PatientDocument, 201)).details).toBeUndefined(); // nothing was checked
       }
       expect(await docsOf(latex)).toHaveLength(3); // the three dentists'; a refusal logs nothing
     } finally {

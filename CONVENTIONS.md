@@ -242,10 +242,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
 - Allergies and alerts must be visible on every patient screen (`PatientHeader`).
 - The prescription allergy check (2026-12-31) is `allergyRefusal` (`domain/documents.ts`), used by the mock and the API. A recorded name,
   brand, spelling or class member blocks (409, no way past). An allergy it can't recognise in full (`uncheckedAllergies`: Latex, a
-  misspelling, "Penicillin, sulfa") asks on every download, and the answer is kept as `details.allergiesChecked`, naming the allergies.
+  misspelling, "Penicillin, sulfa") or a brand sold with different ingredients (`MIXED_BRANDS`: "Bioflu") asks on every download, and
+  the answer is kept as `details.allergiesChecked`, naming the allergies.
   Only a signed-in dentist may answer (their job or second role), whoever the prescription names: `allergyRefusal` takes the caller's
   roles. Every paper and the portal print the list with `allergyAnswer`, so "never asked" doesn't read as "none".
-  The names are data in `domain/medicine-names.ts`: add one only with a source, and have a dentist confirm it.
+  The names are data in `domain/medicine-names.ts`: add one only with a source, recorded in `.claude/plans/allergy-medicine-names/names.md`.
 - Parents sign in only once invited (B11): `Db.portalAccounts` holds each guardian's portal access (`invited`, `active`,
   `off`; none = not invited) and `allAccounts` lists a parent only while `active`. One mobile number (or email) is one
   sign-in per clinic; the mobile is read from the guardian, so it follows a number change. The sign-in box takes a

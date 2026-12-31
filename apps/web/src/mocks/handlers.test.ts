@@ -1514,6 +1514,7 @@ describe("documents", () => {
         }
         await expect(generate(biogesic, rx({ allergiesChecked: "Biogesic" })), id).rejects.toMatchObject({ status: 409, message: expect.stringContaining("is allergic to Paracetamol") });
         expect((await generate(penicillin, rx())).type, id).toBe("prescription");
+        expect((await generate(penicillin, rx({ allergiesChecked: "Latex" }))).details, id).toBeUndefined(); // nothing was checked
       }
     } finally {
       Object.assign(carmen, before[0]);

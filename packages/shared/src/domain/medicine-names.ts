@@ -1,17 +1,11 @@
 /**
- * Other names a medicine is recorded under, for the prescription allergy check (`domain/documents.ts`). Data for a
- * dentist to review: add a name only with a source. A name that isn't here still can't pass in silence, because the
- * check asks the dentist about every allergy it doesn't recognise.
+ * Other names a medicine is recorded under, for the prescription allergy check (`domain/documents.ts`). Add a name only
+ * with a source. A name that isn't here still can't pass in silence, because the check asks a dentist about every
+ * allergy it doesn't recognise.
  *
- * Sources, read 2026-12-31:
- * - Philippine brands and what is in them: the Philippine FDA's register of drug products, https://verification.fda.gov.ph
- *   (search the brand). A brand sold with different contents is listed under what the register gives for that exact name.
- * - Related medicines: the WHO ATC index, https://atcddd.fhi.no/atc_ddd_index/ (penicillins J01CA, J01CE, J01CF, J01CR;
- *   anti-inflammatories M01AA, M01AB, M01AC, M01AE, M01AG, M01AH; acetylsalicylic acid N02BA).
- * - Aspirin and other NSAIDs count for ibuprofen and mefenamic acid: https://www.nhs.uk/medicines/aspirin/ and the
- *   mefenamic acid label on https://dailymed.nlm.nih.gov (contraindications).
- * - Acetaminophen and amoxycillin as names: https://en.wikipedia.org/wiki/Paracetamol and /Amoxicillin.
- * - Orahex: its pack on https://www.watsons.com.ph (0.12% chlorhexidine gluconate). Bactidol is hexetidine, so it isn't here.
+ * Every name, what is in it and its source: `.claude/plans/allergy-medicine-names/names.md` (checked 2026-12-31).
+ * Brands are on the Philippine FDA's register, https://verification.fda.gov.ph; generic names on the WHO ATC index,
+ * https://atcddd.fhi.no/atc_ddd_index/. No dentist has reviewed the list yet.
  */
 export const OTHER_NAMES = {
   amoxicillin: ["amoxycillin", "co-amoxiclav", "Amoxil", "Himox", "Pediamox", "Globapen", "Augmentin", "Amoclav", "Natravox"],
@@ -26,10 +20,24 @@ export const OTHER_NAMES = {
     "Alaxan", "Restolax", "Bioflu Non-Drowsy", "Decolgen Sinus", "Decolgen Max",
   ],
   mefenamicAcid: ["mefenamic", "Ponstan", "Dolfenal", "Gardan", "Ponser", "Analmin"],
-  chlorhexidine: ["chlorhexidine", "chlorhexidine digluconate", "Orahex", "Orofresh", "Orowash", "Hyclens"],
+  chlorhexidine: ["chlorhexidine", "chlorhexidine digluconate", "Orofresh", "Orowash", "Hyclens"],
   midazolam: ["Dormicum"],
   codeine: ["codeine"],
 };
+
+/**
+ * Brands sold under one name with different ingredients, where another product of the name could clash: the list above
+ * gives what the named product surely holds, and a dentist is always asked about the rest. A parent may say only "Bioflu".
+ */
+export const MIXED_BRANDS = [
+  "Bioflu", "Bioflu Non-Drowsy", // paracetamol; ibuprofen
+  "Decolgen", "Decolgen Sinus", "Decolgen Max", // paracetamol; ibuprofen; ibuprofen
+  "Saridon", "Saridon Max", // paracetamol; naproxen
+  "Cortal", "Cortal Flu", // aspirin; paracetamol
+  "Neozep", // paracetamol; Neozep Cold Tablet also has salicylamide, an aspirin relative
+  "Norgesic", // paracetamol here, aspirin in the US
+  "Midol", // ibuprofen here, paracetamol in the US
+];
 
 /** Every medicine of a class: an allergy to one of them stops the others. */
 export const ALLERGY_CLASSES = {
@@ -44,7 +52,7 @@ export const ALLERGY_CLASSES = {
     "fenoprofen", "flurbiprofen", "oxaprozin", "tiaprofenic acid", "diclofenac", "aceclofenac", "etodolac", "indometacin", "sulindac", "tolmetin", "ketorolac",
     "piroxicam", "tenoxicam", "lornoxicam", "meloxicam", "tolfenamic acid", "flufenamic acid", "meclofenamic acid", "phenylbutazone",
     "celecoxib", "etoricoxib", "parecoxib",
-    "Aspilets", "Cortal", "Flanax", "Skelan", "Voltaren", "Cataflam", "Toradol", "Mobic", "Celebrex", "Arcoxia",
+    "Aspilets", "Cortal", "Saridon Max", "Flanax", "Skelan", "Voltaren", "Cataflam", "Toradol", "Mobic", "Celebrex", "Arcoxia",
   ],
 };
 export type AllergyClass = keyof typeof ALLERGY_CLASSES;

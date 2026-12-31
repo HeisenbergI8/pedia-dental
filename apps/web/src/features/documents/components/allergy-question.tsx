@@ -1,10 +1,10 @@
 "use client";
-import type { Role } from "@pedia/shared";
+import { countedAllergies, type Role } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /** The words that change with the number of allergies. */
-const wording = (unchecked: string[]) => (unchecked.length > 1 ? { these: "these allergies", them: "them", clash: "they clash" } : { these: "this allergy", them: "it", clash: "it clashes" });
+const wording = (unchecked: string[]) => (countedAllergies(unchecked) > 1 ? { these: "these allergies", them: "them", clash: "they clash" } : { these: "this allergy", them: "it", clash: "it clashes" });
 
 /** The line in the prescription's allergies box: who has to check what Primolar can't. Nothing when it recognises them all. */
 export function AllergyWarning({ unchecked, roles }: { unchecked: string[]; roles: readonly Role[] }) {

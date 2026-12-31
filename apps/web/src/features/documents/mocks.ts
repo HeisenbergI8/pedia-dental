@@ -6,6 +6,7 @@ import {
   GenerateDocumentInput,
   NOTE_MESSAGES,
   allergyRefusal,
+  keepAllergyNote,
   type GenerateDocumentInput as Input,
   type PatientDocument, holdsRole, isMoneyIn } from "@pedia/shared";
 import { env } from "@/lib/env";
@@ -66,7 +67,7 @@ export const documentHandlers = [
     if (refused) return new HttpResponse(refused, { status: 409 });
 
     const doc: PatientDocument = {
-      ...input,
+      ...keepAllergyNote(patient.allergies, input),
       id: crypto.randomUUID(),
       clinicId: currentClinicId(),
       patientId: patient.id,

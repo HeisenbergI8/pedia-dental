@@ -41,8 +41,9 @@ describe("AllergyQuestion", () => {
     for (const words of ["Check these allergies first: Latex, Eggs", "if they clash", "I checked them, download"]) expect(several).toContain(words);
     expect(several).not.toMatch(/this allergy|\bit\b clashes/);
     expect(question(["Latex", "Eggs"], ["front_desk"])).toContain("A dentist must sign in to check these allergies: Latex, Eggs");
+    expect(question(["Latex, Eggs"], ["dentist"])).toContain("Check these allergies first: Latex, Eggs");
     const partly = question(["Penicillin, sulfa"], ["dentist"]);
-    expect(partly).toContain("can't fully check this allergy");
+    expect(partly).toContain("can't fully check these allergies");
     expect(partly).not.toContain("recognise");
   });
 });
