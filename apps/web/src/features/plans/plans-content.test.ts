@@ -27,6 +27,15 @@ describe("the Plans page's content (D16, D18)", () => {
   });
 });
 
+describe("what moving to a smaller plan does", () => {
+  it("says what must fit first and what stops, and never that nothing is turned off", () => {
+    const { a } = content.faq.find((f) => f.q === "Can we change plans later?")!;
+    expect(a).toContain("your open branches and staff logins must fit the smaller plan first"); // downgradeProblem
+    expect(a).toContain("features that are not on the smaller plan stop"); // TIER_LIMITS
+    expect(a).not.toMatch(/turned off/);
+  });
+});
+
 describe("the Founding Clinic Promo (decisions 8, 9)", () => {
   it("shows the setup fee crossed out, FREE and the slots left while slots are left", () => {
     const c = plansContent(SEED_PRICES, { slotsLeft: 3, slotsTotal: 10 });

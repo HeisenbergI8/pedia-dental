@@ -112,7 +112,7 @@ export function plansContent(prices: PriceList, founding: FoundingPromo = { slot
         q: "What happens if we run out of texts?",
         a: `You can buy more any time from your Plan page: ${formatPeso(pack.price)} for ${count(pack.parts)} texts, paid by QR. We warn you when you have used 80%, so you can top up before a reminder is missed. Extra texts last until the end of the month. Portal invites and password resets always go.`,
       },
-      { q: "Can we change plans later?", a: "Yes. Moving up starts right away. Moving down starts on your next due date. Nothing you already have is turned off or deleted." },
+      { q: "Can we change plans later?", a: "Yes. Moving up starts right away. To move down, your open branches and staff logins must fit the smaller plan first. The move starts on your next due date. From that day, features that are not on the smaller plan stop. Nothing is deleted." },
       { q: "How do we pay?", a: "Scan Primolar's GCash, Maya or bank QR in the app, then send a screenshot of your receipt. Primolar checks it and confirms. You pay once a month, on the day you joined." },
       { q: "What if we miss a payment?", a: `You get ${GRACE_DAYS} days to pay, with a reminder on screen. After that the clinic is paused until you pay. Nothing is deleted, and parents can still see their child's records.` },
       // Only what the app does (B13c2 privacy operations); confirm the wording with counsel before launch.
