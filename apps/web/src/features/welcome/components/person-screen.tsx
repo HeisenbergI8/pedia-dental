@@ -43,7 +43,7 @@ export function PersonScreen({ person }: { person: Person }) {
           </Step>
           {isOwner && (
             <Step n={4} title="Send this to your staff">
-              <p className="text-lg text-ink-muted">Use Messenger, Viber or text. Each person taps who they are.</p>
+              <p className="text-lg text-ink-muted">Use Messenger or Viber. Each person taps who they are.</p>
               <SendToStaff />
             </Step>
           )}
@@ -51,7 +51,7 @@ export function PersonScreen({ person }: { person: Person }) {
             <h2 className="mb-2 text-2xl font-bold">Questions</h2>
             <Question title="I forgot my password">
               {isOwner && <p>Call or text Primolar at <strong className="whitespace-nowrap text-ink">{formatPhone(PRIMOLAR_PHONE)}</strong>. We will call you back on the number we have on file.</p>}
-              {isParent && <><p>We can text you a code to make a new one. No text? Ask your clinic’s front desk.</p><Button asChild variant="outline" className={BIG}><Link href="/forgot-password">Get a code by text</Link></Button></>}
+              {isParent && <><p>We can text you a code to make a new one. No text? Ask your clinic’s front desk for a reset QR code.</p><Button asChild variant="outline" className={BIG}><Link href="/forgot-password">Get a code by text</Link></Button></>}
               {!isOwner && !isParent && <p>Ask your clinic’s Owner. The Owner can give you a new password.</p>}
             </Question>
             <Question title="How do I put Primolar on my phone screen?">
