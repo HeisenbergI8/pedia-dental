@@ -243,7 +243,7 @@ describe("notices and acknowledgements (privacy #9, #20, #21, #23)", () => {
     asStaff("staff_reyes");
     await expect(api("/patients", z.array(Patient))).rejects.toMatchObject({ status: 403, message: "Acknowledge patient confidentiality to continue" });
     const prompt = await api("/auth/acknowledgement", AcknowledgementPrompt);
-    expect(prompt.paragraphs[0]).toContain("every access is logged");
+    expect(prompt.paragraphs[0]).toContain("The app keeps a log of who opens or changes a child's record.");
     await api("/auth/acknowledgement", Session, send("POST", { kind: "confidentiality", version: prompt.version }));
     expect((await api("/patients", z.array(z.unknown()))).length).toBeGreaterThan(0); // a dentist sees no contacts, so not the full Patient shape
   });

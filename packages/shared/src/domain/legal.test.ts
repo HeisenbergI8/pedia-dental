@@ -28,6 +28,8 @@ describe("legal templates (privacy #2–#6)", () => {
     expect(body).toContain("Bulilit Dental collects");
     expect(body).not.toMatch(/\{\w+\}/);
     expect(body.split("\n\n").length).toBeGreaterThan(5);
+    // Another guardian's portal is sent the child's whole profile, contacts included (visibleTo, apps/api patient.views.ts).
+    for (const sent of ["allergies, conditions, medicines, home address and emergency contact", "phone number and email of every other parent or guardian"]) expect(body).toContain(sent);
   });
 });
 

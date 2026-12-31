@@ -85,8 +85,10 @@ record they open is written to the audit trail.
 1. Every clinic on Primolar with its plan, Owner, and counts of branches, logins and patients, never a patient record.
 2. **New clinic account**: for a clinic signing up by phone or in person. The same choices as the public form, plus the
    payment received. The Owner's temporary password shows once.
-3. Open a clinic: change its **plan** (a downgrade disables nothing; it only stops new additions), **pause** it (its
-   staff are signed out; parents keep read-only access), and **transfer ownership**.
+3. Open a clinic: change its **plan** (moving down is refused until its open branches and staff logins fit. A paying
+   clinic moves on its next due date, and a free trial at once. Features not on the smaller plan then stop, except that a
+   custom letterhead still prints but can't be edited. Nothing is deleted), **pause** it (its staff are
+   signed out; parents keep read-only access), and **transfer ownership**.
 
 ## 7. A new clinic joins (1 min) · no sign-in, then operator@primolar.demo
 
@@ -129,8 +131,8 @@ days of grace, which a demo reset every night never reaches.)
    Parents read the new version at their next portal visit.
 5. The **Privacy** and **Terms** links at the bottom of sign-in open Primolar's Terms, Data Processing Agreement and
    Privacy Policy, each marked **Template, pending legal review**. A new staff login reads "Patient records are
-   confidential; every access is logged" once at first sign-in, and the console shows each clinic's signed agreement
-   and how many patients have no consent recorded, never their names.
+   confidential. The app keeps a log of who opens or changes a child's record." once at first sign-in, and the console
+   shows each clinic's signed agreement and how many patients have no consent recorded, never their names.
 
 *Close with:* one product, many clinics, each with its own brand, branches, staff and monthly plan, and Primolar
 running them all without ever seeing a child's record.

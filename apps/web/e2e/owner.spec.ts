@@ -381,7 +381,7 @@ test.describe("happy paths", () => {
     await page.getByLabel("New password").fill("NinaSecure2026");
     await page.getByRole("button", { name: "Save and continue" }).click();
 
-    await expect(page.getByText("Patient records are confidential; every access is logged.")).toBeVisible();
+    await expect(page.getByText("Patient records are confidential. The app keeps a log of who opens or changes a child's record.")).toBeVisible();
     await page.getByRole("button", { name: "I understand" }).click();
     await expect(page.getByRole("button", { name: /Niña Bautista, Dentist\. Account menu/ })).toBeVisible();
 

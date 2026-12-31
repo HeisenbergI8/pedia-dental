@@ -36,6 +36,15 @@ describe("what moving to a smaller plan does", () => {
   });
 });
 
+describe("who can see a clinic's patients", () => {
+  it("names staff, parents and Primolar, not staff alone", () => {
+    const { a } = content.faq.find((f) => f.q === "Is our patients' data safe?")!;
+    expect(a).toContain("Parents you give portal access see only their own child."); // ROLE_PERMISSIONS.parent: own
+    expect(a).toContain("People at Primolar who run the system can reach the stored data"); // db:clinic-export
+    expect(a).not.toContain("only your own staff");
+  });
+});
+
 describe("the Founding Clinic Promo (decisions 8, 9)", () => {
   it("shows the setup fee crossed out, FREE and the slots left while slots are left", () => {
     const c = plansContent(SEED_PRICES, { slotsLeft: 3, slotsTotal: 10 });

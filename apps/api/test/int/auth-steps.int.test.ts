@@ -127,7 +127,7 @@ describe("POST /auth/password and /auth/acknowledgement on MySQL", () => {
     const own = cookieOf(changed);
     const prompt = AcknowledgementPrompt.parse((await http().get("/api/auth/acknowledgement").set("Cookie", own)).body);
     expect([prompt.kind, prompt.version]).toEqual(["confidentiality", CONFIDENTIALITY_NOTICE.version]);
-    expect(prompt.paragraphs[0]).toContain("every access is logged");
+    expect(prompt.paragraphs[0]).toContain("The app keeps a log of who opens or changes a child's record.");
     const ack = (version: number) => http().post("/api/auth/acknowledgement").set("Cookie", own).send({ kind: "confidentiality", version });
     expect((await ack(CONFIDENTIALITY_NOTICE.version + 1)).status).toBe(409);
     expect(Session.parse((await ack(CONFIDENTIALITY_NOTICE.version)).body).user.mustAcknowledge).toBeUndefined();
