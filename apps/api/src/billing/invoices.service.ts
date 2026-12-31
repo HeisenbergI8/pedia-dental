@@ -80,7 +80,7 @@ export class InvoicesService implements OnModuleInit {
   }
 
   /**
-   * POST /invoices/:id/void: 404 (also another branch's bill, #10) → 400 → 409 voided → 409 paid → 200. No key: a
+   * POST /invoices/:id/void: 404 (also another branch's bill, #10) → 400 → 409 voided → 409 money still on it → 200. No key: a
    * repeat is a 409 (E9).
    */
   async void(invoiceId: string, body: unknown, who: ClinicIdentity): Promise<Invoice> {
@@ -91,7 +91,7 @@ export class InvoicesService implements OnModuleInit {
       const invoice = (await this.records.lockInvoice(tx, invoiceId))!;
       if (!reachesBranch(who, invoice.branchId)) throw new NotFoundException(INVOICE_NOT_FOUND);
       const { reason } = new ZodValidationPipe(VoidInvoiceInput).transform(body);
-      refuse(voidRefusal(invoice, (await this.records.paidOn(tx, invoiceId)).rows));
+      refuse(voidRefusal(invoice, await this.records.paidOn(tx, invoiceId)));
       const voided = await this.records.voidInvoice(tx, invoiceId, { at: this.clock.now(), by: who.staffId!, reason });
       await this.audit.record("update", "Invoice (voided)", patientId, tx);
       return voided;
