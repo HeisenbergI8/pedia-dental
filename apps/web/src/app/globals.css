@@ -60,7 +60,7 @@
   --color-logo-smile: #5b908e;
   --color-logo-ink: #221a4f;
 
-  /* Logo crayons. Decorative only (logo, loader, brand strips, portal illustration). Never status:
+  /* Logo crayons. Decorative (logo, loader, brand strips, portal illustration), and the people on the welcome page (text: on-crayon). Never status:
      orange would compete with the clinical alert colours. */
   --color-crayon-orange: #e07a48;
   --color-crayon-purple: #694ab4;
@@ -69,6 +69,7 @@
   --color-crayon-yellow: #f2c35c;
   --color-crayon-pink: #f2c8c0;
   --color-crayon-outline: #1d1d1f;
+  --color-on-crayon: #111c1e; /* text on a crayon fill (the welcome page's people), constant in both themes: 5.9:1 on orange, the darkest */
   /* Clinical alerts only (allergies, conditions). Never decorative. */
   --color-alert: #8a3b00; /* 6.6:1 on alert-bg */
   --color-alert-bg: #fdecd9;

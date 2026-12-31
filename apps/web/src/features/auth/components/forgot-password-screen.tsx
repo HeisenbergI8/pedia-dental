@@ -8,11 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRequestReset } from "@/features/portal/api";
 import { formatPhone } from "@/lib/format";
+import { PRIMOLAR_PHONE } from "@/lib/primolar-contact";
 import { EnterCodeScreen } from "./enter-code-screen";
 import { AuthCard } from "./set-password-screen";
-
-/** Primolar's own number, public on purpose: a locked-out Owner can't sign in to see Contact support. */
-const PRIMOLAR_PHONE = "09628446853";
 
 /**
  * A parent asks for a reset code by text (B11 decisions 6, 19), then types it (EnterCodeScreen). The answer is the same whether or not the number has an

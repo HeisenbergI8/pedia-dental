@@ -62,6 +62,7 @@ TanStack Query · React Hook Form + Zod 4 · Zustand (UI state, plus the demo se
 | Access gate | `apps/web/src/mocks/access.ts` | Route → permission (`RULES`), 401 / 403, parent ownership. `/operator/*` branches off before `sessionOf` (`operatorRefusal`); `/signups/*` and `/legal/*` too (`publicRefusal`, deny-by-default `PUBLIC_RULES`) |
 | Operator console | `apps/web/src/features/operator/`, `apps/web/src/app/operator/` | Primolar's console: clinic accounts, tiers, Owners, usage counts; sign-ups (record payment, fix, reject, approve), the price list, Set branding for Design it for me clinics; each clinic's subscription (record a month's payment, cancel); text top-up receipts in Payments to check (first in the list), support details and each clinic's named contact. Its own sign-in, session store and routes; never a clinic user |
 | Public sign-up | `apps/web/src/features/signup/`, `apps/web/src/app/get-started/` | Get started form and the status page by reference. No sign-in; `/signups/*` answered outside every clinic |
+| Welcome page | `apps/web/src/features/welcome/`, `apps/web/src/app/welcome/` | One public link for every clinic: each person's video, guide and way in. No sign-in, no API. Files in `apps/web/public/onboarding/`; lesson times in `content.ts` change with the videos |
 | Audit log | `apps/web/src/features/audit/` | B13c2a: `useAuditLog` (`useInfiniteQuery`, the cursor), the Settings → Privacy screen, the `GET /audit-log` handler |
 | Privacy requests | `apps/web/src/features/privacy-requests/` | B13c2b-1: the register's hooks, its card and dialogs in Settings → Privacy, and the `/privacy-requests` handlers (restriction on an approved erasure) |
 | Infrastructure | `packages/infra/` (`@pedia/infra`) | Terraform for Google Cloud: Cloud Run service and release job, Cloud SQL, Cloud Storage, Secret Manager, Artifact Registry, alerts, budget, the GitHub deploy identity; settings in `terraform.tfvars`; runbooks in `runbooks/`. Tests read the `.tf` files offline |
@@ -100,7 +101,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   components.
 - `apps/web/src/design/` holds guards that read source and render primitives: token contrast in both themes, no raw
   hex outside `globals.css` / `manifest.ts` / `document-pdf.tsx` (the seed's stored brand colours live in
-  `packages/seed`, outside the guard), no dashed outlines, crayon strip and Fredoka only on login and portal, Primolar's logo only on the sign-in pages, the operator console and the public sign-up frame
+  `packages/seed`, outside the guard), no dashed outlines, crayon strip and Fredoka only on login and portal, Primolar's logo only on the sign-in pages, the operator console, the public sign-up frame and the welcome page
   (`design-branding.test.ts`). A failing guard means the system was bypassed. Fix the component, not the guard.
 - Tailwind v4's bare `border` is `currentColor`. `globals.css` restores `line` as the default, so a darker edge is
   always named (`border-input`, `border-alert-line`).
@@ -139,7 +140,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   letterhead's ring (react-pdf) and a colour not yet any account's: the preview and swatches in
   `features/clinic/components/brand-fields.tsx` and the console's sign-up Look card. The clinic's logo comes from `ClinicContext.logoUrl` through
   `ClinicLogo`. Primolar's wordmark appears only on sign-in, the operator console, the cold-start loader and
-  `PoweredByPrimolar`, plus the public sign-up frame.
+  `PoweredByPrimolar`, plus the public sign-up frame and the welcome page.
 - Custom letterhead (D11): every clinic starts on the standard header (logo and branch address). Clinic and Pro may add
   their own lines or upload a letterhead image (`GET/PUT /clinic/letterhead`, `/clinic/letterhead/image`;
   `letterheadProblem`, `LETTERHEAD_IMAGE_RULES`). Documents read it through `useDocumentSources`
