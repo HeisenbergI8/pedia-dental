@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import { AccountOverview, ClinicContext, ClinicUsage, FAILURE, GB, PortalAccess, PortalInvite, TOPUP_TRIAL, INVITE_QR_ONLY, storageFullMessage, trialEndsOn } from "@pedia/shared";
@@ -53,6 +53,10 @@ describe("storage (decisions 1, 16)", () => {
 });
 
 describe("texts (decisions 2, 3, 18, 19)", () => {
+  // 10 AM in Manila today: after 8 PM a text waits for the morning, which on a month's last night counts in the next month.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${today()}T10:00:00+08:00`) }));
+  afterEach(() => void vi.useRealTimers());
+
   it("logs a template text past the month's parts as not sent", async () => {
     selectTenant("clinic_ngiti");
     const kid = ngiti().patients.find((p) => !p.privacyChoices?.some((c) => !c.reminders))!;
