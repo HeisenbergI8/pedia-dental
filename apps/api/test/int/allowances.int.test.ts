@@ -124,7 +124,7 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
       }),
     );
   /** A queued 1-part text with its outbox row, due now. */
-  const queued = async (id: string, kind: "appointment_reminder" | "portal_invite") => {
+  const queued = async (id: string, kind: "appointment_reminder" | "portal_invite" | "post_extraction") => {
     await inClinic(NGITI, () =>
       prisma.message.create({
         data: { id, clinicId: NGITI, patientId: child.id, kind, to: child.guardians[0]!.phone, recipientName: "x", body: "See you tomorrow.", status: "queued", sendAt: clock.now(), createdAt: clock.now() },
@@ -266,8 +266,10 @@ describe("texts (decisions 2, 3, 18, 19, E9)", () => {
       }),
     );
     await queued("reminder_cap", "appointment_reminder");
+    await queued("care_cap", "post_extraction"); // care goes at any hour, but not past the cap
     await app.get(OutboxWorker).drain();
     expect(await statusOf("reminder_cap")).toBe("queued"); // not failed: it waits
+    expect(await statusOf("care_cap")).toBe("queued");
     const row = await prisma.outboxMessage.findFirstOrThrow({ where: { kind: MESSAGE_SEND, payload: { equals: { messageId: "reminder_cap" } } } });
     const tomorrow = new Date(new Date(`${day}T00:00:00+08:00`).getTime() + 24 * 3_600_000);
     expect(row.availableAt).toEqual(new Date(tomorrow.getTime() + 8 * 3_600_000)); // the next sending morning, 8 AM Manila
