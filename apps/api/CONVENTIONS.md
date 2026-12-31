@@ -31,7 +31,7 @@ Idempotency-Key, gapless receipt numbers), voiding a bill made by mistake, refun
 in the patient list and header, the day's collections and the financial dashboard, served in `hybrid`. B9: parent
 texts queued in the transaction of the change that causes them (booking, move, no-show, a signed note, the due list's
 recall text, the birthday greeting and its daily job), consent checked when queued, sent exactly once by the outbox
-worker inside 8 AM–8 PM Manila (the log driver until `SEMAPHORE_API_KEY` is set), retried then shown as failed, and the
+worker inside 8 AM–8 PM Manila, care after a treatment at any hour (the log driver until `SEMAPHORE_API_KEY` is set), retried then shown as failed, and the
 patient list's "no contact" and Today's greeting ticks, served in `hybrid`. B10: clinical photos and parents'
 documents (uploads streamed through the API, checked, then stored; reads are a 302 to a 5-minute private link), the
 issued-documents log with the mock's checks, S3 storage (local disk without `S3_BUCKET`), the patient photo off
@@ -698,6 +698,7 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
   - SMS only, through Semaphore; no email in B9 (1). One platform-owned Semaphore account (2) and one shared sender
     name, with the clinic's name in the text (3); "PRIMOLAR" (18, set once Semaphore approves it).
   - Texts go out 8 AM–8 PM Manila only; anything due outside waits until 8 AM, at queue time and again at send time (4).
+    Care after a treatment (`isAftercareText`) goes at any hour, once its note is signed (2026-12-31).
   - A failed send retries about 1, 5 and 30 minutes later, then shows as failed with its reason; no Resend (5). A
     number that isn't a Philippine mobile fails at once, "No phone number" (12). An in-doubt send is never resent (13).
   - Texts go to the primary guardian's phone only (6). Consent is checked when a text is queued; a reminders "no"

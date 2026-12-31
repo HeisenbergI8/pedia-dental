@@ -57,6 +57,8 @@ export const NOTE_MESSAGES: Partial<Record<string, MessageKind>> = {
   pulpotomy: "post_pulpotomy",
   fluoride: "fluoride_instructions",
 };
+/** Care after a treatment: it only helps right away, so it goes at any hour (nextSendingTime). */
+export const isAftercareText = (kind: string | undefined) => (Object.values(NOTE_MESSAGES) as (string | undefined)[]).includes(kind ?? "");
 
 /** Which instructions a booking sends before the visit, by Appointment.procedureCode. Data, like NOTE_MESSAGES. */
 export const PROCEDURE_PRE_MESSAGES: Partial<Record<string, MessageKind>> = {

@@ -1,6 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_CLINIC_ID, seedPlatform } from "@pedia/seed";
-import type { Patient } from "@pedia/shared";
+import type { MessageKind, Patient } from "@pedia/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hasher } from "../../src/auth/hashing";
 import { FixedClock } from "../../src/common/clock";
@@ -27,8 +27,8 @@ let b: INestApplication;
 const child = db.patients.find((p) => !p.privacyChoices?.some((c) => !c.reminders) && /^09\d{9}$/.test(p.guardians.find((g) => g.isPrimary)!.phone))!;
 const inTx = <T>(app: INestApplication, fn: (tx: Tx) => Promise<T>) => inClinic(DEMO_CLINIC_ID, () => runInTransaction(app.get(PrismaService), fn));
 /** A text due now (the birthday kind: no appointment needed). */
-const queueOne = async (patient: Patient = child) =>
-  (await inTx(a, (tx) => a.get(MessageQueueService).queue(tx, { kind: "birthday", patientId: child.id, sendAt: clock.now().toISOString() }, patient)))!.id;
+const queueOne = async (patient: Patient = child, kind: MessageKind = "birthday") =>
+  (await inTx(a, (tx) => a.get(MessageQueueService).queue(tx, { kind, patientId: child.id, sendAt: clock.now().toISOString() }, patient)))!.id;
 const message = (id: string) => inClinic(DEMO_CLINIC_ID, () => prisma.message.findUniqueOrThrow({ where: { id } }));
 const outboxOf = async (id: string) => (await prisma.outboxMessage.findMany({ where: { kind: MESSAGE_SEND } })).find((o) => (o.payload as { messageId: string }).messageId === id)!;
 const drainAll = async (...apps: INestApplication[]) => {
@@ -158,6 +158,27 @@ describe("sending texts on MySQL", () => {
     await drainAll(a);
     expect(calls).toHaveLength(2);
     expect(await message(id)).toMatchObject({ status: "sent" });
+  });
+
+  it("sends care after a treatment at any hour, and holds a text of another kind until 8 AM", async () => {
+    clock.set(at("2026-10-20T21:30:00"));
+    const care = [await queueOne(child, "post_extraction"), await queueOne(child, "post_pulpotomy"), await queueOne(child, "fluoride_instructions")];
+    const greeting = await queueOne();
+    await drainAll(a);
+    for (const id of care) expect(await message(id)).toMatchObject({ status: "sent", sendAt: clock.now(), sentAt: clock.now() });
+    expect(calls.map((c) => c.messageId).sort()).toEqual([...care].sort());
+    expect(await message(greeting)).toMatchObject({ status: "queued", sendAt: at("2026-10-21T08:00:00") });
+  });
+
+  it("retries care after a treatment at night", async () => {
+    clock.set(at("2026-10-20T19:59:00"));
+    const id = await queueOne(child, "post_extraction");
+    provide(a, new SmsUnavailable(), "ok");
+    await drainAll(a);
+    expect((await message(id)).status).toBe("queued");
+    clock.set(at("2026-10-20T20:05:00"));
+    await drainAll(a);
+    expect((await message(id)).status).toBe("sent");
   });
 
   it("sends nothing for a text withdrawn before its time", async () => {

@@ -50,7 +50,7 @@ export class MessageQueueService {
 
   private async write(tx: Tx, e: MessageEvent, patient: Patient, refs: Refs, extra: { greetingYear?: number }): Promise<Message | undefined> {
     const now = this.clock.now();
-    const sendAt = nextSendingTime(new Date(Math.max(Date.parse(e.sendAt), now.getTime())));
+    const sendAt = nextSendingTime(new Date(Math.max(Date.parse(e.sendAt), now.getTime())), e.kind);
     const composed = composeMessage(
       { ...e, sendAt: sendAt.toISOString() },
       { ...refs, patients: [patient] },

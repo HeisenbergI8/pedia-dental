@@ -26,8 +26,8 @@ export function queueMessage(e: MessageEvent): Message | undefined {
   const patient = db.patients.find((p) => p.id === e.patientId);
   if (patient && choiceDeclined(patient, "reminders")) return undefined;
   const refs = { templates: db.messageTemplates, patients: db.patients, staff: db.staff, clinicName: currentAccount().name };
-  // Decision 4: inside sending hours. Decision 12: no usable number fails at once (the API's queue does the same).
-  const sendAt = nextSendingTime(new Date(e.sendAt)).toISOString();
+  // Decision 4: inside sending hours, care after a treatment excepted. Decision 12: no usable number fails at once (the API's queue does the same).
+  const sendAt = nextSendingTime(new Date(e.sendAt), e.kind).toISOString();
   const composed = composeMessage({ ...e, sendAt }, refs, { id: crypto.randomUUID(), clinicId: currentClinicId(), createdAt: new Date().toISOString() });
   const unusable = composed && !smsNumber(composed.to) && FAILURE.noPhone;
   // B12 decisions 2, 3, 19: past the month's parts, a template text is logged as not sent and never sent later.

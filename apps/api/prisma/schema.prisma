@@ -493,7 +493,7 @@ model Message {
   /// The rendered body: a 480-character template can render longer, so TEXT.
   body          String            @db.Text
   status        MessageStatus     @default(queued)
-  /// When it goes out: already inside sending hours (nextSendingTime, E4).
+  /// When it goes out: already inside sending hours, care after a treatment excepted (nextSendingTime, E4).
   sendAt        DateTime
   appointmentId String?
   noteId        String?

@@ -91,7 +91,6 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
   async handle({ payload }: OutboxEnvelope): Promise<void> {
     const { messageId } = payload as { messageId: string };
     const now = this.clock.now();
-    const open = nextSendingTime(now);
 
     const claim = await runInTransaction(this.prisma, async (tx): Promise<Claim> => {
       // B12 E9: the clinic's account row first, so this clinic's claims run one at a time and the month's count is exact.
@@ -108,7 +107,9 @@ export class MessageSendHandler implements OutboxHandler, OnModuleInit {
         await this.settled(tx, m);
         return { permanent: FAILURE.clinicPaused };
       }
-      // Decision 4: a retry that lands at night waits, without spending a try. An invite or reset goes at any hour (B11 decision 12).
+      // Decision 4: a retry that lands at night waits, without spending a try. An invite or reset goes at any hour (B11 decision 12),
+      // and so does care after a treatment (nextSendingTime).
+      const open = nextSendingTime(now, m.kind);
       if (open > now && !isAccountText(m.kind)) return { defer: open };
       if (m.dispatchedAt) {
         // A previous try reached the provider and never recorded an outcome (a crash, a timeout): don't risk a second text.
