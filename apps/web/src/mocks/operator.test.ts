@@ -27,6 +27,7 @@ import {
   SupportContact,
   SupportSettings,
   trialEndsOn,
+  trialSignInEndsOn,
 } from "@pedia/shared";
 import { read } from "@/design/source";
 import { signupFormData } from "@/features/signup/form-data";
@@ -36,6 +37,7 @@ import { today } from "./clock";
 import { currentClinicId, platform } from "./db";
 import { DEMO_PASSWORD } from "./demo-accounts";
 import { handlers } from "./handlers";
+import { beginTrial } from "./subscriptions";
 import { staffAcknowledged } from "@pedia/seed";
 
 const server = setupServer(...handlers);
@@ -314,8 +316,8 @@ describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
     Object.assign(platform, { foundingSlotsLeft: 3, foundingSlotsTotal: 5 });
     const made = await api("/operator/accounts", CreateAccountResult, multipart(trialOf("Sinag Kids Dental", "sinag")));
     sinag = made.overview.account.id;
-    const endsOn = trialEndsOn(today());
-    expect(made.overview).toMatchObject({ account: { status: "active" }, trial: { endsOn, daysLeft: 3 }, usage: { texts: { limit: 0 } } });
+    const endsOn = trialSignInEndsOn(today());
+    expect(made.overview).toMatchObject({ account: { status: "active" }, trial: { endsOn, daysLeft: 14, waiting: true }, usage: { texts: { limit: 0 } } });
     expect(platform.foundingSlotsLeft).toBe(2);
     const view = await api(`/operator/accounts/${sinag}/subscription`, SubscriptionView);
     expect(view).toMatchObject({ state: "trial", payments: [], pausedFor: null, trial: { startedOn: today(), endsOn, quote: { setupFee: 0, designAddOn: 0 } } });
@@ -345,6 +347,8 @@ describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
 
   it("adds 3 more days again and again, and ends a trial at once, giving its slot back; neither works on a paid clinic", async () => {
     asOperator();
+    expect(await status(action(sinag, "extend"))).toBe(409); // still waiting for its Owner
+    expect(beginTrial(sinag)).toBe(true);
     const endsOn = trialEndsOn(today());
     expect((await action(sinag, "extend")).trial!.endsOn).toBe(trialEndsOn(endsOn));
     expect((await action(sinag, "extend")).trial!.endsOn).toBe(trialEndsOn(trialEndsOn(endsOn)));

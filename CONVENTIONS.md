@@ -159,7 +159,7 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   (`domain/signup.ts`): "FREE", never "waived". Routes: `GET /signups/founding-promo`, `GET`/`PUT /operator/founding-promo`.
 - Free trial (2026-12-10, `.claude/plans/feature-free-trial-plan/decisions.md`): only the console starts one (New clinic
   account → Payment → Free 3-day trial; `CreateAccountInput.start`). It is a `Subscription` with `paidMonths: 0` and
-  `trial: { endsOn, slot }`: `endsOn` (`trialEndsOn`, 3 days on) is the first locked day, and every screen names the last
+  `trial: { endsOn, slot, waiting? }`: `endsOn` (`trialEndsOn`, 3 days on) is the first locked day, and every screen names the last
   usable day (`trialLastDay`). It takes a founding slot if one is left (`slot`); the settle on `endsOn` pauses it with
   the `trial` cause (billing-only, as `overdue`: `BILLING_ONLY_PAUSES`) and gives the slot back once (`returnSlot`). No
   invoice until it pays; the first payment (by hand or a confirmed receipt) converts it: anchor = that day, one paid
@@ -167,6 +167,11 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   no texts (limit 0; security texts still go), a text top-up is refused
   (`TOPUP_TRIAL`; portal invites work, they are a QR code), Cancel and Reactivate are refused, and a plan change applies at once. Ops can Add 3 more days (also
   reopens a locked one) or End trial now (`POST /operator/accounts/:id/trial/extend|end`).
+  **It starts at the Owner's first sign-in** (2026-12-31, `.claude/plans/feature-trial-first-sign-in-plan/implementation-log.md`):
+  a new trial is `waiting`, with `endsOn` the first day it is too late to start (`trialSignInEndsOn`, 14 days on). The Owner
+  signing in on a password they chose starts the 3 days that day (`beginTrial`, from `AuthService.open`; the mock's
+  `beginOwnersTrial`). Not in time: the settle pauses it as any ended trial, and the extend route starts the 3 days that
+  day (Start the 3 days now); while still waiting that route is refused. `waiting` is sent only when true, never false.
 - Subscriptions (billing #25–#30): one per clinic in `Platform.subscriptions`. Due dates come only from
   `subscriptionDueOn(anchor, paidMonths)` and every state from `subscriptionStatus` (`domain/subscription.ts`); a payment
   moves the schedule by one month, never by the date paid. The mock's "today" is `today()` (`mocks/clock.ts`); never

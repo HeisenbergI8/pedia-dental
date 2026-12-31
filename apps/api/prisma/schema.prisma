@@ -1405,6 +1405,10 @@ model Subscription {
   trialEndsOn    DateTime?          @db.Date
   /// Free trial (decision 7): the trial holds a Founding Clinic Promo slot. False once the slot goes back or is used.
   trialSlot      Boolean            @default(false)
+  /// Trial at first sign-in: the Owner hasn't signed in with their own password yet. While true, `trialEndsOn` is the
+  /// first day it is too late to start (never null, so every "is it a trial" read stays right) and `anchor` the day it
+  /// was created.
+  trialWaiting   Boolean            @default(false)
 }
 
 /// One month paid to Primolar and its invoice (billing #29, #33). Append-only. One per month: the race backstop.

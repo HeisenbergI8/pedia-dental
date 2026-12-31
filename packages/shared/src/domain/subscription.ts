@@ -30,6 +30,21 @@ export type SubscriptionStanding = { state: SubscriptionState; nextDue: string; 
  */
 export const TRIAL_DAYS = 3;
 export const trialEndsOn = (from: string) => isoDay(addDays(parseISO(from), TRIAL_DAYS));
+/**
+ * Trial at first sign-in (decisions 2, 6): a new trial waits for its Owner. `endsOn` is then the sign-in deadline's first
+ * locked day: created 1 January → they can start it up to 14 January → it lapses on the 15th.
+ */
+export const TRIAL_SIGN_IN_DAYS = 14;
+export const trialSignInEndsOn = (from: string) => isoDay(addDays(parseISO(from), TRIAL_SIGN_IN_DAYS));
+/**
+ * How a trial that never started was locked: its 14 days ran out, or Primolar ended it before that (End trial now moves
+ * `endsOn` to that day). `startedOn` is still the day it was created.
+ */
+export const trialRanOutUnstarted = (t: { startedOn: string; endsOn: string }) => t.endsOn >= trialSignInEndsOn(t.startedOn);
+/** Decision 7: Add 3 more days on a trial still waiting for its Owner. */
+export const TRIAL_NOT_STARTED = "This free trial hasn't started yet. Its 3 days start when the Owner signs in and chooses their password.";
+/** Decision 8: Reactivate on a trial that lapsed before its Owner signed in. */
+export const TRIAL_NEVER_STARTED = "This clinic's free trial ended before the Owner signed in. Record the payment, or start the 3 days now, to reopen it.";
 /** Decision 10, Add 3 more days: from the later of the trial's end and today, so a locked trial gets 3 usable days too. */
 export const extendedTrialEnd = (endsOn: string, today: string) => trialEndsOn(endsOn > today ? endsOn : today);
 /** Usable days left, today included: 3 on the first day, 1 on the last, 0 once locked. */

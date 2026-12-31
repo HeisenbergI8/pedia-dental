@@ -78,9 +78,9 @@ export class OperatorAccountsController {
     return this.subscriptions.cancel(await this.accounts.exists(id));
   }
 
-  /** Free trial, decision 10: Add 3 more days (repeatable). */
+  /** Free trial, decision 10: Add 3 more days (repeatable), or Start the 3 days now on one that never started. The detail is true of both. */
   @Post(":id/trial/extend")
-  @OperatorAudited({ action: "update", record: "Subscription", detail: "Free trial extended by 3 days" })
+  @OperatorAudited({ action: "update", record: "Subscription", detail: "Free trial: 3 days given" })
   @HttpCode(200)
   async extendTrial(@Param("id") id: string): Promise<SubscriptionView> {
     return this.subscriptions.extendTrial(await this.accounts.exists(id));

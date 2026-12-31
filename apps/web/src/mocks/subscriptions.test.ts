@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { z } from "zod";
 import {
-  AccountOverview, BILLING_ONLY_MESSAGE, CONFIDENTIALITY_NOTICE, ClinicContext, CreateAccountResult, DEFAULT_OPENING_HOURS, Session, SubscriptionView,
+  AccountOverview, BILLING_ONLY_MESSAGE, CONFIDENTIALITY_NOTICE, TRIAL_NEVER_STARTED, TRIAL_NOT_STARTED, ClinicContext, CreateAccountResult, DEFAULT_OPENING_HOURS, Session, SubscriptionView,
   downgradeProblem, type CreateAccountInput,
 } from "@pedia/shared";
 import { staffEmail } from "@pedia/seed";
@@ -278,17 +278,18 @@ describe("B12 decision 25: a clinic paused for non-payment", () => {
 describe("free trial (decisions 3, 4, 6, 7, 9, 10, 12, 13, 19)", () => {
   const message = (p: Promise<unknown>) => p.then(() => "", (e: ApiError) => e.message);
   const NEW_PASSWORD = "EXAMPLE-chosen-at-first-sign-in";
+  const trialInput = (name: string, slug: string): CreateAccountInput => ({
+    account: { name, contactEmail: `hello@${slug}.demo`, tin: "456-789-012", tier: "small" },
+    branch: { name: "Silang", address: "3 Rizal Street, Silang, Cavite", phone: "(046) 400 0300", openingHours: DEFAULT_OPENING_HOURS },
+    owner: { fullName: `Dr. ${name}`, email: `owner@${slug}.demo`, role: "dentist" },
+    branding: { choice: "default" },
+    start: "trial",
+    signedOnFile: true,
+    signedOn: "2026-12-01",
+  });
   /** A trial clinic made in the console, and its Owner's session once they have chosen a password. */
   async function startTrial(name: string, slug: string) {
-    const input: CreateAccountInput = {
-      account: { name, contactEmail: `hello@${slug}.demo`, tin: "456-789-012", tier: "small" },
-      branch: { name: "Silang", address: "3 Rizal Street, Silang, Cavite", phone: "(046) 400 0300", openingHours: DEFAULT_OPENING_HOURS },
-      owner: { fullName: `Dr. ${name}`, email: `owner@${slug}.demo`, role: "dentist" },
-      branding: { choice: "default" },
-      start: "trial",
-      signedOnFile: true,
-      signedOn: "2026-12-01",
-    };
+    const input = trialInput(name, slug);
     asOperator();
     const made = await api("/operator/accounts", CreateAccountResult, { method: "POST", body: signupFormData(input) });
     cookies();
@@ -307,6 +308,92 @@ describe("free trial (decisions 3, 4, 6, 7, 9, 10, 12, 13, 19)", () => {
   };
   const small = () => platform.prices.plans.small;
   const mid = () => platform.prices.plans.mid;
+  /** A trial just made in the console: its Owner hasn't signed in. `choose` is their first sign-in and own password. */
+  async function waitingTrial(name: string, slug: string) {
+    const email = `owner@${slug}.demo`;
+    asOperator();
+    const made = await api("/operator/accounts", CreateAccountResult, { method: "POST", body: signupFormData(trialInput(name, slug)) });
+    const login = (password: string) => (cookies(), api("/auth/login", Session, send("POST", { email, password })));
+    const choose = async () => {
+      asStaff((await login(made.temporaryPassword)).token);
+      const own = await api("/auth/password", Session, send("POST", { current: made.temporaryPassword, next: NEW_PASSWORD }));
+      asStaff(own.token);
+      return own;
+    };
+    const view = () => (asOperator(), subscription(made.overview.account.id));
+    return { id: made.overview.account.id, temporaryPassword: made.temporaryPassword, login, choose, view };
+  }
+  const extend = (id: string) => (asOperator(), api(`/operator/accounts/${id}/trial/extend`, SubscriptionView, send("POST")));
+
+  it("waits for the Owner: the temporary password alone doesn't start the 3 days, choosing their own does, once", async () => {
+    setToday("2026-12-10");
+    const t = await waitingTrial("Alon Kids Dental", "alon");
+    expect((await t.view()).trial).toMatchObject({ startedOn: "2026-12-10", endsOn: "2026-12-24", waiting: true });
+    expect(await message(extend(t.id))).toBe(TRIAL_NOT_STARTED);
+    setToday("2026-12-14");
+    await t.login(t.temporaryPassword);
+    expect((await t.view()).trial).toMatchObject({ waiting: true });
+    await t.choose();
+    expect(await t.view()).toMatchObject({ state: "trial", daysUntilDue: 3, trial: { startedOn: "2026-12-14", endsOn: "2026-12-17" } });
+    expect((await t.view()).trial).not.toHaveProperty("waiting");
+    setToday("2026-12-15");
+    await t.login(NEW_PASSWORD); // the next sign-in moves nothing
+    expect((await t.view()).trial).toMatchObject({ endsOn: "2026-12-17" });
+    await api(`/operator/accounts/${t.id}/trial/end`, SubscriptionView, send("POST")); // so its slot can't come back in a later case
+  });
+
+  it("pauses a trial whose Owner never signed in within 14 days, giving its slot back; starting it then gives 3 days from today", async () => {
+    setToday("2026-12-10");
+    Object.assign(platform, { foundingSlotsLeft: 3, foundingSlotsTotal: 5 });
+    const t = await waitingTrial("Bato Kids Dental", "bato");
+    expect(platform.foundingSlotsLeft).toBe(2);
+    setToday("2026-12-23"); // the 14th day
+    expect((await t.view()).state).toBe("trial");
+    setToday("2026-12-24");
+    expect(await t.view()).toMatchObject({ state: "trial_ended", pausedFor: "trial", trial: { waiting: true } });
+    expect([accountById(t.id)!.status, platform.foundingSlotsLeft]).toEqual(["suspended", 3]);
+    expect((await t.choose()).user.billingOnly).toBe(true); // too late to start it by signing in
+    expect((await t.view()).trial).toMatchObject({ waiting: true });
+    expect(await message(api(`/operator/accounts/${t.id}/reactivate`, AccountOverview, send("POST")))).toBe(TRIAL_NEVER_STARTED);
+    setToday("2026-12-28");
+    expect(await extend(t.id)).toMatchObject({ state: "trial", pausedFor: null, trial: { startedOn: "2026-12-28", endsOn: "2026-12-31" } });
+    await t.login(NEW_PASSWORD);
+    expect((await t.view()).trial).toMatchObject({ endsOn: "2026-12-31" });
+    expect([accountById(t.id)!.status, platform.foundingSlotsLeft]).toEqual(["active", 3]);
+  });
+
+  it("starts it on the 14th day, the last one, and gives all 3 days", async () => {
+    setToday("2026-12-10");
+    const t = await waitingTrial("Lawa Kids Dental", "lawa");
+    setToday("2026-12-23");
+    await t.choose();
+    setToday("2026-12-24");
+    expect(await t.view()).toMatchObject({ state: "trial", daysUntilDue: 2, trial: { startedOn: "2026-12-23", endsOn: "2026-12-26" } });
+    await api(`/operator/accounts/${t.id}/trial/end`, SubscriptionView, send("POST")); // so its slot can't come back in a later case
+  });
+
+  it("takes a payment before the Owner signs in: a normal paid month from that day, no longer waiting", async () => {
+    setToday("2026-12-12");
+    const t = await waitingTrial("Dahon Kids Dental", "dahon");
+    asOperator();
+    expect(await pay(t.id, "2026-12-12")).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-12" });
+    await t.choose();
+    expect(await t.view()).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-12" });
+  });
+
+  it("confirms a receipt sent after the trial lapsed, even once its 3 days were started", async () => {
+    setToday("2026-12-10");
+    const t = await waitingTrial("Ulan Kids Dental", "ulan");
+    setToday("2026-12-24");
+    await t.choose();
+    await api("/auth/acknowledgement", Session, send("POST", { kind: "confidentiality", version: CONFIDENTIALITY_NOTICE.version }));
+    const sent = await sendReceipt("GC 3333");
+    setToday("2026-12-25");
+    await extend(t.id);
+    await api(`/operator/receipts/${sent.receipts[0]!.id}/confirm`, z.unknown(), send("POST", { method: "gcash", paidOn: "2026-12-25" }));
+    expect(await t.view()).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-25" });
+  });
+
   let sinag: Awaited<ReturnType<typeof startTrial>>;
 
   it("keeps a trial open through its last day, then pauses it: the Owner signs in to pay only, and its slot comes back once", async () => {

@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
-  BILLING_ONLY_PAUSES, RECEIPT_RULES, ReceiptUploadInput, billedTier, downgradeProblem, extendedTrialEnd, isTierUpgrade, keptPrice, nextBoundary,
-  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, trialEndsOn, trialQuote, unpaidFrom, upfrontLines, vatPart,
-  type AccountStatus, type AmountDue, type ConfirmReceiptInput, type RecordUpfrontPaymentInput, type Subscription,
+  BILLING_ONLY_PAUSES, RECEIPT_RULES, ReceiptUploadInput, TRIAL_NEVER_STARTED, TRIAL_NOT_STARTED, billedTier, downgradeProblem, extendedTrialEnd, isTierUpgrade, keptPrice, nextBoundary,
+  paidOnProblem, settleStep, subscriptionDueOn, subscriptionMonthLine, subscriptionStatus, trialEndsOn, trialQuote, trialSignInEndsOn, unpaidFrom, upfrontLines, vatPart,
+  type AccountStatus, type AmountDue, type ConfirmReceiptInput, type RecordUpfrontPaymentInput, type Role, type Subscription,
   type SubscriptionPayment, type SubscriptionView, type Tier, type UpfrontPayment,
 } from "@pedia/shared";
 import type { Request } from "express";
@@ -105,16 +105,41 @@ export class SubscriptionRecordsService {
     await this.insertPayment(tx, s.clinicId, payment, null);
   }
 
-  /** Free trial (decisions 3, 7, 14): anchored today, nothing paid, locked from TRIAL_DAYS days on. No invoice, no payment. */
+  /** Free trial (decisions 7, 14): nothing paid, no invoice. It waits for its Owner (beginTrial) for TRIAL_SIGN_IN_DAYS days. */
   async startTrial(tx: Tx, s: { clinicId: string; slot: boolean }): Promise<void> {
     const today = this.clock.today();
     await tx.subscription.create({
       data: {
         clinicId: s.clinicId, anchor: new Date(`${today}T00:00:00.000Z`), paidMonths: 0,
-        trialEndsOn: new Date(`${trialEndsOn(today)}T00:00:00.000Z`), trialSlot: s.slot,
+        trialEndsOn: new Date(`${trialSignInEndsOn(today)}T00:00:00.000Z`), trialSlot: s.slot, trialWaiting: true,
       },
       select: { clinicId: true },
     });
+  }
+
+  /** The 3 days, today the first: what starting a waiting trial writes. */
+  private startedToday() {
+    const today = this.clock.today();
+    return { anchor: new Date(`${today}T00:00:00.000Z`), trialEndsOn: new Date(`${trialEndsOn(today)}T00:00:00.000Z`), trialWaiting: false };
+  }
+
+  /**
+   * Trial at first sign-in: the Owner is signing in with a password they chose, so their 3 days start today. Once only:
+   * read again under both locks, so two sign-ins at one moment start it once. Nothing to do for a clinic not waiting, one
+   * paused, or one past its deadline (the settle pauses it).
+   */
+  async beginTrial(clinicId: string, owner: { id: string; name: string; role: Role }): Promise<void> {
+    if (!(await this.prisma.subscription.findUnique({ where: { clinicId }, select: { trialWaiting: true } }))?.trialWaiting) return;
+    await asClinic(clinicId, () =>
+      runInTransaction(this.prisma, async (tx) => {
+        const account = await this.lockAccount(tx, clinicId);
+        await this.lock(tx, clinicId);
+        const { trial } = await this.mustRead(tx, clinicId);
+        if (!trial?.waiting || account.status !== "active" || trial.endsOn <= this.clock.today()) return;
+        await tx.subscription.update({ where: { clinicId }, data: this.startedToday(), select: { clinicId: true } });
+        await this.audit.recordFor(tx, owner, "update", "Free trial (started)", this.clock.now());
+      }),
+    );
   }
 
   private async insertPayment(tx: Tx, clinicId: string, p: SubscriptionPayment, receiptId: string | null): Promise<void> {
@@ -156,7 +181,7 @@ export class SubscriptionRecordsService {
       receipts: await this.receipts.ofClinic(clinicId, db),
       paymentQr: await this.settings.qr(db),
       today,
-      trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, quote } : null,
+      trial: sub.trial && quote ? { startedOn: sub.anchor, endsOn: sub.trial.endsOn, ...(sub.trial.waiting && { waiting: true as const }), quote } : null,
     };
   }
 
@@ -267,7 +292,7 @@ export class SubscriptionRecordsService {
     const lifts = pause === "trial"; // a pause made by hand stays (#27)
     await tx.subscription.update({
       where: { clinicId },
-      data: { anchor: new Date(`${anchor}T00:00:00.000Z`), paidMonths: 1, trialEndsOn: null, trialSlot: false, ...(lifts && { pause: null }) },
+      data: { anchor: new Date(`${anchor}T00:00:00.000Z`), paidMonths: 1, trialEndsOn: null, trialSlot: false, trialWaiting: false, ...(lifts && { pause: null }) },
       select: { clinicId: true },
     });
     if (lifts) await tx.clinicAccount.update({ where: { id: clinicId }, data: { status: "active" }, select: { id: true } });
@@ -382,6 +407,7 @@ export class SubscriptionRecordsService {
   /**
    * Decision 10, Add 3 more days (repeatable): from the later of the trial's end and today (extendedTrialEnd). A locked
    * trial reopens at once: the settle in the same transaction lifts its `trial` pause. A returned slot stays returned.
+   * One that ended before its Owner signed in starts its 3 days today; one still waiting has no days to add to.
    */
   async extendTrial(clinicId: string): Promise<SubscriptionView> {
     await runInTransaction(this.prisma, async (tx) => {
@@ -390,8 +416,10 @@ export class SubscriptionRecordsService {
       const sub = await this.mustRead(tx, clinicId);
       if (!sub.trial) throw new ConflictException(NOT_ON_TRIAL);
       await this.refuseIfPurged(tx, clinicId);
-      const endsOn = extendedTrialEnd(sub.trial.endsOn, this.clock.today());
-      await tx.subscription.update({ where: { clinicId }, data: { trialEndsOn: new Date(`${endsOn}T00:00:00.000Z`) }, select: { clinicId: true } });
+      const today = this.clock.today();
+      if (sub.trial.waiting && sub.trial.endsOn > today) throw new ConflictException(TRIAL_NOT_STARTED);
+      const data = sub.trial.waiting ? this.startedToday() : { trialEndsOn: new Date(`${extendedTrialEnd(sub.trial.endsOn, today)}T00:00:00.000Z`) };
+      await tx.subscription.update({ where: { clinicId }, data, select: { clinicId: true } });
       await this.settleIn(tx, clinicId, account);
     });
     return this.view(clinicId);
@@ -421,7 +449,7 @@ export class SubscriptionRecordsService {
     const state = sub && subscriptionStatus(sub, this.clock.today()).state;
     if (state === "lapsed") return "This clinic's Primolar payment is past its grace period. Record the payment to reactivate it.";
     if (state === "ended") return "This clinic's subscription is cancelled and its paid month has ended.";
-    if (state === "trial_ended") return TRIAL_ENDED_REFUSAL;
+    if (state === "trial_ended") return sub?.trial?.waiting ? TRIAL_NEVER_STARTED : TRIAL_ENDED_REFUSAL;
     return undefined;
   }
 
@@ -494,7 +522,8 @@ export class SubscriptionRecordsService {
       const sub = await this.mustRead(tx, clinicId);
       if (sub.cancelledAt) throw new ConflictException(CANCELLED_NO_PAYMENTS);
       const periodStart = unpaidFrom(sub);
-      if (receipt.periodStart?.toISOString().slice(0, 10) !== periodStart) throw new ConflictException(RECEIPT_MONTH_PAID);
+      // A trial has one unpaid period, and starting a lapsed one moves its first day: its receipt is still for it.
+      if (!sub.trial && receipt.periodStart?.toISOString().slice(0, 10) !== periodStart) throw new ConflictException(RECEIPT_MONTH_PAID);
       if (receipt.amountDue !== (await this.dueNow(tx, sub, account.tier))) throw new ConflictException(AMOUNT_CHANGED);
       await this.recordPayment(tx, clinicId, account, { ...input, reference: receipt.reference }, receiptId);
       await this.receipts.decide(tx, receiptId, { status: "confirmed" });
