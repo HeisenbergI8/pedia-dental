@@ -4,15 +4,16 @@ import { DownloadIcon } from "lucide-react";
 import { toast } from "sonner";
 import { allergiesChecked, allergyConflicts, findDrug, uncheckedAllergies, type GenerateDocumentInput } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useSession } from "@/features/auth/access";
 import { useDocumentSources, useGenerateDocument } from "../api";
 import { buildDocument } from "../content";
 import { downloadPdf } from "../download";
+import { AllergyQuestion } from "./allergy-question";
 
 /**
  * Logs the document first (the server checks the issuer, the source record, S2 drugs and allergies), then
  * builds and saves the PDF. A refused document never becomes a file. A prescription for a child with an allergy the
- * check can't recognise asks first, on every download, and the answer is logged with the document.
+ * check can't recognise asks first, on every download; only a dentist can answer, and the answer is logged with it.
  */
 export function DownloadDocumentButton({ patientId, choice, label = "Download PDF", ariaLabel, variant = "default", onInvalid }: {
   patientId: string;
@@ -27,6 +28,7 @@ export function DownloadDocumentButton({ patientId, choice, label = "Download PD
   const generate = useGenerateDocument(patientId);
   const [busy, setBusy] = useState(false);
 
+  const roles = useSession()?.user.roles ?? [];
   const [confirming, setConfirming] = useState(false);
   const allergies = sources.data?.patient.allergies ?? [];
   const items = choice?.items ?? [];
@@ -61,24 +63,14 @@ export function DownloadDocumentButton({ patientId, choice, label = "Download PD
         <DownloadIcon aria-hidden /> {busy ? "Preparing" : label}
       </Button>
       {choice && (
-        <Dialog open={confirming} onOpenChange={setConfirming}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Check this allergy first: {unchecked.join(", ")}</DialogTitle>
-              <DialogDescription>
-                Primolar doesn&apos;t recognise it as a medicine, so it can&apos;t tell if it clashes with this prescription.{" "}
-                {sources.data?.staff.find((s) => s.id === choice.issuedBy)?.fullName ?? "The dentist"} signs it and must check it against:
-              </DialogDescription>
-            </DialogHeader>
-            <ul className="list-disc space-y-1 pl-5 text-sm">
-              {items.map((item, i) => <li key={i}>{findDrug(item.drugId)?.name ?? item.drugId}</li>)}
-            </ul>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setConfirming(false)}>Go back</Button>
-              <Button onClick={() => run({ ...choice, details: { ...choice.details, ...allergiesChecked(unchecked) } })}>The dentist checked it, download</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <AllergyQuestion
+          open={confirming}
+          unchecked={unchecked}
+          roles={roles}
+          medicines={items.map((i) => findDrug(i.drugId)?.name ?? i.drugId)}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => run({ ...choice, details: { ...choice.details, ...allergiesChecked(unchecked) } })}
+        />
       )}
     </>
   );

@@ -6,7 +6,7 @@ import { documentRefusal, documentTitle, type DocumentFacts } from "./documents.
 const dentist = { role: "dentist" as const, alsoRoles: [] };
 const desk = { role: "front_desk" as const, alsoRoles: [] };
 const bea = { firstName: "Bea", allergies: ["Penicillin", "Latex"] };
-const facts = (over: Partial<DocumentFacts> = {}): DocumentFacts => ({ issuer: dentist, sourceFits: true, patient: bea, ...over });
+const facts = (over: Partial<DocumentFacts> = {}): DocumentFacts => ({ issuer: dentist, sourceFits: true, patient: bea, signedInRoles: ["dentist"], ...over });
 const rx = (drugId: string): GenerateDocumentInput => ({ type: "prescription", issuedBy: "staff_reyes", items: [{ drugId, sig: "Give 5 mL.", quantity: "1 bottle" }] });
 const certificate: GenerateDocumentInput = { type: "dental_certificate", sourceId: "v1", issuedBy: "staff_cruz" };
 
@@ -44,6 +44,15 @@ describe("documentRefusal (documents/mocks.ts:54–63, in its order)", () => {
     expect(refused!.message).not.toContain("Penicillin");
     expect(documentRefusal({ ...rx("paracetamol_120_syr"), details: { allergiesChecked: "Latex" } }, facts())).toBeUndefined();
     expect(documentRefusal({ ...rx("amoxicillin_250_susp"), details: { allergiesChecked: "Latex" } }, facts())).toMatchObject({ status: 409 });
+  });
+
+  it("takes that confirmation only from a signed-in dentist, whoever the prescription names", () => {
+    const confirmed = { ...rx("paracetamol_120_syr"), details: { allergiesChecked: "Latex" } }; // issuedBy a dentist
+    for (const signedInRoles of [["front_desk"], ["admin"], ["owner", "admin"]] as DocumentFacts["signedInRoles"][]) {
+      expect(documentRefusal(confirmed, facts({ signedInRoles })), signedInRoles.join()).toMatchObject({ status: 409, message: expect.stringContaining("A dentist must sign in") });
+      expect(documentRefusal(rx("paracetamol_120_syr"), facts({ signedInRoles, patient: { firstName: "Bea", allergies: ["Penicillin"] } }))).toBeUndefined();
+    }
+    expect(documentRefusal(confirmed, facts({ signedInRoles: ["admin", "dentist"] }))).toBeUndefined();
   });
 
   it("titles a document by its type and the child", () => {

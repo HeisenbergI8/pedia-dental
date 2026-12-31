@@ -6,6 +6,7 @@ import { ClinicService } from "../clinic/clinic.service";
 import { Clock } from "../common/clock";
 import { ID_MAX } from "../common/ids";
 import { refuse } from "../common/refusal";
+import { requireContext } from "../common/request-context";
 import { ZodIssuesException } from "../common/zod-validation.pipe";
 import { NotesService } from "../notes/notes.service";
 import { PatientsService } from "../patients/patients.service";
@@ -56,7 +57,7 @@ export class DocumentsService {
     if (!parsed.success) throw new ZodIssuesException(parsed.error.issues);
     const input = parsed.data;
     const [issuer, sourceFits] = await Promise.all([this.clinic.staffRoles(input.issuedBy), this.sourceFits(input, patientId)]);
-    refuse(documentRefusal(input, { issuer, sourceFits, patient }));
+    refuse(documentRefusal(input, { issuer, sourceFits, patient, signedInRoles: requireContext().user?.roles ?? [] }));
     return runInTransaction(this.prisma, async (tx) => {
       const row = await tx.patientDocument.create({
         data: { ...clinicData(), ...documentData(input), patientId, title: documentTitle(input, patient), createdAt: this.clock.now() },

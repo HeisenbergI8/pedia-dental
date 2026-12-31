@@ -9,6 +9,7 @@ import {
   type GenerateDocumentInput as Input,
   type PatientDocument, holdsRole, isMoneyIn } from "@pedia/shared";
 import { env } from "@/lib/env";
+import { sessionOf } from "@/mocks/access";
 import { currentClinicId, db, persist } from "@/mocks/db";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
@@ -61,7 +62,7 @@ export const documentHandlers = [
       const words = DOCUMENT_SOURCE[input.type]?.kind === "visit" ? "Pick one of this patient's finished visits" : `${DOCUMENT_SOURCE[input.type]?.missing} for this patient`;
       return new HttpResponse(words, { status: 400 });
     }
-    const refused = allergyRefusal(patient, input);
+    const refused = allergyRefusal(patient, input, sessionOf(request)?.roles ?? []); // who is signed in, not the issuer
     if (refused) return new HttpResponse(refused, { status: 409 });
 
     const doc: PatientDocument = {

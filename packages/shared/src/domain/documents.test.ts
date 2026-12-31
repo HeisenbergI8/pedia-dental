@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GenerateDocumentInput } from "../schemas/document";
 import { FORMULARY, allergiesChecked, allergyAnswer, allergyConflicts, allergyRefusal, uncheckedAllergies } from "./documents";
+import type { Role } from "../schemas/common";
 
 const rx = (drugId: string, sig = "Give 5 mL by mouth every 8 hours for 7 days.") => ({
   type: "prescription",
@@ -107,22 +108,42 @@ describe("uncheckedAllergies: what the check can't recognise", () => {
 describe("allergyRefusal", () => {
   const bea = (...allergies: string[]) => ({ firstName: "Bea", allergies });
   const input = (drugId: string, details?: Record<string, string>) => ({ items: [{ drugId }], details });
+  const DENTIST: Role[] = ["dentist"];
+  const NOT_DENTISTS: Role[][] = [["front_desk"], ["admin"], ["owner", "admin"], []];
 
   it("blocks a recognised clash, confirmed or not", () => {
     const words = "Bea is allergic to Paracetamol (recorded: Biogesic, Latex)";
-    expect(allergyRefusal(bea("Biogesic", "Latex"), input(PARA))).toBe(words);
-    expect(allergyRefusal(bea("Biogesic", "Latex"), input(PARA, allergiesChecked(["Biogesic", "Latex"])))).toBe(words);
+    for (const roles of [DENTIST, ...NOT_DENTISTS]) {
+      expect(allergyRefusal(bea("Biogesic", "Latex"), input(PARA), roles)).toBe(words);
+      expect(allergyRefusal(bea("Biogesic", "Latex"), input(PARA, allergiesChecked(["Biogesic", "Latex"])), roles)).toBe(words);
+    }
   });
-  it("holds an unrecognised allergy until someone confirms that same allergy was checked", () => {
-    expect(allergyRefusal(bea("Latex"), input(PARA))).toContain("Latex");
-    expect(allergyRefusal(bea("Latex"), input(PARA, { allergiesChecked: "" }))).toContain("Latex");
-    expect(allergyRefusal(bea("Latex"), input(PARA, allergiesChecked(["Latex"])))).toBeUndefined();
-    expect(allergyRefusal(bea("Latex", "Sulfa"), input(PARA, allergiesChecked(["Latex"])))).toContain("Sulfa"); // recorded since
+  it("holds an unrecognised allergy until a dentist confirms that same allergy was checked", () => {
+    expect(allergyRefusal(bea("Latex"), input(PARA), DENTIST)).toContain("Latex");
+    expect(allergyRefusal(bea("Latex"), input(PARA, { allergiesChecked: "" }), DENTIST)).toContain("Latex");
+    expect(allergyRefusal(bea("Latex", "Sulfa"), input(PARA, allergiesChecked(["Latex"])), DENTIST)).toContain("Sulfa"); // recorded since
+    for (const roles of [DENTIST, ["admin", "dentist"], ["owner", "dentist"]] as Role[][]) {
+      expect(allergyRefusal(bea("Latex"), input(PARA, allergiesChecked(["Latex"])), roles), roles.join()).toBeUndefined();
+    }
+  });
+  it("takes no confirmation from anyone who isn't a dentist, and says a dentist must sign in", () => {
+    for (const roles of NOT_DENTISTS) {
+      for (const details of [undefined, allergiesChecked(["Latex"])]) {
+        expect(allergyRefusal(bea("Latex"), input(PARA, details), roles), roles.join()).toBe(
+          "Primolar can't fully check this allergy against the medicines: Latex. A dentist must sign in and check it before this prescription can be issued.",
+        );
+      }
+    }
+    expect(allergyRefusal(bea("Latex", "Eggs"), input(PARA), ["front_desk"])).toBe(
+      "Primolar can't fully check these allergies against the medicines: Latex, Eggs. A dentist must sign in and check them before this prescription can be issued.",
+    );
   });
   it("lets a recognised, unrelated allergy and a child with none through, and ignores documents with no medicines", () => {
-    expect(allergyRefusal(bea("Penicillin"), input(PARA))).toBeUndefined();
-    expect(allergyRefusal(bea(), input(AMOX))).toBeUndefined();
-    expect(allergyRefusal(bea("Latex"), {})).toBeUndefined();
+    for (const roles of [DENTIST, ...NOT_DENTISTS]) {
+      expect(allergyRefusal(bea("Penicillin"), input(PARA), roles)).toBeUndefined();
+      expect(allergyRefusal(bea(), input(AMOX), roles)).toBeUndefined();
+      expect(allergyRefusal(bea("Latex"), {}, roles)).toBeUndefined();
+    }
   });
 });
 

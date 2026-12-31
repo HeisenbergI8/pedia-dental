@@ -128,7 +128,7 @@ export function buildDocument(choice: GenerateDocumentInput, src: DocSources, no
   const medical: Extract<DocBlock, { kind: "rows" }> = {
     kind: "rows",
     heading: "Medical history",
-    rows: [["Allergies", list(patient.allergies)], ["Medical conditions", list(patient.medicalConditions)], ["Medications", list(patient.medications)]],
+    rows: [["Allergies", allergyAnswer(patient)], ["Medical conditions", list(patient.medicalConditions)], ["Medications", list(patient.medications)]],
   };
   const chartRows: Row[] = [...deriveChart(src.chart).values()]
     .sort((a, b) => a.tooth - b.tooth)

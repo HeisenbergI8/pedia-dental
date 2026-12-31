@@ -1,3 +1,4 @@
+import type { Role } from "../schemas/common";
 import type { DocumentType } from "../schemas/document";
 import { ALLERGY_CLASSES, OTHER_NAMES, type AllergyClass } from "./medicine-names";
 
@@ -112,15 +113,27 @@ export const uncheckedAllergies = (allergies: string[]) =>
 /** The confirmation that a dentist checked those allergies, kept on the document's `details`. It names them, so one recorded later isn't covered. */
 export const allergiesChecked = (unchecked: string[]) => ({ allergiesChecked: unchecked.join(", ") });
 
-/** Why these medicines can't be issued to this child yet, or undefined. The mock and the API both refuse with it (409). */
-export function allergyRefusal(patient: { firstName: string; allergies: string[] }, input: { items?: { drugId: string }[]; details?: Record<string, string> }): string | undefined {
+/**
+ * Why these medicines can't be issued to this child yet, or undefined. The mock and the API both refuse with it (409).
+ * `signedInRoles` is the caller's, never the named issuer's: only a dentist may confirm an allergy the check can't
+ * recognise (John, 2026-12-31), because front desk can issue in a dentist's name.
+ */
+export function allergyRefusal(
+  patient: { firstName: string; allergies: string[] },
+  input: { items?: { drugId: string }[]; details?: Record<string, string> },
+  signedInRoles: readonly Role[],
+): string | undefined {
   const { firstName, allergies } = patient;
   if (!input.items?.length) return undefined;
   const clash = allergyConflicts(allergies, input.items);
   if (clash.length) return `${firstName} is allergic to ${clash.map((d) => d.name).join(", ")} (recorded: ${allergies.join(", ")})`;
   const unchecked = uncheckedAllergies(allergies);
-  if (!unchecked.length || input.details?.allergiesChecked === allergiesChecked(unchecked).allergiesChecked) return undefined;
-  return `Primolar can't check this allergy against the medicines: ${unchecked.join(", ")}. The dentist must check it, then confirm. If you weren't asked to confirm, reload the page.`;
+  if (!unchecked.length) return undefined;
+  const [these, them] = unchecked.length > 1 ? ["these allergies", "them"] : ["this allergy", "it"];
+  const problem = `Primolar can't fully check ${these} against the medicines: ${unchecked.join(", ")}.`;
+  if (!signedInRoles.includes("dentist")) return `${problem} A dentist must sign in and check ${them} before this prescription can be issued.`;
+  if (input.details?.allergiesChecked === allergiesChecked(unchecked).allergiesChecked) return undefined;
+  return `${problem} Check ${them} yourself, then confirm. If you weren't asked to confirm, reload the page.`;
 }
 
 /** The allergies line: an empty list is "none known" only when someone asked. */

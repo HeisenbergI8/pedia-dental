@@ -8,9 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useSession } from "@/features/auth/access";
 import { CONSENT_LABEL } from "@/features/patients/api";
 import { formatDate } from "@/lib/format";
 import type { DocSources } from "../content";
+import { AllergyWarning } from "./allergy-question";
 
 export type Draft = { issuedBy: string; sourceId?: string; details: Record<string, string>; items: PrescriptionItem[] };
 
@@ -68,7 +70,7 @@ export function DocumentOptions({ type, src, draft, errors, onChange }: { type: 
   const open = src.plan.filter((i) => i.status === "planned" || i.status === "in_progress");
   const planned = [...new Set(open.map((i) => i.procedureCode))].map((code) => ({ value: code, label: src.procedures.find((p) => p.code === code)?.name ?? code }));
   const setItem = (i: number, patch: Partial<PrescriptionItem>) => set({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
-  const unchecked = uncheckedAllergies(src.patient.allergies);
+  const roles = useSession()?.user.roles ?? [];
   const prescribable = FORMULARY.filter((d) => !d.controlled);
 
   return (
@@ -136,7 +138,7 @@ export function DocumentOptions({ type, src, draft, errors, onChange }: { type: 
             <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
               <strong>Allergies:</strong> {allergyAnswer(src.patient)}
-              {unchecked.length > 0 && <span className="mt-1 block">Primolar can&apos;t check {unchecked.join(", ")} against the medicines. The dentist must check it before downloading.</span>}
+              <AllergyWarning unchecked={uncheckedAllergies(src.patient.allergies)} roles={roles} />
             </span>
           </p>
           {draft.items.map((item, i) => (

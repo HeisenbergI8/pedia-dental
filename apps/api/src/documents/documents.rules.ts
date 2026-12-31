@@ -1,4 +1,4 @@
-import { DENTIST_SIGNED, DOCUMENT_SOURCE, DOCUMENT_TYPE_LABEL, allergyRefusal, holdsRole, type GenerateDocumentInput, type StaffMember } from "@pedia/shared";
+import { DENTIST_SIGNED, DOCUMENT_SOURCE, DOCUMENT_TYPE_LABEL, allergyRefusal, holdsRole, type GenerateDocumentInput, type Role, type StaffMember } from "@pedia/shared";
 import type { Refusal } from "../common/refusal";
 
 /** What the mock reads from its db to judge a document (documents/mocks.ts:54–63). */
@@ -8,6 +8,8 @@ export type DocumentFacts = {
   /** sourceFits (documents/mocks.ts:18–32); true for a type that needs no source. */
   sourceFits: boolean;
   patient: { firstName: string; allergies: string[] };
+  /** Who is signed in, not who the document names: only they can say a dentist checked an allergy. */
+  signedInRoles: readonly Role[];
 };
 
 /** A source that isn't this patient's (or not finished). A visit's own words end in "for", so it has its own (BotD-12). */
@@ -21,7 +23,7 @@ export function documentRefusal(input: GenerateDocumentInput, facts: DocumentFac
     return { status: 400, message: `A dentist has to issue the ${DOCUMENT_TYPE_LABEL[input.type].toLowerCase()}` };
   }
   if (!facts.sourceFits) return { status: 400, message: wrongSource(input.type) };
-  const message = allergyRefusal(facts.patient, input);
+  const message = allergyRefusal(facts.patient, input, facts.signedInRoles);
   return message ? { status: 409, message } : undefined;
 }
 

@@ -101,6 +101,22 @@ describe("document content", () => {
     expect(rx({ allergies: [] })).toContain(JSON.stringify(["Allergies", "Not asked yet"]));
   });
 
+  it("prints the same allergies answer on every paper with a medical history", () => {
+    const papers: Partial<GenerateDocumentInput>[] = [
+      { type: "referral_letter", details: { referredTo: "Dr. Lim", reason: "a crossbite" } },
+      { type: "clearance", details: { procedure: "fluoride" } },
+      { type: "patient_summary" },
+      { type: "notes_report" },
+    ];
+    for (const paper of papers) {
+      const print = (patient: Partial<typeof src.patient>) =>
+        JSON.stringify(buildDocument({ issuedBy: "staff_reyes", ...paper } as GenerateDocumentInput, { ...src, patient: { ...src.patient, ...patient } }));
+      expect(print({}), paper.type).toContain(JSON.stringify(["Allergies", "Latex"]));
+      expect(print({ allergies: [], noKnownAllergies: true }), paper.type).toContain(JSON.stringify(["Allergies", "None known"]));
+      expect(print({ allergies: [] }), paper.type).toContain(JSON.stringify(["Allergies", "Not asked yet"]));
+    }
+  });
+
   it("words a deposit receipt as held on the account, and leaves an invoice receipt as it was", () => {
     const deposit = { ...src.payments[0], id: "dep1", invoiceId: undefined, amount: pesos(1000), receiptNo: "AR-000050" };
     const t = JSON.stringify(buildDocument({ type: "receipt", sourceId: "dep1", issuedBy: "staff_cruz" }, { ...src, payments: [...src.payments, deposit] }));
