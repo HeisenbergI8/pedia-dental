@@ -3,6 +3,7 @@ import {
   ApplyCreditInput,
   CreateInvoiceInput,
   RecordPaymentInput,
+  VOID_MONEY_LEFT,
   VoidInvoiceInput,
   appliedCredit,
   depositBalance,
@@ -14,6 +15,8 @@ import {
   isActiveStaff,
   isVoided,
   liveInvoices,
+  nothingLeftOn,
+  paidOnBill,
   receiptNo,
   rolesCan,
   unbilledItems,
@@ -96,8 +99,8 @@ export const billingHandlers = [
     });
   }),
 
-  // Decision 2: a bill made by mistake, voided with a reason while nothing was ever paid or applied on it. It stays on
-  // record; its treatments are billable again; it counts in no balance or total. No key: a repeat is a 409 (E9).
+  // Decision 2: a bill made by mistake, voided with a reason while no money is left on it (never paid, or all given back). It
+  // stays on record with its payments; its treatments are billable again; it counts in no balance or total. No key: a repeat is a 409 (E9).
   http.post(url("/invoices/:id/void"), async ({ params, request }) => {
     // #10: another branch's bill answers as if it weren't there, unless the caller works everywhere (`branches.all`).
     // Paying and applying credit stay open across branches: a payment goes to its bill's branch wherever it's paid.
@@ -108,9 +111,7 @@ export const billingHandlers = [
     const parsed = VoidInvoiceInput.safeParse(await request.json());
     if (!parsed.success) return HttpResponse.json(parsed.error.issues, { status: 400 });
     if (isVoided(invoice)) return new HttpResponse("This bill is already voided", { status: 409 });
-    if (db.payments.some((p) => p.invoiceId === invoice.id)) {
-      return new HttpResponse("Only a bill with nothing paid or applied on it can be voided", { status: 409 });
-    }
+    if (!nothingLeftOn(paidOnBill(invoice.id, db.payments))) return new HttpResponse(VOID_MONEY_LEFT, { status: 409 });
     invoice.voided = { at: new Date().toISOString(), by: sessionOf(request)!.staffId!, reason: parsed.data.reason };
     persist();
     return HttpResponse.json(invoice);

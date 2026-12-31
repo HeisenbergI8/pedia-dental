@@ -58,9 +58,11 @@ describe("billing refusals (features/billing/mocks.ts)", () => {
     expect(creditRefusal(bill(800), { all: pesos(200), credit: pesos(200) }, 0, -pesos(200))).toBeUndefined();
   });
 
-  it("voids only a live bill no payment row ever touched (decision 2)", () => {
-    expect(words(voidRefusal(bill(800, true), 0))).toEqual([409, "This bill is already voided"]);
-    expect(words(voidRefusal(bill(800), 2))).toEqual([409, "Only a bill with nothing paid or applied on it can be voided"]);
-    expect(voidRefusal(bill(800), 0)).toBeUndefined();
+  it("voids only a live bill with no money left on it: never paid, or all given back (decision 2, changed 2026-12-31)", () => {
+    const blocked = [409, "Give back everything paid or applied on this bill before voiding it"];
+    expect(words(voidRefusal(bill(800, true), { all: 0, credit: 0 }))).toEqual([409, "This bill is already voided"]);
+    expect(voidRefusal(bill(800), { all: 0, credit: 0 })).toBeUndefined();
+    expect(words(voidRefusal(bill(800), { all: pesos(300), credit: 0 }))).toEqual(blocked); // part refund
+    expect(words(voidRefusal(bill(800), { all: pesos(200), credit: pesos(200) }))).toEqual(blocked); // deposit still applied
   });
 });

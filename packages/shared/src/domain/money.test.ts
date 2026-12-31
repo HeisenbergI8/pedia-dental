@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Payment } from "../schemas/billing";
 import type { PlanItem } from "../schemas/plan";
-import { accountCredit, accountSummary, appliedCredit, depositBalance, depositLegs, depositPool, formatPeso, invoiceBalance, invoiceTotal, isMoneyIn, pesos, unbilledItems } from "./money";
+import { accountCredit, accountSummary, appliedCredit, depositBalance, depositLegs, depositPool, formatPeso, invoiceBalance, invoiceTotal, isMoneyIn, nothingLeftOn, paidOnBill, pesos, unbilledItems } from "./money";
 
 describe("money", () => {
   it("matches the spec example: 8,500 total, 5,000 paid, 3,500 balance", () => {
@@ -71,6 +71,22 @@ describe("deposits", () => {
   });
   it("treats only the transfer as not money in", () => {
     expect(rows.filter(isMoneyIn).map((p) => p.id)).toEqual(["d", "r", "x"]);
+  });
+});
+
+describe("money still on a bill (the void rule, 2026-12-31)", () => {
+  const row = (invoiceId: string, php: number, method: Payment["method"] = "cash") => ({ invoiceId, method, amount: pesos(php) });
+
+  it("is what was paid and applied less what went back, for that bill only", () => {
+    expect(paidOnBill("i", [row("i", 500), row("i", 200, "account_credit"), row("i", -100), row("other", 900)])).toEqual({ all: pesos(600), credit: pesos(200) });
+    expect(paidOnBill("i", [])).toEqual({ all: 0, credit: 0 });
+  });
+
+  it("is gone only once the cash and the deposit are both back", () => {
+    expect(nothingLeftOn({ all: 0, credit: 0 })).toBe(true); // never paid, or all given back
+    expect(nothingLeftOn({ all: 1, credit: 0 })).toBe(false); // part refund
+    expect(nothingLeftOn({ all: pesos(200), credit: pesos(200) })).toBe(false); // the deposit is still applied
+    expect(nothingLeftOn({ all: 0, credit: pesos(200) })).toBe(false); // never netted against each other
   });
 });
 

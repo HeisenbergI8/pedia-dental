@@ -115,8 +115,9 @@ the NestJS API through Next's `/api` rewrite (or, offline in `enabled` mode, an 
   bills and payments (never incremented) by the write that changes them; payments stay the source of truth.
 - A patient search (`GET /patients?q=`, non-empty) answers at most `PATIENT_SEARCH_LIMIT` (50) children, by name; the
   empty-`q` directory is unpaged (B14).
-- A bill made by mistake is voided (a reason, nothing ever paid or applied on it), never deleted; a voided bill counts
-  in no balance or total (`liveInvoices`, `isVoided`) and is hidden from parents. Refunds and voids need
+- A bill made by mistake is voided (a reason, and no money left on it: never paid, or everything refunded and any deposit
+  returned; `nothingLeftOn`, changed 2026-12-31), never deleted; a voided bill counts in no balance or total (`liveInvoices`,
+  `isVoided`) and is hidden from parents. Its payments and refunds stay on record, in collections and on their receipts. Refunds and voids need
   `billing.adjust` (the Owner and admins); front desk records payments, deposits and deposit credit.
 - Every POST that records a bill or money sends an `Idempotency-Key` (`lib/idempotency.ts`: one key per form attempt,
   kept for a retry whose answer was lost). The mock and the API record it once.

@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ReceiptIcon } from "lucide-react";
-import { accountSummary, appliedCredit, depositBalance, formatPeso, invoiceBalance, invoiceTotal, isMoneyIn, isVoided, type Invoice, type Payment } from "@pedia/shared";
+import { accountSummary, appliedCredit, depositBalance, formatPeso, invoiceBalance, invoiceTotal, isMoneyIn, isVoided, nothingLeftOn, paidOnBill, type Invoice, type Payment } from "@pedia/shared";
 import { EmptyState } from "@/components/empty-state";
 import { MetaLine } from "@/components/meta-line";
 import { SectionCard } from "@/components/section-card";
@@ -78,7 +78,7 @@ export function BillingTab({ patientId }: { patientId: string }) {
       ) : (
         [...allInvoices].reverse().map((inv) => {
           const own = allPayments.filter((p) => p.invoiceId === inv.id);
-          if (isVoided(inv)) return <VoidedInvoice key={inv.id} invoice={inv} by={staff.find((s) => s.id === inv.voided!.by)?.fullName ?? "staff"} />;
+          if (isVoided(inv)) return <VoidedInvoice key={inv.id} invoice={inv} by={staff.find((s) => s.id === inv.voided!.by)?.fullName ?? "staff"} history={own.length > 0 && <PaymentHistory rows={own} patientId={patientId} invoices={allInvoices} />} />;
           const balance = invoiceBalance(inv, allPayments);
           const paid = invoiceTotal(inv) - balance;
           return (
@@ -100,7 +100,7 @@ export function BillingTab({ patientId }: { patientId: string }) {
                     {balance > 0 && held > 0 && (
                       <Button variant="outline" size="sm" onClick={() => setCrediting({ invoice: inv, mode: "apply" })}>Pay from deposit</Button>
                     )}
-                    {canAdjust && own.length === 0 && (
+                    {canAdjust && nothingLeftOn(paidOnBill(inv.id, allPayments)) && (
                       <Button variant="ghost" size="sm" className="text-ink-muted" onClick={() => setVoiding(inv)}>Void</Button>
                     )}
                     {balance > 0 && <Button size="sm" onClick={() => setPaying({ invoice: inv, refund: false })}>Record payment</Button>}
@@ -146,13 +146,13 @@ export function BillingTab({ patientId }: { patientId: string }) {
       {crediting && (
         <ApplyCreditDialog key={`${crediting.invoice.id}-${crediting.mode}`} invoice={crediting.invoice} payments={allPayments} mode={crediting.mode} onClose={() => setCrediting(null)} />
       )}
-      {voiding && <VoidInvoiceDialog key={voiding.id} invoice={voiding} onClose={() => setVoiding(null)} />}
+      {voiding && <VoidInvoiceDialog key={voiding.id} invoice={voiding} refunded={allPayments.some((p) => p.invoiceId === voiding.id)} onClose={() => setVoiding(null)} />}
     </div>
   );
 }
 
-/** A bill voided by mistake (decision 2): kept on record, demoted, with who, when and why. No actions, no total owed. */
-function VoidedInvoice({ invoice, by }: { invoice: Invoice; by: string }) {
+/** A bill voided by mistake (decision 2): kept on record, demoted, with who, when and why, and any money that came in and went back. No actions, no total owed. */
+function VoidedInvoice({ invoice, by, history }: { invoice: Invoice; by: string; history: ReactNode }) {
   return (
     <SectionCard
       as="article"
@@ -170,6 +170,7 @@ function VoidedInvoice({ invoice, by }: { invoice: Invoice; by: string }) {
           ))}
         </tbody>
       </table>
+      {history}
     </SectionCard>
   );
 }

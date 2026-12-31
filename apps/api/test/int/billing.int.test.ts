@@ -1,6 +1,6 @@
 import { DEMO_CLINIC_ID } from "@pedia/seed";
 import {
-  ChartEntry, ClinicalNote, IDEMPOTENCY_KEY_MISSING, IDEMPOTENCY_KEY_REUSED, Invoice, Payment, PlanItem, Procedure,
+  ChartEntry, ClinicalNote, FinanceSummary, IDEMPOTENCY_KEY_MISSING, IDEMPOTENCY_KEY_REUSED, Invoice, Payment, PlanItem, Procedure,
   accountSummary, depositBalance, invoiceBalance, invoiceTotal, isMoneyIn, pesos,
 } from "@pedia/shared";
 import { format } from "date-fns";
@@ -162,13 +162,56 @@ describe("billing (apps/web handlers.test.ts → billing)", () => {
     const again = await bill(id, [items[0]!.id]);
     expect(accountSummary(await invoicesOf(id), await paymentsOf(id)).balance).toBe(invoiceTotal(again));
     expect(await auditOf(id, "Invoice (voided)")).toBe(1);
+  });
 
-    // Any payment ever made blocks a void, refunded or not.
-    await t.ok(pay(again.id, { amount: pesos(100) }), Payment, 201);
-    const blocked = [409, "Only a bill with nothing paid or applied on it can be voided"];
-    expect(await words(voidIt({ reason: "Wrong" }, admin, again.id))).toEqual(blocked);
-    await t.ok(pay(again.id, { amount: -pesos(100), note: "Back" }), Payment, 201);
-    expect(await words(voidIt({ reason: "Wrong" }, admin, again.id))).toEqual(blocked);
+  it("voids a bill once everything paid or applied on it was given back, and keeps every payment (2026-12-31)", async () => {
+    const { id, items } = await fluoride();
+    const invoice = await bill(id, [items[0]!.id]);
+    const total = invoiceTotal(invoice);
+    const credit = (amount: number) => t.ok(post(`/invoices/${invoice.id}/apply-credit`, admin, { amount, receivedBy: "staff_cruz" }), Payment, 201);
+    const voidIt = (cookie = admin) => post(`/invoices/${invoice.id}/void`, cookie, { reason: "Treatment not done" }, null);
+    const blocked = [409, "Give back everything paid or applied on this bill before voiding it"];
+    const summary = () => t.ok(get(`/patients/${id}/summary`), z.object({ balance: z.number() }).passthrough());
+    const owner = await t.as(OWNER);
+    const finance = () => t.ok(get("/reports/finance", owner), FinanceSummary);
+    const cached = () => inClinic(DEMO_CLINIC_ID, () => t.prisma.patient.findFirst({ where: { id }, select: { balance: true } })).then((p) => p!.balance);
+    await t.ok(post(`/patients/${id}/deposits`, admin, { amount: pesos(200), method: "cash", receivedBy: "staff_cruz" }), Payment, 201);
+    await credit(pesos(200));
+    await t.ok(pay(invoice.id, { amount: total - pesos(200) }), Payment, 201);
+    expect(await words(voidIt())).toEqual(blocked); // paid in full
+    await t.ok(pay(invoice.id, { amount: -pesos(100), note: "Part of it back" }), Payment, 201);
+    expect(await words(voidIt())).toEqual(blocked); // part refund
+    await t.ok(pay(invoice.id, { amount: -(total - pesos(300)), note: "The rest back" }), Payment, 201);
+    expect(await words(voidIt())).toEqual(blocked); // the deposit is still applied
+    await credit(-pesos(200));
+    const [before, history] = [await finance(), await paymentsOf(id)];
+    expect([(await summary()).balance, await cached(), before.outstanding.some((o) => o.patientId === id)]).toEqual([total, total, true]);
+    expect((await voidIt(desk)).status).toBe(403);
+    expect((await t.ok(voidIt(), Invoice)).voided?.reason).toBe("Treatment not done");
+    const after = await finance();
+    expect(await paymentsOf(id)).toEqual(history); // append-only: every payment, refund and deposit move stays
+    expect([(await summary()).balance, await cached(), after.outstanding.some((o) => o.patientId === id)]).toEqual([0, 0, false]);
+    expect([after.collected, after.byMethod, after.depositsHeld]).toEqual([before.collected, before.byMethod, before.depositsHeld]);
+    expect(before.outstandingTotal - after.outstandingTotal).toBe(total);
+    const again = await bill(id, [items[0]!.id]);
+    expect(invoiceBalance(again, await paymentsOf(id))).toBe(total);
+  });
+
+  it("voids nothing while the clinic is paused: its staff are signed out (2026-12-31)", async () => {
+    const { id, items } = await fluoride();
+    const invoice = await bill(id, [items[0]!.id]);
+    await t.ok(pay(invoice.id, { amount: pesos(100) }), Payment, 201);
+    await t.ok(pay(invoice.id, { amount: -pesos(100), note: "Not done" }), Payment, 201);
+    const status = (s: "suspended" | "active") => t.prisma.clinicAccount.update({ where: { id: DEMO_CLINIC_ID }, data: { status: s } });
+    await status("suspended");
+    try {
+      expect((await post(`/invoices/${invoice.id}/void`, admin, { reason: "Not done" }, null)).status).toBe(401);
+    } finally {
+      await status("active");
+    }
+    admin = await t.as(ADMIN); // the pause closed the session
+    expect((await invoicesOf(id))[0]!.voided).toBeUndefined();
+    await t.ok(post(`/invoices/${invoice.id}/void`, admin, { reason: "Not done" }, null), Invoice); // open again, it can
   });
 
   it("records a payment once per key, and says so on the replay (done-when)", async () => {

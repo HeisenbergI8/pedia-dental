@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { pesos } from "@pedia/shared";
+import { pesos, type Invoice, type PatientView, type Payment } from "@pedia/shared";
 import { glancePeso } from "@/features/dashboard/components/charts";
 import { receiptFor } from "@/features/payments/components/receipt-list";
 import { AMOUNT_ABOVE_ZERO, typedCentavos } from "./api";
 import { manilaDate, manilaDateTime, manilaDay, manilaTime } from "./manila-time";
+import { receiptContent } from "./receipt-rows";
 
 describe("a typed money amount (bot report #15)", () => {
   it("takes an amount above zero in centavos", () => {
@@ -56,5 +57,19 @@ describe("a peso figure read at a glance (bot report #34)", () => {
     expect(glancePeso(pesos(999_999.99))).toBe("₱999,999.99");
     expect(glancePeso(2_147_964_898)).toBe("₱21.5M");
     expect(glancePeso(-pesos(1_200_000))).toBe("-₱1.2M");
+  });
+});
+
+describe("a receipt for a bill voided after its refund (2026-12-31)", () => {
+  const at = (day: string) => `2026-12-${day}T02:00:00.000Z`;
+  const invoice = { id: "i", clinicId: "c", branchId: "b", patientId: "p", discount: 0, issuedAt: at("01"), lines: [{ procedureCode: "x", description: "Fluoride", amount: pesos(500) }] };
+  const row = (id: string, php: number, day: string): Payment => ({ id, clinicId: "c", branchId: "b", patientId: "p", invoiceId: "i", amount: pesos(php), method: "cash", receiptNo: id, receivedBy: "s", receivedAt: at(day) });
+  const payments = [row("a", 300, "02"), row("b", 200, "03"), row("c", -500, "04")];
+  const patient = { id: "p", firstName: "A", lastName: "B", guardians: [] } as unknown as PatientView;
+  const balance = (payment: Payment, bill: Invoice) => receiptContent({ patient, invoice: bill, payment, payments, staff: [] }).rows.find(([label]) => label === "Balance after this")?.[1];
+
+  it("reads as it did when it was issued", () => {
+    const voided = { ...invoice, voided: { at: at("05"), by: "s", reason: "Not done" } };
+    for (const bill of [invoice, voided]) expect(payments.map((p) => balance(p, bill))).toEqual(["₱200.00", "₱0.00", "₱500.00"]);
   });
 });

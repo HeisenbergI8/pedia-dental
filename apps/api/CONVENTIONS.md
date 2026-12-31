@@ -647,8 +647,9 @@ The root `CONVENTIONS.md` → "Domain rules" applies in full. These are the part
 - **Billing** (B8, decisions in the B8 plan; the user confirmed 1–4 and Questions 1–5):
   - Receipt numbers: one sequence per clinic and series (`AR-` money received, `CR-` deposit credit), gapless under
     parallel payments (a counter row locked to commit). Acknowledgment receipts, not BIR official receipts.
-  - A bill made by mistake is voided with a reason, by the Owner or an admin (`billing.adjust`), only while no payment
-    row ever touched it (refunded or not). It stays on record, counts in no balance or total, frees its treatments to
+  - A bill made by mistake is voided with a reason, by the Owner or an admin (`billing.adjust`), only while no
+    money is left on it: never paid, or everything refunded and any deposit returned (`nothingLeftOn`; until 2026-12-31 any
+    payment row blocked it, refunded or not). It stays on record with its payments, counts in no balance or total, frees its treatments to
     be billed again, and is hidden from parents.
   - Refunds (on a bill or a deposit) are the Owner's and admins' (`billing.adjust`); moving deposit credit isn't a
     refund (`billing.collect`). Payments are always dated now.

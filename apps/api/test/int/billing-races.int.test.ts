@@ -122,6 +122,33 @@ describe("billing under parallel requests (B8 E1–E3)", () => {
     else expect([voided.status, paid.status, rows.length]).toEqual([409, 201, 1]);
   });
 
+  it.each(Array.from({ length: 10 }, (_, i) => i))("lets exactly one of a void and a new payment win on a refunded bill (round %i)", async () => {
+    const { id, invoice } = await billOf(1000);
+    await t.ok(post(`/invoices/${invoice.id}/payments`, admin, cash(pesos(1000))), Payment, 201);
+    await t.ok(post(`/invoices/${invoice.id}/payments`, admin, cash(-pesos(1000), { note: "Not done" })), Payment, 201);
+    const [voided, paid] = await Promise.all([
+      post(`/invoices/${invoice.id}/void`, admin, { reason: "Not done" }, null),
+      post(`/invoices/${invoice.id}/payments`, desk, cash(pesos(100))),
+    ]);
+    noServerErrors([voided, paid]);
+    const onBill = (await paymentsOf(id)).filter((p) => p.invoiceId === invoice.id).reduce((s, p) => s + p.amount, 0);
+    if (voided.status === 200) expect([paid.status, onBill]).toEqual([409, 0]); // no money is ever left on a voided bill
+    else expect([voided.status, paid.status, onBill]).toEqual([409, 201, pesos(100)]);
+  });
+
+  it("voids a refunded bill once for two admins at once, and after its last refund only", async () => {
+    const { id, invoice } = await billOf(1000);
+    await t.ok(post(`/invoices/${invoice.id}/payments`, admin, cash(pesos(1000))), Payment, 201);
+    const voidIt = () => post(`/invoices/${invoice.id}/void`, admin, { reason: "Not done" }, null);
+    const [refunded, early] = await Promise.all([post(`/invoices/${invoice.id}/payments`, admin, cash(-pesos(1000), { note: "Not done" })), voidIt()]);
+    noServerErrors([refunded, early]);
+    expect(refunded.status).toBe(201); // a void can't slip in while the money is still on the bill
+    const rs = await Promise.all([voidIt(), voidIt()]);
+    noServerErrors(rs);
+    expect(statuses([early, ...rs])).toEqual([200, 409, 409]);
+    expect(await t.auditOf(id, "Invoice (voided)")).toHaveLength(1);
+  });
+
   it("bills one treatment once under two parallel requests", async () => {
     const { id, invoice, itemId } = await billOf(1000);
     await t.ok(post(`/invoices/${invoice.id}/void`, admin, { reason: "Again" }, null), Invoice);

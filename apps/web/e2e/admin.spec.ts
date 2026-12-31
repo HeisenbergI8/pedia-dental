@@ -114,6 +114,29 @@ function nextSunday() {
 
 // ---------- tests ----------
 
+/** A bill for a new fluoride, unpaid, on the open patient's Billing tab. */
+async function newFluorideBill(page: Page, fee: number) {
+  const patientId = page.url().match(/\/patients\/([^/?]+)/)![1]!;
+  // A fluoride done by a signed note: through the demo's API in the page (MSW answers it), so it has no payment yet.
+  const ok = await page.evaluate(async ([id, centavos]) => {
+    const post = (path: string, body: unknown = {}) =>
+      fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) })
+        .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(`${path} ${r.status} ${await r.text()}`))));
+    await post(`/patients/${id}/plan`, { procedureCode: "fluoride", fee: centavos });
+    const visit = await post(`/patients/${id}/visits`, { dentistId: "staff_delacruz" });
+    const note = await post(`/patients/${id}/notes`, { visitId: visit.id, templateId: "tpl_fluoride", values: { agent: "5% NaF varnish", teeth: [] }, behavior: [] });
+    await post(`/notes/${note.id}/sign`);
+    await post(`/visits/${visit.id}/complete`);
+    return true;
+  }, [patientId, fee * 100] as const);
+  expect(ok).toBe(true);
+  await page.goto(`/patients/${patientId}?tab=billing`);
+  const tab = page.getByRole("tabpanel");
+  await tab.getByRole("button", { name: "Create invoice" }).click();
+  await expect(page.getByText("Invoice created")).toBeVisible();
+  return tab;
+}
+
 test.describe("happy paths", () => {
   test("admin signs in and lands on Today at a glance with the clinic's finance figures", async ({ page }) => {
     await signInAsAdmin(page);
@@ -653,24 +676,7 @@ test.describe("edge cases", () => {
   test("admin voids a bill made by mistake with a reason, and its treatment can be billed again (B8)", async ({ page }) => {
     await signInAsAdmin(page);
     await openPatient(page);
-    const patientId = page.url().match(/\/patients\/([^/?]+)/)![1]!;
-    // A fluoride done by a signed note: through the demo's API in the page (MSW answers it), so it has no payment yet.
-    const ok = await page.evaluate(async (id) => {
-      const post = (path: string, body: unknown = {}) =>
-        fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) })
-          .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(`${path} ${r.status} ${await r.text()}`))));
-      await post(`/patients/${id}/plan`, { procedureCode: "fluoride", fee: 80000 });
-      const visit = await post(`/patients/${id}/visits`, { dentistId: "staff_delacruz" });
-      const note = await post(`/patients/${id}/notes`, { visitId: visit.id, templateId: "tpl_fluoride", values: { agent: "5% NaF varnish", teeth: [] }, behavior: [] });
-      await post(`/notes/${note.id}/sign`);
-      await post(`/visits/${visit.id}/complete`);
-      return true;
-    }, patientId);
-    expect(ok).toBe(true);
-    await page.goto(`/patients/${patientId}?tab=billing`);
-    const tab = page.getByRole("tabpanel");
-    await tab.getByRole("button", { name: "Create invoice" }).click();
-    await expect(page.getByText("Invoice created")).toBeVisible();
+    const tab = await newFluorideBill(page, 800);
     await tab.getByRole("button", { name: "Void", exact: true }).first().click();
     const dialog = page.getByRole("dialog", { name: "Void this bill?" });
     await dialog.getByRole("button", { name: "Void bill" }).click();
@@ -681,6 +687,35 @@ test.describe("edge cases", () => {
     await expect(tab.getByRole("heading", { name: /· Voided$/ }).first()).toBeVisible();
     await expect(tab.getByText(/Voided by Carmen Dela Cruz on .+: Billed the wrong child/)).toBeVisible();
     await expect(tab.getByText("Ready to bill")).toBeVisible(); // its treatment is offered again
+  });
+
+  test("admin voids a bill whose payment was given back, and its payment and refund stay on record (2026-12-31)", async ({ page }) => {
+    await signInAsAdmin(page);
+    await openPatient(page);
+    const tab = await newFluorideBill(page, 517); // a total no seeded bill has
+    const bill = tab.getByRole("article").filter({ hasText: "₱517.00" });
+    const money = async (button: string, title: string, label: string, save: string) => {
+      await bill.getByRole("button", { name: button, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: title });
+      await dialog.getByLabel(label).fill("517");
+      if (button === "Refund") await dialog.getByLabel("Reason for the refund").fill("Treatment not done");
+      await dialog.getByRole("button", { name: save }).click();
+      await expect(dialog).toBeHidden();
+    };
+    await money("Record payment", "Record a payment", "Amount received (₱)", "Record payment");
+    await expect(bill.getByText("Paid in full")).toBeVisible();
+    await expect(bill.getByRole("button", { name: "Void", exact: true })).toHaveCount(0); // money is still on it
+    await money("Refund", "Record a refund", "Amount refunded (₱)", "Record refund");
+    await expect(bill.getByText("Balance ₱517.00")).toBeVisible();
+    await bill.getByRole("button", { name: "Void", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Void this bill?" });
+    await expect(dialog.getByText(/Its payments and refunds stay on record too\./)).toBeVisible();
+    await dialog.getByLabel("Why is it voided?").fill("Treatment not done");
+    await dialog.getByRole("button", { name: "Void bill" }).click();
+    await expect(bill.getByRole("heading", { name: /· Voided$/ })).toBeVisible();
+    await expect(bill.getByText("Cash payment")).toBeVisible();
+    await expect(bill.getByText("Cash refund")).toBeVisible();
+    await expect(bill.getByRole("link", { name: /^Receipt AR-/ })).toHaveCount(2);
   });
 
   test("paying the exact balance brings it to zero", async ({ page }) => {
