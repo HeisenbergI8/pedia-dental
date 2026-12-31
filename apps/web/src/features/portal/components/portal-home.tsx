@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { format, parseISO } from "date-fns";
-import { accountSummary, depositBalance, formatPeso, planProgress } from "@pedia/shared";
+import { accountSummary, allergyAnswer, depositBalance, formatPeso, planProgress } from "@pedia/shared";
 import { SectionCard } from "@/components/section-card";
 import { Can, useSession } from "@/features/auth/access";
 import { usePatientAppointments } from "@/features/appointments/api";
@@ -77,7 +77,7 @@ export function PortalHome() {
       )}
 
       <p className="text-sm text-ink-muted">
-        Allergies we have on file for {child.firstName}: {child.allergies.length ? child.allergies.join(", ") : "none"}. If this is wrong, please tell
+        Allergies we have on file for {child.firstName}: {allergyAnswer(child)}. If this is wrong, please tell
         the clinic.
       </p>
       <PortalPrivacy />
