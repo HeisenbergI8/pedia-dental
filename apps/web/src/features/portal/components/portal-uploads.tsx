@@ -53,7 +53,7 @@ export function PortalUploads() {
     <div className="space-y-5">
       <h1 className="text-2xl font-semibold tracking-tight">Uploads for {child.firstName}</h1>
       <Can permission="uploads.create">
-        <SectionCard title="Send the clinic a file" description="Only you and the clinic's staff can see what you upload.">
+        <SectionCard title="Send the clinic a file" description={`The clinic's staff can see what you upload. So can any other parent or guardian who uses the portal for ${child.firstName}.`}>
           <FormProvider {...form}>
             <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="max-w-md space-y-4">
               <FormField name="type" label="What are you sending?">

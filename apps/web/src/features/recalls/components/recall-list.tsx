@@ -76,7 +76,7 @@ export function RecallList() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Recalls" description="Follow-ups and recalls due in the next 30 days. Booking one takes it off this list." />
+      <PageHeader title="Recalls" description="Follow-ups and recalls due in the next 30 days. Use the Book button here to take one off this list. A visit booked from the calendar or the child's record doesn't take it off." />
       {listed.length === 0 ? (
         <EmptyState icon={BellRingIcon} title="Nothing due in the next 30 days">
           Signing a note for a procedure with a follow-up rule adds it here when it falls due.
