@@ -36,6 +36,11 @@ export const trialEndsOn = (from: string) => isoDay(addDays(parseISO(from), TRIA
  */
 export const TRIAL_SIGN_IN_DAYS = 14;
 export const trialSignInEndsOn = (from: string) => isoDay(addDays(parseISO(from), TRIAL_SIGN_IN_DAYS));
+/**
+ * How a trial that never started was locked: its 14 days ran out, or Primolar ended it before that (End trial now moves
+ * `endsOn` to that day). `startedOn` is still the day it was created.
+ */
+export const trialRanOutUnstarted = (t: { startedOn: string; endsOn: string }) => t.endsOn >= trialSignInEndsOn(t.startedOn);
 /** Decision 7: Add 3 more days on a trial still waiting for its Owner. */
 export const TRIAL_NOT_STARTED = "This free trial hasn't started yet. Its 3 days start when the Owner signs in and chooses their password.";
 /** Decision 8: Reactivate on a trial that lapsed before its Owner signed in. */

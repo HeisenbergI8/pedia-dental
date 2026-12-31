@@ -3,7 +3,7 @@ import { ComparePlansLink } from "@/features/plans/components/compare-plans-link
 import type { ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import {
-  SUBSCRIPTION_STATE_LABEL, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, TRIAL_TEXTS_START, formatBillingDate, formatPeso, formatStorage, trialLastDay,
+  SUBSCRIPTION_STATE_LABEL, TIER_LABEL, TIER_LIMITS, TIER_SUPPORT, TRIAL_TEXTS_START, formatBillingDate, formatPeso, formatStorage, trialLastDay, trialRanOutUnstarted,
   type ClinicUsage, type SubscriptionView,
 } from "@pedia/shared";
 import { Loading } from "@/components/brand";
@@ -93,9 +93,9 @@ function BillingCard() {
       <BillingNotice subscription={s} />
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-ink-muted">Status</dt>
-        <dd>{SUBSCRIPTION_STATE_LABEL[s.state]}</dd>
-        <dt className="text-ink-muted">{s.trial ? (s.trial.waiting ? "Start by" : "Last free day") : s.cancelledAt ? "Ends on" : "Next due"}</dt>
-        <dd>{formatBillingDate(s.trial ? trialLastDay(s.trial.endsOn) : s.nextDue)}</dd>
+        <dd>{s.trial?.waiting ? "Free trial not started, paused until paid" : SUBSCRIPTION_STATE_LABEL[s.state]}</dd>
+        <dt className="text-ink-muted">{s.trial?.waiting ? (trialRanOutUnstarted(s.trial) ? "Last day to start it" : "Ended on") : s.trial ? "Last free day" : s.cancelledAt ? "Ends on" : "Next due"}</dt>
+        <dd>{formatBillingDate(s.trial && !(s.trial.waiting && !trialRanOutUnstarted(s.trial)) ? trialLastDay(s.trial.endsOn) : s.nextDue)}</dd>
         {!s.cancelledAt && (
           <>
             <dt className="text-ink-muted">Amount</dt>

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import { DEMO_PASSWORD, SEED_PRICES, seedPlatform, staffEmail } from "@pedia/seed";
 import {
-  AccountOverview, BILLING_ONLY_MESSAGE, TRIAL_NEVER_STARTED, TRIAL_NOT_STARTED, CONFIDENTIALITY_NOTICE, ClinicUsage, CreateAccountResult, DEFAULT_OPENING_HOURS, FAILURE, Session, SubscriptionView, TOPUP_TRIAL,
+  AccountOverview, BILLING_ONLY_MESSAGE, ResetOwnerPasswordResult, TRIAL_NEVER_STARTED, TRIAL_NOT_STARTED, CONFIDENTIALITY_NOTICE, ClinicUsage, CreateAccountResult, DEFAULT_OPENING_HOURS, FAILURE, Session, SubscriptionView, TOPUP_TRIAL,
   INVITE_QR_ONLY, downgradeProblem,
 } from "@pedia/shared";
 import request from "supertest";
@@ -12,6 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Hasher } from "../../src/auth/hashing";
 import { SessionService } from "../../src/auth/session.service";
 import { FixedClock } from "../../src/common/clock";
+import { AuthService } from "../../src/auth/auth.service";
+import { ClinicDataService } from "../../src/privacy/clinic-data";
 import { MESSAGE_SEND } from "../../src/message-queue/message.rows";
 import { OutboxWorker } from "../../src/outbox/outbox.worker";
 import { PrismaService } from "../../src/prisma/prisma.service";
@@ -161,7 +163,7 @@ describe("free trial in the console (decisions 1, 2, 7, 8, 10, 11)", () => {
     expect(rows.find((r) => r.account.id === id)).toMatchObject({ account: { status: "suspended" }, trial: { daysLeft: 0 } });
     expect((await action("clinic_demo", "extend")).status).toBe(409);
     expect((await action("clinic_demo", "end")).status).toBe(409);
-    const audit = await prisma.operatorAuditEvent.findMany({ where: { detail: { in: ["Free trial extended by 3 days", "Free trial ended"] } } });
+    const audit = await prisma.operatorAuditEvent.findMany({ where: { detail: { in: ["Free trial: 3 days given", "Free trial ended"] } } });
     expect(audit).toHaveLength(3); // the refused ones aren't recorded
   });
 });
@@ -292,6 +294,38 @@ describe("a free trial starts at the Owner's first sign-in", () => {
     expect([await account(t.id), (await row(t.id)).trialEndsOn?.toISOString().slice(0, 10), await slotsLeft()]).toMatchObject([{ status: "active" }, "2026-12-31", 3]);
   });
 
+  it("starts it on the 14th day, the last one, and gives all 3 days", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    clock.set(new Date("2026-12-23T23:59:00+08:00")); // the last minute of it, in Manila
+    expect((await t.choose()).status).toBe(200);
+    await later("2026-12-24");
+    await records.settleAll();
+    expect(await account(t.id)).toMatchObject({ status: "active" });
+    expect(await subscription(t.id)).toMatchObject({ state: "trial", daysUntilDue: 2, trial: { startedOn: "2026-12-23", endsOn: "2026-12-26" } });
+  });
+
+  it("keeps waiting through a reset of the Owner's password, and starts when they choose their own after it", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    const reset = await http().post(`/api/operator/accounts/${t.id}/owner-reset`).set("Cookie", op).send({ ownerId: t.staffId, phone: "(046) 400 0300", spokeToOwner: true });
+    expect(reset.status).toBe(200);
+    const { temporaryPassword } = ResetOwnerPasswordResult.parse(reset.body);
+    const first = await t.login(temporaryPassword);
+    expect(first.status).toBe(200);
+    expect(await row(t.id)).toMatchObject({ trialWaiting: true });
+    expect((await http().post("/api/auth/password").set("Cookie", t.cookieOf(first)).send({ current: temporaryPassword, next: EXAMPLE_OWN })).status).toBe(200);
+    expect([(await row(t.id)).trialWaiting, await started(t.id)]).toEqual([false, 1]);
+  });
+
+  it("ends a waiting trial at once, slot back, and lets a lapsed one's data be deleted, after which it can't be started", async () => {
+    const t = await waitingTrial("Sinag Kids Dental", "sinag");
+    const ended = SubscriptionView.parse((await action(t.id, "end")).body);
+    expect(ended).toMatchObject({ state: "trial_ended", pausedFor: "trial", trial: { startedOn: "2026-12-10", endsOn: "2026-12-10", waiting: true } });
+    expect(await slotsLeft()).toBe(3);
+    await app.get(ClinicDataService).purge(t.id, "Sinag Kids Dental", { id: "operator_primolar", name: "Primolar Support" });
+    expect((await action(t.id, "extend")).status).toBe(409);
+    expect(await account(t.id)).toMatchObject({ status: "suspended" });
+  });
+
   it("takes a payment before the Owner signs in: a normal paid month from that day, no longer waiting", async () => {
     const t = await waitingTrial("Sinag Kids Dental", "sinag");
     await later("2026-12-12");
@@ -316,7 +350,7 @@ describe("a free trial starts at the Owner's first sign-in", () => {
     expect(await subscription(t.id)).toMatchObject({ state: "paid", trial: null, nextDue: "2027-01-25" });
   });
 
-  it("starts it once when the Owner signs in twice at the same moment, never for another staff member, and not while paused by hand", async () => {
+  it("starts it once when the Owner signs in twice at the same moment, never for another staff member or a parent, and not while paused by hand", async () => {
     const t = await waitingTrial("Sinag Kids Dental", "sinag");
     const owner = { id: t.staffId, name: "Dr. Sinag", role: "owner" as const };
     expect((await http().post(`/api/operator/accounts/${t.id}/suspend`).set("Cookie", op)).status).toBe(200);
@@ -329,24 +363,17 @@ describe("a free trial starts at the Owner's first sign-in", () => {
     await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date("2026-12-24T00:00:00Z"), trialWaiting: true } });
     const desk = platform.tenants[NGITI]!.staff.find((s) => !s.isOwner && !s.deactivatedAt)!;
     expect((await signIn(app, staffEmail(desk), NGITI)).res.status).toBe(200);
+    const parent = ngiti.portalAccounts.find((a) => a.state === "active")!;
+    await inClinic(NGITI, () => app.get(AuthService).open(NGITI, `guardian.${parent.guardianId}`)); // where every parent sign-in ends
     expect(await row(NGITI)).toMatchObject({ trialWaiting: true });
     expect((await signIn(app, staffEmail(NGITI_OWNER), NGITI)).res.status).toBe(200);
     expect(await row(NGITI)).toMatchObject({ trialWaiting: false });
   });
-
-  it("gives a clinic still waiting no texts and no top-up", async () => {
-    await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date("2026-12-24T00:00:00Z"), trialWaiting: true } });
-    const owner = `pd_session=${await app.get(SessionService).openClinic(NGITI, NGITI_OWNER.id)}`;
-    expect(ClinicUsage.parse((await http().get("/api/clinic/usage").set("Cookie", owner)).body).texts.limit).toBe(0);
-    const topUp = await http().post("/api/clinic/text-topups/receipts").set("Cookie", owner)
-      .field("data", JSON.stringify({ packs: 1, reference: "GC 7002" })).attach("file", PNG, { filename: "r.png", contentType: "image/png" });
-    expect([topUp.status, topUp.text]).toEqual([409, TOPUP_TRIAL]);
-  });
 });
 
 describe("free trial (decisions 5, 17, 18, 21)", () => {
-  it("gives a trial clinic no texts: a template text fails, a text invite and a top-up are refused, a QR invite works", async () => {
-    await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date("2026-12-13T00:00:00Z") } });
+  const noTexts = async (trialWaiting: boolean) => {
+    await prisma.subscription.update({ where: { clinicId: NGITI }, data: { trialEndsOn: new Date(trialWaiting ? "2026-12-24T00:00:00Z" : "2026-12-13T00:00:00Z"), trialWaiting } });
     const owner = `pd_session=${await app.get(SessionService).openClinic(NGITI, NGITI_OWNER.id)}`;
     expect(ClinicUsage.parse((await http().get("/api/clinic/usage").set("Cookie", owner)).body).texts.limit).toBe(0);
 
@@ -372,5 +399,7 @@ describe("free trial (decisions 5, 17, 18, 21)", () => {
     const topUp = await http().post("/api/clinic/text-topups/receipts").set("Cookie", owner)
       .field("data", JSON.stringify({ packs: 1, reference: "GC 7001" })).attach("file", PNG, { filename: "r.png", contentType: "image/png" });
     expect([topUp.status, topUp.text]).toEqual([409, TOPUP_TRIAL]);
-  });
+  };
+  it("gives a trial clinic no texts: a template text fails, a text invite and a top-up are refused, a QR invite works", () => noTexts(false));
+  it("gives a trial still waiting for its Owner no texts either", () => noTexts(true));
 });

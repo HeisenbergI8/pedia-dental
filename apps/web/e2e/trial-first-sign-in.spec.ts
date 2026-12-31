@@ -44,6 +44,7 @@ test("a trial nobody signed in to in 14 days is paused, says so to both sides, a
   await page.getByRole("button", { name: "Save and continue" }).click();
   await page.getByRole("button", { name: "I understand" }).click();
   await expect(page.getByRole("heading", { name: "Your free trial wasn't started in time" })).toBeVisible();
+  await expect(page.getByText("Free trial not started, paused until paid")).toBeVisible();
 
   await openAccount(page, CLINIC.name);
   await expect(page.getByText("It ended before the Owner signed in", { exact: false })).toBeVisible();
@@ -53,4 +54,32 @@ test("a trial nobody signed in to in 14 days is paused, says so to both sides, a
   await signIn(page, CLINIC.email, EXAMPLE_FIRST);
   await expect(page.getByRole("button", { name: /Account menu/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: /free trial/ })).toHaveCount(0);
+});
+
+test("a waiting trial Primolar ends says so, with the day it ended, and every step works from the keyboard", async ({ page }) => {
+  await waitingClinic(page);
+  await openAccount(page, CLINIC.name);
+  await page.getByRole("button", { name: "End trial now" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: `End ${CLINIC.name}'s free trial now?` });
+  await expect(dialog).toContainText("Start the 3 days now gives them their trial");
+  await dialog.getByRole("button", { name: "End trial now" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Ended by Primolar on 1 January 2027")).toBeVisible();
+  await page.getByRole("button", { name: "Start the 3 days now" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Free trial · 3 days left").first()).toBeVisible();
+});
+
+test("double-clicking Start the 3 days now gives 3 days, not 6, and a clinic also paused by hand is said to stay paused", async ({ page }) => {
+  await waitingClinic(page);
+  await openAccount(page, CLINIC.name);
+  await page.getByRole("button", { name: "Pause account" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Pause/ }).click();
+  await expect(page.getByRole("button", { name: "Reactivate account" })).toBeVisible();
+  await setDay(page, "2027-01-15");
+  await openAccount(page, CLINIC.name);
+  await page.getByRole("button", { name: "Start the 3 days now" }).dblclick();
+  await expect(page.getByText("now runs to 17 January 2027, but the clinic stays paused until you reactivate it.", { exact: false })).toBeVisible();
+  await expect(page.getByText("17 January 2027 (3 days left)")).toBeVisible();
 });

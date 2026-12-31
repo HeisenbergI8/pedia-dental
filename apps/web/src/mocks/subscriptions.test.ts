@@ -362,6 +362,16 @@ describe("free trial (decisions 3, 4, 6, 7, 9, 10, 12, 13, 19)", () => {
     expect([accountById(t.id)!.status, platform.foundingSlotsLeft]).toEqual(["active", 3]);
   });
 
+  it("starts it on the 14th day, the last one, and gives all 3 days", async () => {
+    setToday("2026-12-10");
+    const t = await waitingTrial("Lawa Kids Dental", "lawa");
+    setToday("2026-12-23");
+    await t.choose();
+    setToday("2026-12-24");
+    expect(await t.view()).toMatchObject({ state: "trial", daysUntilDue: 2, trial: { startedOn: "2026-12-23", endsOn: "2026-12-26" } });
+    await api(`/operator/accounts/${t.id}/trial/end`, SubscriptionView, send("POST")); // so its slot can't come back in a later case
+  });
+
   it("takes a payment before the Owner signs in: a normal paid month from that day, no longer waiting", async () => {
     setToday("2026-12-12");
     const t = await waitingTrial("Dahon Kids Dental", "dahon");

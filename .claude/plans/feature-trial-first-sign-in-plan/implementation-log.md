@@ -30,3 +30,15 @@ have 14 days from the day the clinic is created to do it.
 ## Phase 6: notes — 2026-12-31
 **Files changed:** `CONVENTIONS.md`. The Library note follows the deploy.
 **Not done:** the operator manual's trial page (`docs/operator-manual/`). It is uncommitted in John's main folder, so it is his call.
+
+## After the audit (91/100) — 2026-12-31
+1. The operator trail said "extended by 3 days" for Start the 3 days now too: the detail is now "Free trial: 3 days given", true of both.
+2. Tests the plan listed and the first commit lacked: starting on the 14th day (to its last minute), parents, Owner reset while waiting, ending and deleting a waiting trial, a real text and an invite while waiting. Keyboard: a browser test ends and restarts a waiting trial with Enter only.
+3. The lapsed Owner's Billing card says "Free trial not started, paused until paid" and "Last day to start it".
+4. A waiting trial ended by Primolar says so with that day (`trialRanOutUnstarted`), not a deadline of the day before.
+5. `clinic-data-return.md` names Start the 3 days now.
+6. **Release:** the console checks the clinic list strictly, so a page loaded before the release can't show it once one trial is waiting. Refresh open console tabs after the release, and don't roll the website back alone while a trial is waiting.
+
+## After the Tester (PASS) and Regression (PASS) — 2026-12-31
+- Double-clicking Start the 3 days now (or Add 3 more days) gave 6 days: the button now holds from the first click. Two operators pressing at the same moment still give 6, as Add 3 more days always did.
+- Starting a trial of a clinic also paused by hand says the clinic stays paused until it is reactivated.

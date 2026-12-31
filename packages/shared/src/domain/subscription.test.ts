@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PriceList } from "../schemas/signup";
 import {
   downgradeProblem, extendedTrialEnd, isTierUpgrade, limitTier, priceOn, primolarInvoiceNo, settleStep, subscriptionDueOn, subscriptionMonthLine,
-  subscriptionReminder, subscriptionStatus, textTopUpLine, trialDaysLeft, trialEndsOn, trialSignInEndsOn,
+  subscriptionReminder, subscriptionStatus, textTopUpLine, trialDaysLeft, trialEndsOn, trialRanOutUnstarted, trialSignInEndsOn,
 } from "./subscription";
 
 describe("subscriptionDueOn (billing #26)", () => {
@@ -129,6 +129,8 @@ describe("free trial (decisions 3, 7, 9, 10, 12, 23)", () => {
     expect(subscriptionStatus(waiting, "2027-01-14")).toMatchObject({ state: "trial", daysUntilDue: 1 });
     expect(settleStep(waiting, active, "2027-01-14")).toEqual({});
     expect(settleStep(waiting, active, "2027-01-15")).toEqual({ status: "suspended", pause: "trial", returnSlot: true });
+    // Run out, or ended by Primolar (even on the day it was created): the screens word them apart.
+    expect(["2027-01-15", "2027-01-14", "2027-01-01"].map((endsOn) => trialRanOutUnstarted({ startedOn: "2027-01-01", endsOn }))).toEqual([true, false, false]);
   });
 
   it("adds 3 days from the later of its end and today, so a locked trial gets 3 usable days too", () => {

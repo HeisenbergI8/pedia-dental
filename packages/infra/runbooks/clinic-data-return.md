@@ -27,7 +27,8 @@ The `<placeholders>` are the only things the operator fills in. `<bucket>` is th
 1. End the subscription, in the console (`https://ops.primolar.ph/operator`):
    - **A paying clinic:** cancel the subscription, wait until the paid month is over, then pause the account.
    - **An unpaid free trial:** open the clinic, click **End trial now**, then **End trial now** again. This also pauses
-     the account. Nothing is deleted yet, and **Add 3 more days** undoes it.
+     the account. Nothing is deleted yet, and **Add 3 more days** undoes it (**Start the 3 days
+     now**, if the Owner never signed in).
 
    ![The console asks before it ends a free trial](images/clinic-delete-1-end-trial.png)
 

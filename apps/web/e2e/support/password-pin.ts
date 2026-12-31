@@ -38,7 +38,7 @@ export async function newClinic(page: Page, clinic: Clinic = CLINIC, { trial = f
   await dialog.getByRole("radio", { name: /^Use the default look/ }).click();
   if (trial) await dialog.getByRole("radio", { name: /trial/i }).click();
   await dialog.getByRole("checkbox", { name: /Signed agreement on file/ }).check();
-  await dialog.getByRole("button", { name: /^(Create|Open|Add|Start)/ }).click();
+  await dialog.getByRole("button", { name: /^(Create|Open|Add)/ }).click();
   const done = page.getByRole("dialog", { name: `${clinic.name} is on Primolar` });
   const temporary = (await valueOf(done, "Temporary password").innerText()).trim();
   const close = done.getByRole("button", { name: /passed it on|Done/ });

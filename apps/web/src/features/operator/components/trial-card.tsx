@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { TIER_LABEL, formatBillingDate, formatPeso, trialDaysLeft, trialLastDay, type AccountOverview } from "@pedia/shared";
+import { TIER_LABEL, formatBillingDate, formatPeso, trialDaysLeft, trialLastDay, trialRanOutUnstarted, type AccountOverview } from "@pedia/shared";
 import { Loading } from "@/components/brand";
 import { ErrorState } from "@/components/error-state";
 import { SectionCard } from "@/components/section-card";
@@ -26,6 +26,7 @@ const describe = (waiting: boolean, ended: boolean) => {
 export function TrialCard({ row }: { row: AccountOverview }) {
   const sub = useAccountSubscription(row.account.id);
   const extend = useExtendTrial(row.account.id);
+  const giving = useRef(false); // a double-click lands both clicks before isPending disables the button: 3 days, not 6
   const [open, setOpen] = useState<"payment" | "end">();
   const summary = useRef<HTMLDListElement>(null);
   if (sub.isLoading) return <Loading label="Loading the free trial" />;
@@ -35,6 +36,20 @@ export function TrialCard({ row }: { row: AccountOverview }) {
   const ended = s.state === "trial_ended";
   const close = () => setOpen(undefined);
   const returnFocus = () => summary.current?.focus();
+  const give3Days = () => {
+    if (giving.current) return;
+    giving.current = true;
+    extend.mutate(undefined, {
+      onSuccess: (after) => {
+        const until = `${row.account.name}'s free trial now runs to ${formatBillingDate(trialLastDay(after.trial!.endsOn))}`;
+        // Paused by hand as well: the days run while it stays closed, so say what is left to do.
+        if (after.pausedFor === "manual") toast.warning(`${until}, but the clinic stays paused until you reactivate it.`);
+        else toast.success(until);
+      },
+      onError: (e) => toast.error(e.message),
+      onSettled: () => (giving.current = false),
+    });
+  };
 
   return (
     <SectionCard
@@ -45,7 +60,7 @@ export function TrialCard({ row }: { row: AccountOverview }) {
         {waiting && ended ? (
           <>
             <dt className="text-ink-muted">Not started</dt>
-            <dd>Sign-in ended {formatBillingDate(trialLastDay(endsOn))}</dd>
+            <dd>{trialRanOutUnstarted(s.trial!) ? `Sign-in ended ${formatBillingDate(trialLastDay(endsOn))}` : `Ended by Primolar on ${formatBillingDate(endsOn)}`}</dd>
           </>
         ) : (
           <>
@@ -77,12 +92,7 @@ export function TrialCard({ row }: { row: AccountOverview }) {
           <Button
             variant="outline"
             disabled={extend.isPending}
-            onClick={() =>
-              extend.mutate(undefined, {
-                onSuccess: (after) => toast.success(`${row.account.name}'s free trial now runs to ${formatBillingDate(trialLastDay(after.trial!.endsOn))}`),
-                onError: (e) => toast.error(e.message),
-              })
-            }
+            onClick={give3Days}
           >
             {waiting ? "Start the 3 days now" : "Add 3 more days"}
           </Button>
