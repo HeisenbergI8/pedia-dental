@@ -1,4 +1,4 @@
-import { DENTIST_SIGNED, DOCUMENT_SOURCE, DOCUMENT_TYPE_LABEL, allergyConflicts, holdsRole, type GenerateDocumentInput, type StaffMember } from "@pedia/shared";
+import { DENTIST_SIGNED, DOCUMENT_SOURCE, DOCUMENT_TYPE_LABEL, allergyRefusal, holdsRole, type GenerateDocumentInput, type StaffMember } from "@pedia/shared";
 import type { Refusal } from "../common/refusal";
 
 /** What the mock reads from its db to judge a document (documents/mocks.ts:54–63). */
@@ -21,12 +21,8 @@ export function documentRefusal(input: GenerateDocumentInput, facts: DocumentFac
     return { status: 400, message: `A dentist has to issue the ${DOCUMENT_TYPE_LABEL[input.type].toLowerCase()}` };
   }
   if (!facts.sourceFits) return { status: 400, message: wrongSource(input.type) };
-  const clash = allergyConflicts(facts.patient.allergies, input.items ?? []);
-  if (clash.length) {
-    const { firstName, allergies } = facts.patient;
-    return { status: 409, message: `${firstName} is allergic to ${clash.map((d) => d.name).join(", ")} (recorded: ${allergies.join(", ")})` };
-  }
-  return undefined;
+  const message = allergyRefusal(facts.patient, input);
+  return message ? { status: 409, message } : undefined;
 }
 
 /** The logged title (documents/mocks.ts:70). */

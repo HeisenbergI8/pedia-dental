@@ -93,6 +93,14 @@ describe("document content", () => {
     expect(planned).toContain(JSON.stringify(["Dental treatment still planned", "Fluoride application"]));
   });
 
+  it("prints a prescription's allergies as recorded, none known, or not asked yet", () => {
+    const rx = (patient: Partial<typeof src.patient>) =>
+      JSON.stringify(buildDocument({ type: "prescription", issuedBy: "staff_reyes", items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] }, { ...src, patient: { ...src.patient, ...patient } }));
+    expect(rx({})).toContain(JSON.stringify(["Allergies", "Latex"]));
+    expect(rx({ allergies: [], noKnownAllergies: true })).toContain(JSON.stringify(["Allergies", "None known"]));
+    expect(rx({ allergies: [] })).toContain(JSON.stringify(["Allergies", "Not asked yet"]));
+  });
+
   it("words a deposit receipt as held on the account, and leaves an invoice receipt as it was", () => {
     const deposit = { ...src.payments[0], id: "dep1", invoiceId: undefined, amount: pesos(1000), receiptNo: "AR-000050" };
     const t = JSON.stringify(buildDocument({ type: "receipt", sourceId: "dep1", issuedBy: "staff_cruz" }, { ...src, payments: [...src.payments, deposit] }));

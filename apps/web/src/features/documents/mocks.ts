@@ -5,7 +5,7 @@ import {
   DOCUMENT_TYPE_LABEL,
   GenerateDocumentInput,
   NOTE_MESSAGES,
-  allergyConflicts,
+  allergyRefusal,
   type GenerateDocumentInput as Input,
   type PatientDocument, holdsRole, isMoneyIn } from "@pedia/shared";
 import { env } from "@/lib/env";
@@ -61,10 +61,8 @@ export const documentHandlers = [
       const words = DOCUMENT_SOURCE[input.type]?.kind === "visit" ? "Pick one of this patient's finished visits" : `${DOCUMENT_SOURCE[input.type]?.missing} for this patient`;
       return new HttpResponse(words, { status: 400 });
     }
-    const clash = allergyConflicts(patient.allergies, input.items ?? []);
-    if (clash.length) {
-      return new HttpResponse(`${patient.firstName} is allergic to ${clash.map((d) => d.name).join(", ")} (recorded: ${patient.allergies.join(", ")})`, { status: 409 });
-    }
+    const refused = allergyRefusal(patient, input);
+    if (refused) return new HttpResponse(refused, { status: 409 });
 
     const doc: PatientDocument = {
       ...input,

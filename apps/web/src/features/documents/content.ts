@@ -4,6 +4,7 @@ import {
   LEGAL_DOCUMENTS,
   NOTE_MESSAGES,
   accountSummary,
+  allergyAnswer,
   branchLine,
   currentChoices,
   deriveChart,
@@ -289,7 +290,7 @@ export function buildDocument(choice: GenerateDocumentInput, src: DocSources, no
     case "prescription":
       return doc(
         [
-          { kind: "rows", rows: [["Patient", child], ["Age", age], ["Sex", patient.sex === "male" ? "Male" : "Female"], ["Date", formatDate(today)], ["Allergies", list(patient.allergies)]] },
+          { kind: "rows", rows: [["Patient", child], ["Age", age], ["Sex", patient.sex === "male" ? "Male" : "Female"], ["Date", formatDate(today)], ["Allergies", allergyAnswer(patient)]] },
           {
             kind: "table",
             heading: "Rx",

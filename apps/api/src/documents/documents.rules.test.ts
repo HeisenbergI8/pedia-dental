@@ -34,7 +34,16 @@ describe("documentRefusal (documents/mocks.ts:54–63, in its order)", () => {
 
   it("stops a prescription that clashes with a recorded allergy, in the mock's words, and lets a safe one through", () => {
     expect(documentRefusal(rx("amoxicillin_250_susp"), facts())).toEqual({ status: 409, message: "Bea is allergic to Amoxicillin (recorded: Penicillin, Latex)" });
-    expect(documentRefusal(rx("paracetamol_120_syr"), facts())).toBeUndefined();
+    expect(documentRefusal(rx("paracetamol_120_syr"), facts({ patient: { firstName: "Bea", allergies: ["Penicillin"] } }))).toBeUndefined();
+    expect(documentRefusal(rx("paracetamol_120_syr"), facts({ patient: { firstName: "Bea", allergies: ["Biogesic"] } }))).toEqual({ status: 409, message: "Bea is allergic to Paracetamol (recorded: Biogesic)" });
+  });
+
+  it("holds a prescription for an allergy it can't recognise until it is confirmed as checked", () => {
+    const refused = documentRefusal(rx("paracetamol_120_syr"), facts());
+    expect(refused).toMatchObject({ status: 409, message: expect.stringContaining("Latex") });
+    expect(refused!.message).not.toContain("Penicillin");
+    expect(documentRefusal({ ...rx("paracetamol_120_syr"), details: { allergiesChecked: "Latex" } }, facts())).toBeUndefined();
+    expect(documentRefusal({ ...rx("amoxicillin_250_susp"), details: { allergiesChecked: "Latex" } }, facts())).toMatchObject({ status: 409 });
   });
 
   it("titles a document by its type and the child", () => {

@@ -1447,6 +1447,15 @@ describe("documents", () => {
     const ok = await generate(patient.id, rx("paracetamol_120_syr"));
     expect(ok.items?.[0].drugId).toBe("paracetamol_120_syr");
   });
+
+  it("blocks a brand name, and holds an allergy it can't recognise until it is confirmed, keeping the confirmation", async () => {
+    const rx = (details?: Record<string, string>) => ({ type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] });
+    const brand = await treatedAndPaid({ allergies: ["Biogesic"] });
+    await expect(generate(brand.patient.id, rx({ allergiesChecked: "Biogesic" }))).rejects.toMatchObject({ status: 409 });
+    const { patient } = await treatedAndPaid({ allergies: ["Latex"] });
+    await expect(generate(patient.id, rx())).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Latex") });
+    expect((await generate(patient.id, rx({ allergiesChecked: "Latex" }))).details).toEqual({ allergiesChecked: "Latex" });
+  });
 });
 
 describe("staff switch", () => {

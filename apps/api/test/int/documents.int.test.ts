@@ -111,6 +111,18 @@ describe("documents (apps/web handlers.test.ts → documents)", () => {
     expect(await said(rx("amoxicillin_250_susp"))).toEqual([409, "Bea is allergic to Amoxicillin (recorded: Penicillin)"]);
     expect((await t.ok(rx("paracetamol_120_syr"), PatientDocument, 201)).items?.[0]?.drugId).toBe("paracetamol_120_syr");
   });
+
+  it("blocks a brand name, and holds an allergy it can't recognise until it is confirmed, keeping the confirmation", async () => {
+    const { id } = await child();
+    const p = Patient.parse((await t.call("get", `/patients/${id}`, admin)).body);
+    const record = (allergies: string[]) => t.ok(t.call("put", `/patients/${id}`, admin, { ...p, allergies, noKnownAllergies: false }), Patient);
+    const rx = (details?: Record<string, string>) => issue(id, { type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] }, dentist);
+    await record(["Biogesic"]);
+    expect(await said(rx())).toEqual([409, "Bea is allergic to Paracetamol (recorded: Biogesic)"]);
+    await record(["Latex"]);
+    expect((await rx()).status).toBe(409);
+    expect((await t.ok(rx({ allergiesChecked: "Latex" }), PatientDocument, 201)).details).toEqual({ allergiesChecked: "Latex" });
+  });
 });
 
 describe("B10's documents guarantees", () => {
