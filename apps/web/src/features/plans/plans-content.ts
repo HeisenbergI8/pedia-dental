@@ -118,7 +118,7 @@ export function plansContent(prices: PriceList, founding: FoundingPromo = { slot
       // Only what the app does (B13c2 privacy operations); confirm the wording with counsel before launch.
       {
         q: "Is our patients' data safe?",
-        a: "Primolar is built for the Data Privacy Act (RA 10173). Every clinic's records are kept apart, parents' consent is recorded, and only your own staff can see your patients.",
+        a: "Primolar is built for the Data Privacy Act (RA 10173). Every clinic's records are kept apart, and parents' consent is recorded. Your own staff can see your patients. Parents you give portal access see only their own child. Primolar's console never shows patient records. People at Primolar who run the system can reach the stored data, and must keep it confidential.",
       },
       { q: "What is the setup fee for?", a: "We set up your clinic, branches and price list, add your logo and colour, and show your team how to use it." },
     ],

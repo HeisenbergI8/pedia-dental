@@ -111,6 +111,52 @@ describe("documents (apps/web handlers.test.ts → documents)", () => {
     expect(await said(rx("amoxicillin_250_susp"))).toEqual([409, "Bea is allergic to Amoxicillin (recorded: Penicillin)"]);
     expect((await t.ok(rx("paracetamol_120_syr"), PatientDocument, 201)).items?.[0]?.drugId).toBe("paracetamol_120_syr");
   });
+
+  it("blocks a brand name, and holds an allergy it can't recognise until it is confirmed, keeping the confirmation", async () => {
+    const { id } = await child();
+    const p = Patient.parse((await t.call("get", `/patients/${id}`, admin)).body);
+    const record = (allergies: string[]) => t.ok(t.call("put", `/patients/${id}`, admin, { ...p, allergies, noKnownAllergies: false }), Patient);
+    const rx = (details?: Record<string, string>) => issue(id, { type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] }, dentist);
+    await record(["Biogesic"]);
+    expect(await said(rx())).toEqual([409, "Bea is allergic to Paracetamol (recorded: Biogesic)"]);
+    await record(["Latex"]);
+    expect((await rx()).status).toBe(409);
+    expect((await t.ok(rx({ allergiesChecked: "Latex" }), PatientDocument, 201)).details).toEqual({ allergiesChecked: "Latex" });
+  });
+
+  it("takes a confirmation only from a signed-in dentist, and still lets front desk issue when every allergy is recognised", async () => {
+    const childWith = async (allergy: string) => {
+      const id = await t.register();
+      const p = Patient.parse((await t.call("get", `/patients/${id}`, admin)).body);
+      await t.ok(t.call("put", `/patients/${id}`, admin, { ...p, allergies: [allergy], noKnownAllergies: false }), Patient);
+      return id;
+    };
+    const [latex, penicillin, biogesic] = [await childWith("Latex"), await childWith("Penicillin"), await childWith("Biogesic")];
+    const owner = await t.as([DEMO_CLINIC_ID, "staff_villanueva"]);
+    const rx = (id: string, cookie: string, details?: Record<string, string>) => issue(id, { type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] }, cookie);
+    const checked = { allergiesChecked: "Latex" };
+    for (const cookie of [admin, owner, dentist]) { // Admin + Dentist, Owner + dentist, dentist
+      expect((await t.ok(rx(latex, cookie, checked), PatientDocument, 201)).details).toEqual(checked);
+    }
+    const setRoles = (id: string, role: "admin" | "dentist", alsoRoles: string[]) =>
+      inClinic(DEMO_CLINIC_ID, () => t.prisma.staff.update({ where: { id }, data: { role, alsoRoles } }));
+    try {
+      await setRoles("staff_delacruz", "admin", []); // an admin only
+      await setRoles("staff_villanueva", "admin", []); // an Owner who isn't a dentist
+      for (const cookie of [desk, admin, owner]) {
+        for (const details of [undefined, checked]) {
+          expect(await said(rx(latex, cookie, details))).toEqual([409, expect.stringContaining("A dentist must sign in")]);
+        }
+        expect(await said(rx(biogesic, cookie, { allergiesChecked: "Biogesic" }))).toEqual([409, "Bea is allergic to Paracetamol (recorded: Biogesic)"]);
+        await t.ok(rx(penicillin, cookie), PatientDocument, 201);
+        expect((await t.ok(rx(penicillin, cookie, checked), PatientDocument, 201)).details).toBeUndefined(); // nothing was checked
+      }
+      expect(await docsOf(latex)).toHaveLength(3); // the three dentists'; a refusal logs nothing
+    } finally {
+      await setRoles("staff_delacruz", "admin", ["dentist"]);
+      await setRoles("staff_villanueva", "dentist", []);
+    }
+  });
 });
 
 describe("B10's documents guarantees", () => {

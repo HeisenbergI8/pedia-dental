@@ -5,10 +5,12 @@ import {
   DOCUMENT_TYPE_LABEL,
   GenerateDocumentInput,
   NOTE_MESSAGES,
-  allergyConflicts,
+  allergyRefusal,
+  keepAllergyNote,
   type GenerateDocumentInput as Input,
   type PatientDocument, holdsRole, isMoneyIn } from "@pedia/shared";
 import { env } from "@/lib/env";
+import { sessionOf } from "@/mocks/access";
 import { currentClinicId, db, persist } from "@/mocks/db";
 
 const url = (p: string) => `${env.apiUrl}${p}`;
@@ -61,13 +63,11 @@ export const documentHandlers = [
       const words = DOCUMENT_SOURCE[input.type]?.kind === "visit" ? "Pick one of this patient's finished visits" : `${DOCUMENT_SOURCE[input.type]?.missing} for this patient`;
       return new HttpResponse(words, { status: 400 });
     }
-    const clash = allergyConflicts(patient.allergies, input.items ?? []);
-    if (clash.length) {
-      return new HttpResponse(`${patient.firstName} is allergic to ${clash.map((d) => d.name).join(", ")} (recorded: ${patient.allergies.join(", ")})`, { status: 409 });
-    }
+    const refused = allergyRefusal(patient, input, sessionOf(request)?.roles ?? []); // who is signed in, not the issuer
+    if (refused) return new HttpResponse(refused, { status: 409 });
 
     const doc: PatientDocument = {
-      ...input,
+      ...keepAllergyNote(patient.allergies, input),
       id: crypto.randomUUID(),
       clinicId: currentClinicId(),
       patientId: patient.id,

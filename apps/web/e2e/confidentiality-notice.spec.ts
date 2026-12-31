@@ -24,7 +24,7 @@ async function reachNotice(page: Page, name = "Notice Kids Dental") {
 
 test("says every part of the notice, and Sign out leaves it waiting for the next sign-in", async ({ page }) => {
   await reachNotice(page);
-  await expect(page.getByText("Patient records are confidential; every access is logged.")).toBeVisible();
+  await expect(page.getByText("Patient records are confidential. The app keeps a log of who opens or changes a child's record.")).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveText([
     "Open only the records you need for your work.",
     "Never share your login.",

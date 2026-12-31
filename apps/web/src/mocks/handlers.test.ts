@@ -1481,6 +1481,47 @@ describe("documents", () => {
     const ok = await generate(patient.id, rx("paracetamol_120_syr"));
     expect(ok.items?.[0].drugId).toBe("paracetamol_120_syr");
   });
+
+  it("blocks a brand name, and holds an allergy it can't recognise until it is confirmed, keeping the confirmation", async () => {
+    const rx = (details?: Record<string, string>) => ({ type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] });
+    const brand = await treatedAndPaid({ allergies: ["Biogesic"] });
+    await expect(generate(brand.patient.id, rx({ allergiesChecked: "Biogesic" }))).rejects.toMatchObject({ status: 409 });
+    const { patient } = await treatedAndPaid({ allergies: ["Latex"] });
+    await expect(generate(patient.id, rx())).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Latex") });
+    expect((await generate(patient.id, rx({ allergiesChecked: "Latex" }))).details).toEqual({ allergiesChecked: "Latex" });
+  });
+
+  it("takes a confirmation only from a signed-in dentist, and still lets front desk issue when every allergy is recognised", async () => {
+    const rx = (details?: Record<string, string>) => ({ type: "prescription", issuedBy: "staff_reyes", details, items: [{ drugId: "paracetamol_120_syr", sig: "Give 5 mL.", quantity: "1 bottle" }] });
+    const latex = (await treatedAndPaid({ allergies: ["Latex"] })).patient.id;
+    const penicillin = (await treatedAndPaid({ allergies: ["Penicillin"] })).patient.id;
+    const biogesic = (await treatedAndPaid({ allergies: ["Biogesic"] })).patient.id;
+    const member = (id: string) => db.staff.find((s) => s.id === id)!;
+    const [carmen, paolo] = [member("staff_delacruz"), member("staff_villanueva")];
+    const before = [{ ...carmen }, { ...paolo }];
+    const as = (id: string) => signIn(`demo.clinic_demo.${id}`);
+    try {
+      for (const id of ["staff_delacruz", "staff_villanueva", "staff_reyes"]) { // Admin + Dentist, Owner + dentist, dentist
+        as(id);
+        expect((await generate(latex, rx({ allergiesChecked: "Latex" }))).details, id).toEqual({ allergiesChecked: "Latex" });
+      }
+      carmen.alsoRoles = []; // an admin only
+      Object.assign(paolo, { role: "admin", alsoRoles: [] }); // an Owner who isn't a dentist
+      for (const id of ["staff_cruz", "staff_delacruz", "staff_villanueva"]) {
+        as(id);
+        for (const details of [undefined, { allergiesChecked: "Latex" }]) {
+          await expect(generate(latex, rx(details)), id).rejects.toMatchObject({ status: 409, message: expect.stringContaining("A dentist must sign in") });
+        }
+        await expect(generate(biogesic, rx({ allergiesChecked: "Biogesic" })), id).rejects.toMatchObject({ status: 409, message: expect.stringContaining("is allergic to Paracetamol") });
+        expect((await generate(penicillin, rx())).type, id).toBe("prescription");
+        expect((await generate(penicillin, rx({ allergiesChecked: "Latex" }))).details, id).toBeUndefined(); // nothing was checked
+      }
+    } finally {
+      Object.assign(carmen, before[0]);
+      Object.assign(paolo, before[1]);
+      signIn(ADMIN);
+    }
+  });
 });
 
 describe("staff switch", () => {

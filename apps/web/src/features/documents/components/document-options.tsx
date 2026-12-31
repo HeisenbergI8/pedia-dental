@@ -2,15 +2,17 @@
 import type { ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import { PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { ConsentScope, DENTIST_SIGNED, FORMULARY, holdsRole, isActiveStaff, NOTE_MESSAGES, findDrug, formatPeso, type DocumentType, type PrescriptionItem, isMoneyIn } from "@pedia/shared";
+import { ConsentScope, DENTIST_SIGNED, FORMULARY, holdsRole, isActiveStaff, NOTE_MESSAGES, findDrug, formatPeso, type DocumentType, type PrescriptionItem, isMoneyIn, allergyAnswer, uncheckedAllergies } from "@pedia/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useSession } from "@/features/auth/access";
 import { CONSENT_LABEL } from "@/features/patients/api";
 import { formatDate } from "@/lib/format";
 import type { DocSources } from "../content";
+import { AllergyWarning } from "./allergy-question";
 
 export type Draft = { issuedBy: string; sourceId?: string; details: Record<string, string>; items: PrescriptionItem[] };
 
@@ -68,6 +70,7 @@ export function DocumentOptions({ type, src, draft, errors, onChange }: { type: 
   const open = src.plan.filter((i) => i.status === "planned" || i.status === "in_progress");
   const planned = [...new Set(open.map((i) => i.procedureCode))].map((code) => ({ value: code, label: src.procedures.find((p) => p.code === code)?.name ?? code }));
   const setItem = (i: number, patch: Partial<PrescriptionItem>) => set({ items: draft.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+  const roles = useSession()?.user.roles ?? [];
   const prescribable = FORMULARY.filter((d) => !d.controlled);
 
   return (
@@ -133,10 +136,13 @@ export function DocumentOptions({ type, src, draft, errors, onChange }: { type: 
         <div className="space-y-3">
           <p className="flex items-start gap-2 rounded-lg border border-alert-line bg-alert-bg p-3 text-sm text-alert">
             <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span><strong>Allergies:</strong> {src.patient.allergies.length ? src.patient.allergies.join(", ") : "none recorded"}</span>
+            <span>
+              <strong>Allergies:</strong> {allergyAnswer(src.patient)}
+              <AllergyWarning unchecked={uncheckedAllergies(src.patient.allergies)} roles={roles} />
+            </span>
           </p>
           {draft.items.map((item, i) => (
-            <fieldset key={i} className="space-y-3 rounded-lg border border-line p-3">
+            <fieldset key={i} className="min-w-0 space-y-3 rounded-lg border border-line p-3">
               <legend className="px-1 text-sm font-medium">Medicine {i + 1}</legend>
               <Field id={`rx-${i}-drug`} label="Medicine" error={errors[`items.${i}.drugId`]}>
                 <Pick

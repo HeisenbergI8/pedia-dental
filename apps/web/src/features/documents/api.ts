@@ -8,7 +8,7 @@ import { useChartEntries } from "@/features/chart/api";
 import { letterheadImageUrl, useActiveBranch, useBranches, useClinic, useLetterhead, useProcedures, useStaff } from "@/features/clinic/api";
 import { useMessageTemplates } from "@/features/messages/api";
 import { useNoteTemplates, useNotes } from "@/features/notes/api";
-import { usePatient } from "@/features/patients/api";
+import { patientKeys, usePatient } from "@/features/patients/api";
 import { usePlan } from "@/features/plan/api";
 import { useVisits } from "@/features/visits/api";
 import type { CustomLetterhead, DocSources } from "./content";
@@ -40,6 +40,8 @@ export function useGenerateDocument(patientId: string) {
   return useMutation({
     mutationFn: (input: GenerateDocumentInput) => api(`/patients/${patientId}/documents`, PatientDocument, { method: "POST", body: JSON.stringify(input) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: documentKeys.all }),
+    // Refused, perhaps for an allergy recorded since this page loaded: read the child again, so the next try asks about it.
+    onError: () => qc.invalidateQueries({ queryKey: patientKeys.detail(patientId) }),
   });
 }
 
