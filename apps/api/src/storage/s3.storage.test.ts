@@ -44,6 +44,9 @@ describe("S3FileStorage (B10 E11)", () => {
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("response-content-disposition")).toBe(`inline; filename="${linkFileName(KEY)}"`);
     expect(url.searchParams.get("response-content-type")).toBe("image/png");
+    // The signature is random hex, which spells "bea" about once in 65 runs: check its shape, then everything else for the name.
+    expect(url.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
+    url.searchParams.delete("X-Amz-Signature");
     expect(url.href).not.toMatch(/mendoza|bea/i);
     const saved = new URL(await storage.link(KEY, { contentType: "image/png", fileName: "mendoza-bea-photo.png", download: true, expiresInSeconds: 300 }));
     expect(saved.searchParams.get("response-content-disposition")).toBe(`attachment; filename="${linkFileName(KEY)}"`);
