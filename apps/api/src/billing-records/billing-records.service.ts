@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { receiptNo, type Appointment, type BillTotals, type FinanceFacts, type Invoice, type PaidRow, type Payment, type ReceiptSeries } from "@pedia/shared";
+import { receiptNo, type Appointment, type BillTotals, type FinanceFacts, type Invoice, type PaidOnBill, type PaidRow, type Payment, type ReceiptSeries } from "@pedia/shared";
 import { requireContext } from "../common/request-context";
 import { Prisma } from "../generated/prisma/client.ts";
 import { StandingRefresh } from "../patients/standing-refresh";
@@ -141,13 +141,13 @@ export class BillingRecordsService {
     return toInvoice(row!, await tx.invoiceLine.findMany({ where: { invoiceId: id }, select: LINE_COLUMNS }));
   }
 
-  /** What's on a bill: every row, and the deposit credit among them; the row count for the void rule. */
-  async paidOn(tx: Tx, invoiceId: string): Promise<{ all: number; credit: number; rows: number }> {
+  /** What's on a bill: every row's sum, and the deposit credit among them (the shared `paidOnBill`, in SQL). */
+  async paidOn(tx: Tx, invoiceId: string): Promise<PaidOnBill> {
     const [all, credit] = await Promise.all([
-      tx.payment.aggregate({ where: { invoiceId }, _sum: { amount: true }, _count: true }),
+      tx.payment.aggregate({ where: { invoiceId }, _sum: { amount: true } }),
       tx.payment.aggregate({ where: { invoiceId, method: "account_credit" }, _sum: { amount: true } }),
     ]);
-    return { all: all._sum.amount ?? 0, credit: credit._sum.amount ?? 0, rows: all._count };
+    return { all: all._sum.amount ?? 0, credit: credit._sum.amount ?? 0 };
   }
 
   /** A patient's deposit-side rows, in received order (depositBalance, depositPool). One family's rows. */

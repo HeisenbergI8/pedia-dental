@@ -74,7 +74,7 @@ export const RecordPaymentInput = Payment.pick({ amount: true, method: true, ref
   .refine((p) => p.amount > 0 || !!p.note?.trim(), { message: "Give a reason for the refund", path: ["note"] });
 export type RecordPaymentInput = z.infer<typeof RecordPaymentInput>;
 
-/** Voiding needs a reason (decision 2); only a bill with nothing ever paid or applied on it can be voided. */
+/** Voiding needs a reason (decision 2); only a bill with no money left on it can be voided (`nothingLeftOn`). */
 export const VoidInvoiceInput = z.object({
   reason: z.string().trim().min(1, "Give a reason for voiding this bill").max(500, tooLong(500, "the reason")),
 });

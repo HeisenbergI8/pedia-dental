@@ -8,7 +8,7 @@ import { METHOD_LABEL } from "./api";
  */
 export function receiptContent({ patient, invoice, payment, payments, staff }: { patient: PatientView; invoice?: Invoice; payment: Payment; payments: Payment[]; staff: StaffMember[] }) {
   const refund = payment.amount < 0;
-  const upTo = payments.filter((p) => p.receivedAt <= payment.receivedAt); // as it stood then
+  const upTo = payments.filter((p) => p.receivedAt <= payment.receivedAt); // as it stood then, so a later void doesn't change it either
   const guardian = patient.guardians.find((g) => g.isPrimary);
   const rows: [string, string][] = [
     ["Patient", `${patient.firstName} ${patient.lastName}`],
@@ -20,7 +20,7 @@ export function receiptContent({ patient, invoice, payment, payments, staff }: {
       ? [
           ["For", invoice.lines.map((l) => `${l.description}${l.tooth ? ` (${l.tooth})` : ""}`).join(", ")],
           ["Invoice total", formatPeso(invoiceTotal(invoice))],
-          ["Balance after this", formatPeso(invoiceBalance(invoice, upTo))],
+          ["Balance after this", formatPeso(invoiceBalance({ ...invoice, voided: undefined }, upTo))],
         ]
       : [
           ["For", refund ? "Deposit refund" : "Deposit on account"],

@@ -1,4 +1,4 @@
-import { formatPeso, invoiceTotal, isVoided, rolesCan, type BillTotals, type Role } from "@pedia/shared";
+import { VOID_MONEY_LEFT, formatPeso, invoiceTotal, isVoided, nothingLeftOn, rolesCan, type BillTotals, type PaidOnBill, type Role } from "@pedia/shared";
 import type { Refusal } from "../common/refusal";
 
 /** The mock's refusals (features/billing/mocks.ts), pure, one test each. */
@@ -30,11 +30,8 @@ export function invoiceAppointment(visitIds: (string | undefined)[], of: Map<str
   return all.size === 1 ? [...all][0] : undefined;
 }
 
-/** What a bill's payment rows add up to: everything, and the part that came from the deposit. */
-export type Paid = { all: number; credit: number };
-
 /** A payment or refund on a bill, plus decision 2's voided bill. */
-export function paymentRefusal(invoice: BillTotals, paid: Paid, amount: number): Refusal | undefined {
+export function paymentRefusal(invoice: BillTotals, paid: PaidOnBill, amount: number): Refusal | undefined {
   if (isVoided(invoice)) return no(409, "This bill was voided");
   const balance = invoiceTotal(invoice) - paid.all;
   const cash = paid.all - paid.credit; // an applied deposit goes back through apply-credit, never as a cash refund
@@ -48,7 +45,7 @@ export const depositRefusal = (held: number, amount: number) =>
   -amount > held ? no(409, `A refund can't be more than the ${formatPeso(held)} deposit`) : undefined;
 
 /** Moving deposit credit onto a bill or back, plus the voided bill. */
-export function creditRefusal(invoice: BillTotals, paid: Paid, held: number, amount: number): Refusal | undefined {
+export function creditRefusal(invoice: BillTotals, paid: PaidOnBill, held: number, amount: number): Refusal | undefined {
   if (isVoided(invoice)) return no(409, "This bill was voided");
   const balance = invoiceTotal(invoice) - paid.all;
   if (amount > held) return no(409, `Only ${formatPeso(held)} is on deposit`);
@@ -57,9 +54,9 @@ export function creditRefusal(invoice: BillTotals, paid: Paid, held: number, amo
   return undefined;
 }
 
-/** Decision 2 and its follow-up: only a bill no payment row ever touched can be voided, refunded or not. */
-export function voidRefusal(invoice: Pick<BillTotals, "voided">, paymentRows: number): Refusal | undefined {
+/** Decision 2, its follow-up changed by the user on 2026-12-31: a bill can be voided once no money is left on it. */
+export function voidRefusal(invoice: Pick<BillTotals, "voided">, paid: PaidOnBill): Refusal | undefined {
   if (isVoided(invoice)) return no(409, "This bill is already voided");
-  if (paymentRows > 0) return no(409, "Only a bill with nothing paid or applied on it can be voided");
+  if (!nothingLeftOn(paid)) return no(409, VOID_MONEY_LEFT);
   return undefined;
 }

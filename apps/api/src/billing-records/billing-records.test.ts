@@ -17,6 +17,6 @@ describe("BillingRecordsService", () => {
 
   it("reads a bill with no payments as nothing paid", async () => {
     const tx = { payment: { aggregate: async () => ({ _sum: { amount: null }, _count: 0 }) } } as unknown as Tx;
-    expect(await records.paidOn(tx, "i1")).toEqual({ all: 0, credit: 0, rows: 0 });
+    expect(await records.paidOn(tx, "i1")).toEqual({ all: 0, credit: 0 });
   });
 });

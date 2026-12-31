@@ -59,7 +59,7 @@ import {
 import { api, ApiError } from "@/lib/api-client";
 import { EARLY_NO_SHOW, PAST_START } from "@/features/appointments/booking";
 import { ACCESS_RULES } from "./access";
-import { db } from "./db";
+import { accountById, db } from "./db";
 import { handlers } from "./handlers";
 
 /**
@@ -1302,15 +1302,49 @@ describe("billing", () => {
     expect(accountSummary(await api(`/patients/${patient.id}/invoices`, z.array(Invoice)), payments).balance).toBe(invoiceTotal(again));
   });
 
-  it("voids only a bill nothing was ever paid or applied on, refunded or not", async () => {
-    const { invoice } = await fluorideBill();
+  it("voids a bill once everything paid or applied on it was given back, and keeps every payment (2026-12-31)", async () => {
+    const { patient, items, invoice } = await fluorideBill();
+    const total = invoiceTotal(invoice);
     const pay = (amount: number, note?: string) => api(`/invoices/${invoice.id}/payments`, Payment, send("POST", { receivedBy: "staff_cruz", method: "cash", amount, note }));
-    await pay(pesos(100));
-    const voidIt = () => words(api(`/invoices/${invoice.id}/void`, Invoice, send("POST", { reason: "Wrong" })));
-    const refused = [409, "Only a bill with nothing paid or applied on it can be voided"];
-    expect(await voidIt()).toEqual(refused);
-    await pay(-pesos(100), "Back to the parent");
-    expect(await voidIt()).toEqual(refused);
+    const credit = (amount: number) => api(`/invoices/${invoice.id}/apply-credit`, Payment, send("POST", { amount, receivedBy: "staff_cruz" }));
+    const voidIt = () => words(api(`/invoices/${invoice.id}/void`, Invoice, send("POST", { reason: "Treatment not done" })));
+    const refused = [409, "Give back everything paid or applied on this bill before voiding it"];
+    const rows = () => api(`/patients/${patient.id}/payments`, z.array(Payment));
+    const standing = async () => {
+      const f = await api("/reports/finance", FinanceSummary);
+      return { owes: f.outstanding.some((o) => o.patientId === patient.id), collected: f.collected.today, billed: f.revenueByProcedure.find((r) => r.procedureCode === "fluoride")?.amount ?? 0 };
+    };
+    await api(`/patients/${patient.id}/deposits`, Payment, send("POST", { receivedBy: "staff_cruz", method: "cash", amount: pesos(200) }));
+    await credit(pesos(200));
+    await pay(total - pesos(200));
+    expect(await voidIt()).toEqual(refused); // paid in full
+    await pay(-pesos(100), "Part of it back");
+    expect(await voidIt()).toEqual(refused); // part refund
+    await pay(-(total - pesos(300)), "The rest back");
+    expect(await voidIt()).toEqual(refused); // the deposit is still applied
+    await credit(-pesos(200));
+    const [before, history] = [await standing(), await rows()];
+    expect(before.owes).toBe(true);
+    expect(await asFrontDesk(voidIt)).toEqual([403, "You don't have access to this"]);
+    expect(await voidIt()).toBeUndefined();
+    expect(await rows()).toEqual(history); // append-only: every payment, refund and deposit move stays
+    expect(await standing()).toEqual({ owes: false, collected: before.collected, billed: before.billed - total });
+    expect(depositBalance(history, patient.id)).toBe(pesos(200)); // the family still holds its deposit
+    const again = await api(`/patients/${patient.id}/invoices`, Invoice, send("POST", { planItemIds: [items[0].id] }));
+    expect(invoiceBalance(again, history)).toBe(total);
+  });
+
+  it("voids nothing while the clinic is paused: its staff are signed out (2026-12-31)", async () => {
+    const { invoice } = await fluorideBill();
+    const voidIt = () => api(`/invoices/${invoice.id}/void`, Invoice, send("POST", { reason: "Not done" }));
+    const account = accountById("clinic_demo")!;
+    account.status = "suspended";
+    try {
+      expect((await words(voidIt()))?.[0]).toBe(401);
+    } finally {
+      account.status = "active";
+    }
+    expect((await voidIt()).voided?.reason).toBe("Not done"); // open again, it can
   });
 
   it("records a request once per Idempotency-Key, and refuses the key for a different request (B8 E2)", async () => {

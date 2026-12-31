@@ -9,8 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { manilaDate } from "../manila-time";
 import { useVoidInvoice } from "../api";
 
-/** Decision 2: void a bill made by mistake. Offered only while nothing was ever paid or applied on it (the server checks too). */
-export function VoidInvoiceDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
+/** Decision 2: void a bill made by mistake. Offered only while no money is left on it (the server checks too). `refunded`: it was paid once. */
+export function VoidInvoiceDialog({ invoice, refunded, onClose }: { invoice: Invoice; refunded: boolean; onClose: () => void }) {
   const voiding = useVoidInvoice();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string>();
@@ -38,7 +38,7 @@ export function VoidInvoiceDialog({ invoice, onClose }: { invoice: Invoice; onCl
           <DialogTitle>Void this bill?</DialogTitle>
           <DialogDescription>
             The invoice of {manilaDate(invoice.issuedAt)} ({formatPeso(invoiceTotal(invoice))}) stays on record, marked voided, and no longer
-            counts in the balance. Its treatments can be billed again.
+            counts in the balance. {refunded && "Its payments and refunds stay on record too. "}Its treatments can be billed again.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-4">
